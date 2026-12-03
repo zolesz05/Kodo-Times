@@ -1,4 +1,4 @@
-Kodo Times 0.11.0 - WoW Forever (Interface 16001)
+Kodo Times 0.11.1 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -63,10 +63,16 @@ PARANCSOK (/kodo, régi formában /mpal is)
 RAID MANAGEMENT (0.11.0)
   Magyar nyelvű raidszervező ablak: /kodo raid vagy a minimap gomb (kodo-ikon) nyitja és zárja. Mozgatható (a fejlécénél
   fogva), a jobb alsó sarkánál átméretezhető; a helye, a mérete és a minimap gomb helye megmarad.
-  - Raidek: bal oldalt a Közelgő raidek listája, alatta a szinkron állapota, az utolsó sikeres szinkron ideje és az
-    Újraszinkronizálás gomb. Jobb oldalt a kiválasztott esemény: státusz (Vázlat / Jelentkezés nyitva), határidő,
-    Áttekintés (role-célok, létszám, rövid leírás, raid infó).
+  - Raidek: bal oldalt a Közelgő raidek és a Korábbi raidek lenyitható listája (egyszerre az egyik van nyitva; a
+    korábbiak a lemondott és a befejezett események), alatta a szinkron állapota, az utolsó sikeres szinkron ideje és
+    az Újraszinkronizálás gomb. Jobb oldalt a kiválasztott esemény: státusz (Vázlat / Jelentkezés nyitva / Jelentkezés
+    lezárva / Lemondva / Befejezve), határidő, Áttekintés (role-célok, létszám, rövid leírás, raid infó).
   - Eseményt csak officer hoz létre, szerkeszt és töröl. Amíg nincs rangbeállítás, ez csak a Guild Master (rank 0).
+  - Beállítások fül: a guild rangjai jelölőnégyzettel. A Guild Master bejelöli, mely rangok officerek (a változás
+    azonnal eljut minden guildtaghoz, és minden kliens csak a Guild Mastertől fogadja el); másnak csak olvasható.
+    Mellette a szinkron állapota, az utolsó sikeres szinkron ideje és az Újraszinkronizálás gomb.
+  - Officer-műveletek az eseményen: Lezárás (a jelentkezés lezárása), Újranyitás, Lemondás (megerősítés után) és
+    Befejezés (befejezettnek jelölés). A lemondott és a befejezett esemény a Korábbi raidek közé kerül.
     Katalógus: Barrow Deeps (10), Hyjal Summit (20), Onyxia's Lair (40); a méret (10 / 20 / 40) kiválasztása betölti az
     alap role-célokat (tank / gyógyító / közelharci / távolsági: 10 fő 2/3/2/3, 20 fő 2/4/7/7, 40 fő 4/8/14/14).
     Hibás űrlap nem menthető (a hibás mező pirosan keretezve, alatta az ok). Mentés vázlatként: csak az officerek látják.
@@ -98,6 +104,19 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
     4. Egyedül online (senki más nincs fent az addonnal): kb. 10 mp után "Nincs elérhető adatforrás";
        az Újraszinkronizálás gomb újra próbálja.
     5. A GM törli az eseményt, amíg a Member online: nála is eltűnik.
+  GM és Officer (rangbeállítás és az esemény életútja, 0.11.1; egy GM és egy rank 1-es tag két gépen):
+    1. Beállítások fül a rank 1-es tagnál: a rangok listája szürke, nem kattintható, alatta "Csak a Guild Master
+       módosíthatja". Nincs Új raid esemény gomb.
+    2. A GM a Beállítások fülön bejelöli a rank 1-et: pár mp-en belül a rank 1-es tagnál is bejelölve látszik, és
+       megjelenik nála az Új raid esemény gomb, az eseményen a Szerkesztés / Törlés és a Lezárás / Lemondás / Befejezés.
+       A Beállítások fülön a szinkron állapota és az utolsó sikeres szinkron ideje látszik; az Újraszinkronizálás
+       gomb újra lekéri az adatokat.
+    3. Az officer egy publikált eseményen Lezárás: a státusz "Jelentkezés lezárva" mindkét gépen, a jelentkezősáv
+       tiltott, és kiírja az okát. Újranyitás: "Jelentkezés nyitva", a sáv újra használható.
+    4. Lemondás -> Mégse: nem változik; Lemondás -> Lemondás: "Lemondva", az esemény eltűnik a Közelgő raidek közül,
+       és a Korábbi raidek lenyitásakor ott van. Egy másik eseményen Befejezés: "Befejezve", szintén a Korábbi raidek
+       között. Egy Member gépén ugyanígy látszik, és nála nincs egyik gomb sem.
+    5. A GM kiveszi a rank 1 pipáját: a rank 1-es tagnál eltűnnek az officer-gombok.
 
 TUDNIVALÓK
   - Dungeonban / raidben harc közben a játék korlátozhatja az addon-üzeneteket; ilyenkor a hír
@@ -242,3 +261,9 @@ TUDNIVALÓK
         (KODORAID addon-üzenetek, csak guildnek, chat nélkül, sebességkorláttal); belépéskor a hiányzó események és
         törlések megjönnek egy online guildtagtól, az ütköző szerkesztést "Ütközés" jelzi. A Roster, Buffok, Taktikák
         és Infó / Taktika még "Hamarosan".
+0.11.1: Raid Management: officer-rangok és az esemény életútja. Az új Beállítások fülön a Guild Master kijelöli, mely
+        guildrangok officerek (minden guildtaghoz eljut, és csak a Guild Mastertől fogadja el bármelyik kliens); másnak
+        csak olvasható, mellette a szinkron állapota, ideje és az Újraszinkronizálás gomb. Az officer lezárhatja és
+        újranyithatja a jelentkezést, lemondhatja (megerősítéssel) vagy befejezettnek jelölheti az eseményt; a
+        lemondott és a befejezett események a Közelgő raidek helyett a lenyitható Korábbi raidek listában vannak.
+        Egy már publikált esemény szerkesztése nem állítja vissza a státuszát.

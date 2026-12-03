@@ -88,8 +88,10 @@ A világtérképen a társakat kis, kasztszínű pontok jelzik. Rámutatáskor n
 
 A 0.11.0 óta a Kodo Times-ban magyar nyelvű raidszervező ablak is van. A `/kodo raid` paranccsal vagy a minimap gombbal (kodo-ikon) nyitható és zárható. Az ablak a fejlécénél fogva mozgatható, a jobb alsó sarkánál átméretezhető. A helye, a mérete és a minimap gomb helye megmarad.
 
-- **Raidek fül:** bal oldalt a **Közelgő raidek** listája, alatta a szinkron állapota, az utolsó sikeres szinkron ideje és az **Újraszinkronizálás** gomb. Jobb oldalt a kiválasztott esemény adatlapja: státusz (*Vázlat* vagy *Jelentkezés nyitva*), határidő, valamint az **Áttekintés** a role-célokkal, a rövid leírással és a raid adataival.
+- **Raidek fül:** bal oldalt a **Közelgő raidek** és a **Korábbi raidek** (a lemondott és a befejezett események) lenyitható listája, egyszerre az egyik nyitva. Alattuk a szinkron állapota, az utolsó sikeres szinkron ideje és az **Újraszinkronizálás** gomb. Jobb oldalt a kiválasztott esemény adatlapja: státusz (*Vázlat*, *Jelentkezés nyitva*, *Jelentkezés lezárva*, *Lemondva* vagy *Befejezve*), határidő, valamint az **Áttekintés** a role-célokkal, a rövid leírással és a raid adataival.
 - **Eseményt csak officer hoz létre, szerkeszt és töröl.** Amíg nincs rangbeállítás, ez csak a Guild Master (rank 0). Másnál nem jelenik meg az *Új raid esemény*, a *Szerkesztés* és a *Törlés* gomb, és a tőle érkező eseményt, módosítást vagy törlést a többi kliens eldobja.
+- **Beállítások fül (0.11.1):** a guild rangjai jelölőnégyzettel. A Guild Master bejelöli, mely rangok officerek; a beállítás minden guildtaghoz eljut, és minden kliens csak olyan szerzőtől fogadja el, aki a saját guild rosterében rank 0. Másnak a lista csak olvasható. Mellette a szinkron állapota, az utolsó sikeres szinkron ideje és az **Újraszinkronizálás** gomb.
+- **Az esemény életútja (0.11.1):** az officer az adatlapon lezárhatja (**Lezárás**, *Jelentkezés lezárva*) és újranyithatja (**Újranyitás**) a jelentkezést, lemondhatja (**Lemondás**, megerősítés után) vagy befejezettnek jelölheti (**Befejezés**) az eseményt. A lemondott és a befejezett esemény a Korábbi raidek közé kerül. Egy publikált esemény szerkesztése nem változtat a státuszán.
 - **Katalógus:** Barrow Deeps (10), Hyjal Summit (20), Onyxia's Lair (40). A méret (10, 20 vagy 40 fő) kiválasztása betölti az alapértelmezett role-célokat (tank / gyógyító / közelharci / távolsági; 10 fő: 2/3/2/3, 20 fő: 2/4/7/7, 40 fő: 4/8/14/14), amelyek módosíthatók. Hibás űrlap (hiányzó név vagy raid, a kezdés utáni határidő, a méretnél nagyobb role-összeg) nem menthető, a hibás mező pirosan jelölve van.
 - **Vázlat és publikálás:** a vázlatot csak az officerek látják, a publikált esemény *Jelentkezés nyitva* státusszal minden online, addont használó guildtagnál megjelenik.
 - **Szinkron:** rejtett `KODORAID` addon-üzenetek, kizárólag a guildnek, a `/kodo guild` és a `/kodo raidhir` beállítástól függetlenül. A chatbe nem ír, sebességkorlátot tart (legfeljebb 8 üzenet egyszerre, utána 1 üzenet másodpercenként), harc közben vár. Belépés után 10 másodperccel elkéri a guildtól a hiányzó eseményeket és törléseket. Ha 10 másodpercen belül senki nem válaszol, az ablak *Nincs elérhető adatforrás* állapotot mutat.
@@ -98,7 +100,8 @@ A 0.11.0 óta a Kodo Times-ban magyar nyelvű raidszervező ablak is van. A `/ko
 
 Korlátozások:
 
-- Jelentkezni még nem lehet; a **Roster**, **Buffok**, **Taktikák** és **Infó / Taktika** elemek szürkék, „Hamarosan” tooltippel. Officer-rangokat még nem lehet kijelölni, így eseményt csak a Guild Master kezelhet.
+- Jelentkezni még nem lehet; a **Roster**, **Buffok**, **Taktikák** és **Infó / Taktika** elemek szürkék, „Hamarosan” tooltippel.
+- A Korábbi raidek csak a lemondott és a befejezett eseményeket mutatja: a kezdés után 6 órával lejáró, meg nem jelölt esemény egyik listában sem látszik.
 - A szinkronhoz legalább egy online, addont használó guildtag kell. A jogosultságot a kliensek a rekord szerzőjének guildrangja alapján, a guild roster szerint ellenőrzik; aláírás nincs, így egy módosított kliens szerzőnek más nevét is megadhatja.
 - A raid ikonjai a játék saját ikonjai; a Barrow Deeps helyszíne és bossszáma a katalógusban becsült érték.
 - Az ablak a játékban még nem volt kipróbálva: a viselkedését Lua 5.1-ben, a WoW API csonkjaival futó ellenőrzések igazolják.
@@ -199,6 +202,12 @@ A Raid Management adatmodelljét és jogosultságait (katalógus és role-célok
 ```sh
 uv run --with lupa python tools/check_raid_data.py
 uv run --with lupa python tools/check_raid_sync.py
+```
+
+Az officer-rangokat és az esemény életútját (rangbeállítás nélkül csak a rank 0 officer, a GM által kijelölt rang a fogadó klienseken is officer, nem GM szerzőjű rangbeállítás eldobva, a Beállítások fül nem GM-nek csak olvasható, Lezárás / Újranyitás / Lemondás / Befejezés és a szinkronjuk, Korábbi raidek, tag szerzőjű státuszmódosítás eldobva, a fül szinkronállapota és Újraszinkronizálás gombja) így ellenőrzi:
+
+```sh
+uv run --with lupa python tools/check_raid_admin.py
 ```
 
 A megszűnt crew csatornát (semmi nem megy `CHANNEL`-re, a régi `db.crew` átkerül a `db.legacyCrew`-ba, minden karakter egyszer kilép a régi csatornából, a `/kodo crew` és a `/kodo ping` kiírása) így ellenőrzi:
