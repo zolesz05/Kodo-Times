@@ -1,0 +1,496 @@
+"""Check Raid Management's data, permissions and window (0.11.0) by running the addon in Lua 5.1 with a stub WoW API.
+
+The catalogue and its default role targets, KodoTimesDB.raid (schema 1, per realm and guild), event validation and the
+marked form fields, who is an officer (rank 0 until a config names more ranks) and that a member's event, edit or
+tombstone from the guild is dropped, /kodo raid vs /kodo raidhir, the minimap button, the saved window place and size
+after a /reload, the greyed-out "Hamarosan" tabs, and that the window is Hungarian and drawn with Theme.lua only.
+The sync itself (chunks, rate limit, HELLO, conflicts) is tools/check_raid_sync.py; it reuses RAID_STUBS from here.
+Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_data.py
+"""
+from pathlib import Path
+import ast
+import re
+import sys
+
+try:
+    from lupa import lua51
+except ImportError:
+    sys.exit('FAIL: needs lupa (Lua 5.1 for Python). Run: uv run --with lupa python tools/check_raid_data.py')
+
+root = Path(__file__).resolve().parents[1]
+ADDON = root / 'KodoTimes'
+# the stub WoW API is shared with check_volume.py (importing it would run its checks)
+STUBS = next(node.value.value for node in ast.parse((root / 'tools' / 'check_volume.py').read_text(encoding='utf-8')).body
+             if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', None) == 'STUBS')
+# every file of the TOC, in its order
+FILES = [line.strip() for line in (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8').splitlines()
+         if line.strip() and not line.startswith('#')]
+
+# a guild with a roster, server time, addon messages, and frames that remember their texts, points, sizes and shown state
+RAID_STUBS = r'''
+myName, myRealm, guildName, rankIndex, inGuild, inCombat, sendFails = "Tester", "Forever", "Kodo Klan", 0, true, false, 0
+roster, sent, registered, chatSent, texts, tooltip, cursor = {}, {}, {}, {}, {}, { lines = {} }, { 0, 0 }
+SERVER_BASE = 1765000000
+function GetServerTime() return SERVER_BASE + math.floor(now) end
+function GetRealmName() return myRealm end
+function UnitName() return myName end
+function IsInGuild() return inGuild end
+function GetGuildInfo() if not inGuild then return nil end return guildName, "Rang", rankIndex end
+function GetNumGuildMembers() return #roster, #roster end
+function GetGuildRosterInfo(i) local m = roster[i]; if m then return m[1], "Rang", m[2] end end
+C_GuildInfo = { GuildRoster = function() end }
+function InCombatLockdown() return inCombat end
+function UnitAffectingCombat() return inCombat end
+function SendChatMessage(...) chatSent[#chatSent + 1] = { ... } end
+function Ambiguate(name) return (name:gsub("%-.*$", "")) end
+function UnitFactionGroup() return "Horde", "Horde" end
+function CreateColor(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+function GetCursorPosition() return cursor[1], cursor[2] end
+date, time = os.date, os.time
+UISpecialFrames = {}
+-- true when s is whole UTF-8 (a chunk cut inside a character is not)
+function Utf8(s)
+    local i, n = 1, #s
+    while i <= n do
+        local c = s:byte(i)
+        local len = c < 0x80 and 1 or (c >= 0xC2 and c < 0xE0) and 2 or (c >= 0xE0 and c < 0xF0) and 3
+            or (c >= 0xF0 and c < 0xF5) and 4 or nil
+        if not len or i + len - 1 > n then return false end
+        for k = i + 1, i + len - 1 do
+            local d = s:byte(k)
+            if d < 0x80 or d > 0xBF then return false end
+        end
+        i = i + len
+    end
+    return true
+end
+C_ChatInfo = {
+    RegisterAddonMessagePrefix = function(p) registered[#registered + 1] = p; return true end,
+    SendAddonMessage = function(p, msg, chan, target)
+        if sendFails > 0 then sendFails = sendFails - 1; return false end
+        sent[#sent + 1] = { prefix = p, msg = msg, chan = chan, target = target, t = now, len = #msg, utf8 = Utf8(msg) }
+        return true
+    end,
+}
+
+local baseCreateFrame = CreateFrame
+-- like a real frame, a field nobody set (lower case: rec, tip ...) is nil; methods (Capitalised) still answer
+local function Widget(f, parent)
+    local base = getmetatable(f).__index
+    setmetatable(f, { __index = function(t, k)
+        if type(k) == "string" and k:match("^[%l_]") then return nil end
+        return base(t, k)
+    end })
+    f.__shown, f.__points, f.__parent, f.__w, f.__h = true, {}, parent, 0, 0
+    f.Show = function(self)
+        if self.__shown then return end
+        self.__shown = true
+        if self.__scripts.OnShow then self.__scripts.OnShow(self) end
+    end
+    f.Hide = function(self)
+        if not self.__shown then return end
+        self.__shown = false
+        if self.__scripts.OnHide then self.__scripts.OnHide(self) end
+    end
+    f.SetShown = function(self, v) if v then self:Show() else self:Hide() end end
+    f.IsShown = function(self) return self.__shown end
+    f.SetPoint = function(self, ...) self.__points[#self.__points + 1] = { ... } end
+    f.ClearAllPoints = function(self) self.__points = {} end
+    f.GetPoint = function(self, i) local p = self.__points[i or 1]; if p then return unpack(p) end end
+    f.SetSize = function(self, w, h) self.__w, self.__h = w, h end
+    f.SetWidth = function(self, w) self.__w = w end
+    f.SetHeight = function(self, h) self.__h = h end
+    f.GetWidth = function(self) return self.__w end
+    f.GetHeight = function(self) return self.__h end
+    f.GetParent = function(self) return self.__parent end
+    f.GetText = function(self) return self.__text end
+    f.IsEnabled = function(self) return self.__enabled end
+    f.GetAlpha = function(self) return self.__alpha end
+    f.SetTexture = function(self, path) self.__texture = path end
+    f.GetStringWidth = function(self) return #(self.__text or "") * 7 end
+    f.CreateFontString = function(self)
+        local fs = Widget(baseCreateFrame("FontString"), self)
+        fs.SetText = function(s, text) s.__text = text; texts[#texts + 1] = text end
+        return fs
+    end
+    f.CreateTexture = function(self) return Widget(baseCreateFrame("Texture"), self) end
+    return f
+end
+function CreateFrame(kind, name, parent, template)
+    local f = Widget(baseCreateFrame(kind, name, parent, template), parent)
+    f.__template = template
+    if kind == "EditBox" then
+        f.SetText = function(self, s)
+            self.__text = s
+            if self.__scripts.OnTextChanged then self.__scripts.OnTextChanged(self, false) end
+        end
+    elseif kind == "GameTooltip" then
+        f.SetText = function(self, s) tooltip.lines = { s } end
+        f.AddLine = function(self, s) tooltip.lines[#tooltip.lines + 1] = s end
+        f.NumLines = function() return #tooltip.lines end
+    end
+    return f
+end
+Minimap = CreateFrame("Frame", "Minimap")
+Minimap:SetSize(140, 140)
+Minimap.GetCenter = function() return 1000, 600 end
+Minimap.GetEffectiveScale = function() return 1 end
+
+-- helpers for the checks
+function Click(f) if f.__enabled ~= false and f.__scripts.OnClick then f.__scripts.OnClick(f, "LeftButton") end end
+function Run(f, script, ...) local s = f.__scripts[script]; if s then return s(f, ...) end end
+function SetRoster(list) roster = list end
+function Try(fn, ...) local a, b = fn(...) return a, b end   -- always two values (lupa unpacks them)
+function Count(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+'''
+
+failures = []
+
+
+def check(cond, what):
+    if not cond:
+        failures.append(what)
+
+
+def to_py(v):
+    if hasattr(v, 'items') and not isinstance(v, (dict, str)):
+        return {k: to_py(x) for k, x in v.items()}
+    return v
+
+
+def to_lua(lua, v):
+    if isinstance(v, dict):
+        return lua.table_from({k: to_lua(lua, x) for k, x in v.items()})
+    if isinstance(v, (list, tuple)):
+        return lua.table_from([to_lua(lua, x) for x in v])
+    return v
+
+
+def client(name='Gm', rank=0, roster=None, saved=None, seed=1, guild='Kodo Klan'):
+    """A client start: the TOC's files loaded, ADDON_LOADED fired with these saved variables; returns lua, globals, ns."""
+    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(STUBS)
+    lua.execute(RAID_STUBS)
+    lua.execute(f'math.randomseed({seed})')
+    g = lua.globals()
+    g.myName, g.rankIndex, g.guildName = name, rank, guild
+    g.SetRoster(to_lua(lua, [[n, r] for n, r in (roster or [('Gm-Forever', 0), ('Tiszt-Forever', 1), ('Tag-Forever', 4)])]))
+    if saved is not None:
+        g.KodoTimesDB = to_lua(lua, saved)
+    for file in FILES:
+        g.LoadAddonFile((ADDON / file).read_text(encoding='utf-8'), file)
+    g.FireEvent('ADDON_LOADED', 'KodoTimes')
+    return lua, g, g.NS
+
+
+def event(lua, **kw):
+    """Event data: a valid Hyjal Summit night unless changed."""
+    start = 1765000000 + 3 * 86400
+    data = {'name': 'Hyjal este', 'raid': 'hyjal', 'size': 20, 'start': start, 'deadline': start - 3600,
+            'targets': {'tank': 2, 'healer': 4, 'melee': 7, 'ranged': 7}, 'desc': 'Hozzatok consumable-t!',
+            'status': 'SignupsOpen'}
+    data.update(kw)
+    return to_lua(lua, {k: v for k, v in data.items() if v is not None})
+
+
+def records(lua):
+    return lua.eval('(function() local n = 0 for _ in pairs(NS.Raid.Records()) do n = n + 1 end return n end)()')
+
+
+def frame(g, name):
+    return g[name]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# catalogue: three raids with their sizes, default role targets per size
+lua, g, ns = client()
+cat = [(r.id, r.name, r.size) for r in ns.RaidCatalog.List().values()]
+check(cat == [('barrow', 'Barrow Deeps', 10), ('hyjal', 'Hyjal Summit', 20), ('onyxia', "Onyxia's Lair", 40)],
+      f'the catalogue lists {cat}')
+for r in ns.RaidCatalog.List().values():
+    check(str(r.icon).startswith('Interface\\Icons\\') and r.zone and r.bosses >= 1,
+          f'{r.id}: icon {r.icon!r}, zone {r.zone!r}, bosses {r.bosses!r}')
+check(ns.RaidCatalog.Get('hyjal').zone == 'Mount Hyjal' and ns.RaidCatalog.Get('nope') is None, 'RaidCatalog.Get')
+for size, want in [(10, (2, 3, 2, 3)), (20, (2, 4, 7, 7)), (40, (4, 8, 14, 14))]:
+    t = ns.RaidCatalog.DefaultTargets(size)
+    got = (t.tank, t.healer, t.melee, t.ranged)
+    check(got == want, f'DefaultTargets({size}) is {got}, expected {want}')
+check(ns.RaidCatalog.DefaultTargets(25) is None, 'DefaultTargets(25) is not nil')
+ns.RaidCatalog.DefaultTargets(10).tank = 9
+check(ns.RaidCatalog.DefaultTargets(10).tank == 2, 'changing a DefaultTargets result changed the catalogue')
+
+# ---------------------------------------------------------------------------------------------------------------
+# KodoTimesDB.raid: schema 1, kept across a reload, one store per realm and guild
+raid = g.KodoTimesDB.raid
+check(raid.schema == 1 and to_py(raid.ui) == {} and to_py(raid.guilds) == {}, f'fresh KodoTimesDB.raid is {to_py(raid)}')
+check(list(g.registered.values()) == ['MOTEVEPAL', 'KODORAID'], f'registered prefixes {list(g.registered.values())}')
+rec = ns.Raid.Save('event', None, event(lua), None)
+check(rec is not None and rec.v == 1 and rec.base == 0 and rec.author == 'Gm' and rec.ts == g.GetServerTime(),
+      'Save did not make version 1 with base 0, the author and the server time')
+saved = to_py(g.KodoTimesDB)
+check(list(saved['raid']['guilds']) == ['Forever/Kodo Klan'], f'records went to {list(saved["raid"]["guilds"])}')
+lua, g, ns = client(saved=saved)
+check(len(ns.Raid.List('event')) == 1 and ns.Raid.Get('event', rec.id).data.name == 'Hyjal este',
+      'after a reload the event is gone')
+lua, g, ns = client(saved=saved, guild='Masik Guild')
+check(len(ns.Raid.List('event')) == 0, 'another guild on the same realm sees the event')
+lua, g, ns = client(saved=dict(saved, raid=dict(saved['raid'], schema=None, guilds={'x': 1})))
+check(g.KodoTimesDB.raid.schema == 1 and to_py(g.KodoTimesDB.raid.guilds) == {}, 'a raid table without a schema was kept')
+lua.execute('inGuild = false')
+r, errs = g.Try(ns.Raid.Save, 'event', None, event(lua), None)
+check(r is None and errs['_'], 'Save without a guild did not fail')
+
+# ---------------------------------------------------------------------------------------------------------------
+# validation: deadline after start, targets over the size, no name, no raid -> not saved, the field is named
+lua, g, ns = client()
+start = 1765000000 + 3 * 86400
+bad = [
+    ('deadline', event(lua, deadline=start + 60)),
+    ('targets', event(lua, targets={'tank': 2, 'healer': 4, 'melee': 7, 'ranged': 8})),
+    ('name', event(lua, name='   ')),
+    ('raid', event(lua, raid=None)),
+    ('raid', event(lua, raid='naxx')),
+    ('size', event(lua, size=25)),
+    ('status', event(lua, status='Whatever')),
+]
+for field, data in bad:
+    r, errs = g.Try(ns.Raid.Save, 'event', None, data, None)
+    check(r is None and errs is not None and errs[field], f'an event with a bad {field} was saved or not marked: {to_py(errs)}')
+check(records(lua) == 0, f'invalid events were stored: {records(lua)}')
+check(ns.Raid.ValidateEvent(event(lua)) is None, f'a valid event fails: {to_py(ns.Raid.ValidateEvent(event(lua)))}')
+
+# the form: the size loads DefaultTargets, picking a raid takes its size, a bad field is marked and nothing is saved
+g.SlashCmdList.KODOTIMES('raid')
+g.Click(g.KodoTimesRaidNew)
+check(g.KodoTimesRaidFrame.form.__shown, 'the Új raid esemény button did not open the form')
+g.Click(g.KodoTimesRaidFormSize_40)
+boxes = [g['KodoTimesRaidFormTarget_' + r].GetText(g['KodoTimesRaidFormTarget_' + r]) for r in ('tank', 'healer', 'melee', 'ranged')]
+check(boxes == ['4', '8', '14', '14'], f'40 fő filled the targets with {boxes}')
+g.Click(g.KodoTimesRaidFormRaid_barrow)
+boxes = [g['KodoTimesRaidFormTarget_' + r].GetText(g['KodoTimesRaidFormTarget_' + r]) for r in ('tank', 'healer', 'melee', 'ranged')]
+check(boxes == ['2', '3', '2', '3'], f'Barrow Deeps filled the targets with {boxes}')
+check(g.KodoTimesRaidFormSize_10.label.__text == '10 fő', 'size buttons are not "10 fő"')
+g.KodoTimesRaidFormTarget_tank.SetText(g.KodoTimesRaidFormTarget_tank, '5')   # 5 + 3 + 2 + 3 = 13 > 10
+g.KodoTimesRaidFormName.SetText(g.KodoTimesRaidFormName, '')
+g.KodoTimesRaidFormDeadline.SetText(g.KodoTimesRaidFormDeadline, '2099.01.01 20:00')
+g.Click(g.KodoTimesRaidFormPublish)
+for name in ('Name', 'Targets', 'Deadline'):
+    f = g['KodoTimesRaidForm' + name]
+    check(f.invalid and f.err.__text, f'the form did not mark the bad {name} field')
+check(not g.KodoTimesRaidFormRaid.invalid and not g.KodoTimesRaidFormSize.invalid, 'a good field was marked')
+check(records(lua) == 0, 'the bad form was saved')
+g.KodoTimesRaidFormDeadline.SetText(g.KodoTimesRaidFormDeadline, '2099.02.31 20:00')
+g.Click(g.KodoTimesRaidFormDraft)
+check(g.KodoTimesRaidFormDeadline.invalid and 'Hibás dátum' in g.KodoTimesRaidFormDeadline.err.__text,
+      'an impossible date (02.31) was not marked')
+# no raid picked: a new form, a name, publish
+g.Click(g.KodoTimesRaidFormCancel)
+g.Click(g.KodoTimesRaidNew)
+g.KodoTimesRaidFormName.SetText(g.KodoTimesRaidFormName, 'Raid raid nélkül')
+g.Click(g.KodoTimesRaidFormPublish)
+check(g.KodoTimesRaidFormRaid.invalid and g.KodoTimesRaidFormSize.invalid, 'a form without raid and size was not marked')
+check(records(lua) == 0, 'a form without a raid was saved')
+# fixed: it saves, the marks go away, the page shows it
+g.Click(g.KodoTimesRaidFormRaid_onyxia)
+g.Click(g.KodoTimesRaidFormDraft)
+lst = ns.Raid.List('event')
+check(len(lst) == 1 and lst[1].data.raid == 'onyxia' and lst[1].data.size == 40 and lst[1].data.status == 'Draft'
+      and lst[1].data.targets.melee == 14, 'the fixed form did not save an Onyxia draft with its targets')
+check(not g.KodoTimesRaidFrame.form.__shown and g.KodoTimesRaidFrame.detail.__shown, 'after saving the page is not shown')
+check(g.KodoTimesRaidFrame.header.status.text.__text == 'Vázlat', 'the draft has no Vázlat pill')
+check(g.KodoTimesRaidFrame.header.deadline.__text.startswith('Határidő: '), 'the page shows no deadline')
+
+# ---------------------------------------------------------------------------------------------------------------
+# officers: without a rank setting only rank 0; the officer buttons; a config naming rank 1 makes it an officer
+for rank, officer in [(0, True), (1, False), (4, False)]:
+    lua, g, ns = client(name=['Gm', 'Tiszt', 'Tag'][[0, 1, 4].index(rank)], rank=rank, saved=saved)
+    check(bool(ns.Raid.CanOfficer()) == officer and ns.Raid.MyRankIndex() == rank, f'rank {rank}: CanOfficer is {ns.Raid.CanOfficer()}')
+    g.SlashCmdList.KODOTIMES('raid')
+    g.Click(g.KodoTimesRaidRow1)
+    check(g.KodoTimesRaidFrame.detail.__shown, f'rank {rank}: clicking the row did not open the event')
+    for btn in ('KodoTimesRaidNew', 'KodoTimesRaidAction_edit', 'KodoTimesRaidAction_delete'):
+        check(bool(g[btn].__shown) == officer, f'rank {rank}: {btn} shown is {g[btn].__shown}, expected {officer}')
+    r, errs = g.Try(ns.Raid.Save, 'event', None, event(lua, status='Draft'), None)
+    check((r is not None) == officer, f'rank {rank}: saving a draft {"failed" if officer else "worked"}')
+lua, g, ns = client(name='Tiszt', rank=1)
+lua.execute('''NS.Raid.Bucket().records["config:guild"] = { type = "config", id = "guild", v = 1, base = 0, ts = 1,
+    author = "Gm", data = { officerRanks = { 1 } } }''')
+check(ns.Raid.CanOfficer() and ns.Raid.CanOfficer(1) and not ns.Raid.CanOfficer(2), 'officerRanks = {1} did not make rank 1 an officer')
+
+# incoming: a member's new event, change or tombstone is dropped; the Guild Master's is taken
+
+
+def incoming(lua, g, rec_lua, sender, msgid):
+    payload = 'R~' + lua.globals().NS.Raid.EncodeRecord(rec_lua)
+    for msg in g.NS.RaidSync.Envelope(payload, msgid).values():
+        g.FireEvent('CHAT_MSG_ADDON', 'KODORAID', msg, 'GUILD', sender)
+
+
+lua, g, ns = client(name='Tag', rank=4)
+mk = lua.eval('''function(id, v, base, author, deleted, name)
+    local d = { name = name, raid = "hyjal", size = 20, start = 1765259200, deadline = 1765255600,
+        targets = { tank = 2, healer = 4, melee = 7, ranged = 7 }, status = "SignupsOpen" }
+    return { type = "event", id = id, v = v, base = base, ts = 1765000100, author = author, deleted = deleted, data = d }
+end''')
+incoming(lua, g, mk('m1', 1, 0, 'Tag', None, 'Tag eseménye'), 'Tag2-Forever', 'aaaaaa1')
+check(ns.Raid.Get('event', 'm1') is None, "a member's new event was stored")
+incoming(lua, g, mk('e1', 1, 0, 'Gm', None, 'GM eseménye'), 'Gm-Forever', 'bbbbbb1')
+check(ns.Raid.Get('event', 'e1') and ns.Raid.Get('event', 'e1').data.name == 'GM eseménye', "the Guild Master's event was not stored")
+incoming(lua, g, mk('e1', 2, 1, 'Tag', None, 'átírva'), 'Tag-Forever', 'aaaaaa2')
+check(ns.Raid.Get('event', 'e1').data.name == 'GM eseménye' and ns.Raid.Get('event', 'e1').v == 1, "a member's edit was taken")
+incoming(lua, g, mk('e1', 2, 1, 'Tag', True, None), 'Tag-Forever', 'aaaaaa3')
+check(ns.Raid.Get('event', 'e1') is not None, "a member's tombstone deleted the event")
+incoming(lua, g, mk('e1', 2, 1, 'Ismeretlen', True, None), 'Tag-Forever', 'aaaaaa4')
+check(ns.Raid.Get('event', 'e1') is not None, 'a tombstone from someone outside the roster deleted the event')
+check(g.NS.RaidSync.stats.dropped == 4, f'dropped {g.NS.RaidSync.stats.dropped}, expected 4')
+incoming(lua, g, mk('e1', 2, 1, 'Gm', True, None), 'Tag-Forever', 'aaaaaa5')   # relayed by a member: the author counts
+check(ns.Raid.Get('event', 'e1') is None, "the Guild Master's tombstone (relayed by a member) did not delete the event")
+
+# ---------------------------------------------------------------------------------------------------------------
+# /kodo raid opens and closes the window and leaves the news switch alone; /kodo raidhir still flips it
+lua, g, ns = client()
+before = g.KodoTimesDB.quietRaidPvp
+g.SlashCmdList.KODOTIMES('raid')
+check(g.KodoTimesRaidFrame is not None and g.KodoTimesRaidFrame.__shown, '/kodo raid did not open the window')
+g.SlashCmdList.KODOTIMES('raid')
+check(not g.KodoTimesRaidFrame.__shown, 'a second /kodo raid did not close the window')
+check(g.KodoTimesDB.quietRaidPvp == before, '/kodo raid changed db.quietRaidPvp')
+g.SlashCmdList.KODOTIMES('raidhir')
+check(g.KodoTimesDB.quietRaidPvp == (not before), '/kodo raidhir did not flip db.quietRaidPvp')
+g.SlashCmdList.KODOTIMES('')
+check(any('/kodo raid ' in line for line in g.printed.values()), 'the /kodo help has no /kodo raid line')
+
+# the minimap button toggles the window; dragging it, moving and resizing the window are saved and come back
+mini = g.KodoTimesRaidMinimapButton
+check(lua.eval('KodoTimesRaidMinimapButton ~= nil and KodoTimesRaidMinimapButton:GetParent() == Minimap'), 'no minimap button on the minimap')
+g.Click(mini)
+check(g.KodoTimesRaidFrame.__shown, 'the minimap button did not open the window')
+g.Click(mini)
+check(not g.KodoTimesRaidFrame.__shown, 'the minimap button did not close the window')
+g.cursor[1], g.cursor[2] = 1000, 680   # straight above the minimap's centre: 90 degrees
+g.Run(mini, 'OnDragStart')
+g.Run(mini, 'OnUpdate', 0.1)
+g.Run(mini, 'OnDragStop')
+check(g.KodoTimesDB.raid.ui.minimapAngle == 90, f'the dragged minimap angle is {g.KodoTimesDB.raid.ui.minimapAngle}, expected 90')
+g.Click(mini)
+f = g.KodoTimesRaidFrame
+f.ClearAllPoints(f)
+f.SetPoint(f, 'TOPLEFT', g.UIParent, 'BOTTOMLEFT', 120, 700)
+g.Run(f.head, 'OnDragStop')
+f.SetSize(f, 1000, 640)
+g.Run(g.KodoTimesRaidResize, 'OnMouseUp')
+ui = to_py(g.KodoTimesDB.raid.ui)
+check((ui.get('point'), ui.get('relPoint'), ui.get('x'), ui.get('y'), ui.get('w'), ui.get('h')) ==
+      ('TOPLEFT', 'BOTTOMLEFT', 120, 700, 1000, 640), f'KodoTimesDB.raid.ui after moving and resizing is {ui}')
+lua, g, ns = client(saved=to_py(g.KodoTimesDB))   # /reload
+g.SlashCmdList.KODOTIMES('raid')
+f = g.KodoTimesRaidFrame
+point = f.GetPoint(f, 1)
+check((point[0], point[2], point[3], point[4]) == ('TOPLEFT', 'BOTTOMLEFT', 120, 700) and (f.GetWidth(f), f.GetHeight(f)) == (1000, 640),
+      f'after a reload the window is at {point[0], point[2], point[3], point[4]}, {f.GetWidth(f)}x{f.GetHeight(f)}')
+mp = g.KodoTimesRaidMinimapButton.GetPoint(g.KodoTimesRaidMinimapButton, 1)
+check(abs(mp[3]) < 0.01 and abs(mp[4] - 80) < 0.01, f'after a reload the minimap button is at {mp[3]}, {mp[4]}, expected 0, 80')
+lua, g, ns = client(saved={'raid': {'schema': 1, 'ui': {'w': 99999, 'h': 1}}})
+g.SlashCmdList.KODOTIMES('raid')
+check(g.KodoTimesRaidFrame.GetWidth(g.KodoTimesRaidFrame) == 1600 and g.KodoTimesRaidFrame.GetHeight(g.KodoTimesRaidFrame) == 520,
+      'a saved size out of bounds was not clamped')
+
+# ---------------------------------------------------------------------------------------------------------------
+# Roster, Buffok, Taktikák, Infó / Taktika: greyed out, do nothing, "Hamarosan" on hover
+lua, g, ns = client(saved=saved)
+g.SlashCmdList.KODOTIMES('raid')
+g.Click(g.KodoTimesRaidRow1)
+for name, label in [('KodoTimesRaidMainTab_roster', 'Roster'), ('KodoTimesRaidMainTab_tactics', 'Taktikák'),
+                    ('KodoTimesRaidEventTab_roster', 'Roster'), ('KodoTimesRaidEventTab_buffs', 'Buffok'),
+                    ('KodoTimesRaidEventTab_info', 'Infó / Taktika')]:
+    b = g[name]
+    check(b is not None and b.label.__text == label, f'{name} is missing or not labelled {label}')
+    if b is None:
+        continue
+    check(b.__enabled is False and b.__alpha < 1, f'{label} ({name}) is not greyed out and disabled')
+    check(b.__scripts.OnClick is None, f'{label} ({name}) has an OnClick')
+    g.tooltip.lines = lua.table()
+    g.Run(b, 'OnEnter')
+    check(list(g.tooltip.lines.values()) == ['Hamarosan'], f'{label} ({name}) tooltip is {list(g.tooltip.lines.values())}')
+    g.Click(b)
+check(g.KodoTimesRaidFrame.detail.__shown and g.KodoTimesRaidFrame.side.__shown, 'a greyed-out tab changed the view')
+check(g.KodoTimesRaidEventTab_overview.__enabled and g.KodoTimesRaidMainTab_raids.__enabled, 'Áttekintés or Raidek is disabled')
+
+# the overview: role targets, the short description (a "|" shown as typed), raid info
+lua, g, ns = client()
+ns.Raid.Save('event', None, event(lua, desc='Gyertek | időben'), None)
+lua.execute('texts = {}')
+g.SlashCmdList.KODOTIMES('raid')
+g.Click(g.KodoTimesRaidRow1)
+ov = g.KodoTimesRaidFrame.eventPanels.overview
+check(ov.roster.cells.tank.count.__text == '0 / 2' and ov.roster.cells.ranged.count.__text == '0 / 7'
+      and ov.roster.total.__text == '0 / 20', 'the Roster állapot does not show the role targets')
+check(ov.desc.text.__text == 'Gyertek || időben', f'the description shows {ov.desc.text.__text!r}')
+check(ov.info.zone.__text == 'Mount Hyjal' and ov.info.bosses.__text == '13 boss' and ov.info.size.__text == '20 fő',
+      'the Raid infó is wrong')
+check(g.KodoTimesRaidFrame.header.status.text.__text == 'Jelentkezés nyitva', 'a published event has no Jelentkezés nyitva pill')
+
+# delete: asks first, deletes on yes (a tombstone stays for the offline ones)
+rid = ns.Raid.List('event')[1].id
+g.Click(g.KodoTimesRaidAction_delete)
+check(g.KodoTimesRaidConfirm.__shown and ns.Raid.Get('event', rid) is not None, 'Törlés deleted without asking')
+g.Click(g.KodoTimesRaidConfirmNo)
+check(not g.KodoTimesRaidConfirm.__shown and ns.Raid.Get('event', rid) is not None, 'Mégse did not keep the event')
+g.Click(g.KodoTimesRaidAction_delete)
+g.Click(g.KodoTimesRaidConfirmYes)
+tomb = lua.eval(f'NS.Raid.Records()["event:{rid}"]')
+check(ns.Raid.Get('event', rid) is None and tomb.deleted and tomb.v == 2, 'the confirmed delete left no tombstone')
+check(g.KodoTimesRaidFrame.emptyView.__shown, 'after deleting the page still shows the event')
+
+# edit: the form opens filled in; saving makes version 2 from base 1
+ns.Raid.Save('event', None, event(lua, name='Ony'), None)
+g.Click(g.KodoTimesRaidRow1)
+g.Click(g.KodoTimesRaidAction_edit)
+check(g.KodoTimesRaidFormName.GetText(g.KodoTimesRaidFormName) == 'Ony' and not g.KodoTimesRaidFormDraft.__shown
+      and g.KodoTimesRaidFormPublish.label.__text == 'Mentés', 'editing a published event did not fill the form')
+g.KodoTimesRaidFormName.SetText(g.KodoTimesRaidFormName, 'Ony 2')
+g.Click(g.KodoTimesRaidFormPublish)
+e = ns.Raid.List('event')[1]
+check(e.data.name == 'Ony 2' and e.v == 2 and e.base == 1 and e.data.status == 'SignupsOpen', 'editing did not save version 2')
+
+# ---------------------------------------------------------------------------------------------------------------
+# Hungarian only: no English word on screen, through every view
+ENGLISH = re.compile(r'\b(Save|Delete|Edit|Cancel|Publish|Raids|Upcoming|Overview|Signups?|Status|Draft|Sync|Settings|'
+                     r'Deadline|Players?|Close|Healer|Coming|soon|Error|Name|Size|Start|Description|Conflict|'
+                     r'Last|Open|Event|None|Tactics)\b')
+lua.execute('''local e = NS.Raid.List("event")[1]
+e.conflict = { type = "event", id = e.id, v = 2, base = 1, ts = e.ts, author = "Tiszt", data = { name = "Másik" } }''')
+ns.RaidUI.Refresh()
+check(g.KodoTimesRaidFrame.header.conflict.__shown and g.KodoTimesRaidFrame.header.conflict.text.__text == 'Ütközés',
+      'a record with a conflict shows no Ütközés pill')
+g.Run(g.KodoTimesRaidFrame.header.conflict, 'OnEnter')
+check(any('Másik' in line for line in g.tooltip.lines.values()), 'the Ütközés tooltip does not name the lost version')
+g.Click(g.KodoTimesRaidNew)
+g.Click(g.KodoTimesRaidFormCancel)
+lua.execute('inGuild = false')
+ns.RaidUI.Refresh()
+on_screen = [t for t in g.texts.values() if isinstance(t, str)]
+english = sorted({m.group(0) for t in on_screen for m in ENGLISH.finditer(t)})
+check(not english, f'English words on the window: {english}')
+check('Nem vagy guildben: a raidek a guilden át érkeznek.' in on_screen, 'without a guild the window does not say so')
+labels = re.findall(r'"([^"]*)"', (ADDON / 'RaidUI.lua').read_text(encoding='utf-8').split('local L = {')[1].split('\n}')[0])
+check(not [s for s in labels if ENGLISH.search(s)], 'RaidUI.lua L has English text')
+
+# Theme.lua pieces only: no Blizzard template, font object, popup or raw font string / texture
+src = (ADDON / 'RaidUI.lua').read_text(encoding='utf-8')
+code = '\n'.join(line.split('--')[0] for line in src.splitlines())
+for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture(', 'Morpheus'):
+    check(banned not in code, f'RaidUI.lua uses {banned}')
+for used in ('ns.Font(', 'ns.Glass(', 'ns.Pill(', 'ns.Slice('):
+    check(used in code, f'RaidUI.lua does not use {used}')
+
+if failures:
+    print('FAIL:')
+    for failure in failures:
+        print('  ' + failure)
+    sys.exit(1)
+print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); KodoTimesDB.raid schema 1 per realm/guild, '
+      'kept after reload; bad events not saved, fields marked; only rank 0 (or a configured rank) is an officer, '
+      "a member's event/edit/tombstone dropped; /kodo raid toggles the window, /kodo raidhir the news; minimap "
+      'button, window place and size saved and restored; Roster/Buffok/Taktikák/Infó greyed out with Hamarosan; '
+      'Hungarian, Theme.lua only')

@@ -84,6 +84,25 @@ A világtérképen a társakat kis, kasztszínű pontok jelzik. Rámutatáskor n
 - A layerjelzés a környező NPC-k azonosítóiból következtet; pontossága az elérhető adatoktól függ.
 - A térképes jelölők és a saját hely megosztása egymástól függetlenül kapcsolhatók.
 
+## Raid Management (raidszervezés)
+
+A 0.11.0 óta a Kodo Times-ban magyar nyelvű raidszervező ablak is van. A `/kodo raid` paranccsal vagy a minimap gombbal (kodo-ikon) nyitható és zárható. Az ablak a fejlécénél fogva mozgatható, a jobb alsó sarkánál átméretezhető. A helye, a mérete és a minimap gomb helye megmarad.
+
+- **Raidek fül:** bal oldalt a **Közelgő raidek** listája, alatta a szinkron állapota, az utolsó sikeres szinkron ideje és az **Újraszinkronizálás** gomb. Jobb oldalt a kiválasztott esemény adatlapja: státusz (*Vázlat* vagy *Jelentkezés nyitva*), határidő, valamint az **Áttekintés** a role-célokkal, a rövid leírással és a raid adataival.
+- **Eseményt csak officer hoz létre, szerkeszt és töröl.** Amíg nincs rangbeállítás, ez csak a Guild Master (rank 0). Másnál nem jelenik meg az *Új raid esemény*, a *Szerkesztés* és a *Törlés* gomb, és a tőle érkező eseményt, módosítást vagy törlést a többi kliens eldobja.
+- **Katalógus:** Barrow Deeps (10), Hyjal Summit (20), Onyxia's Lair (40). A méret (10, 20 vagy 40 fő) kiválasztása betölti az alapértelmezett role-célokat (tank / gyógyító / közelharci / távolsági; 10 fő: 2/3/2/3, 20 fő: 2/4/7/7, 40 fő: 4/8/14/14), amelyek módosíthatók. Hibás űrlap (hiányzó név vagy raid, a kezdés utáni határidő, a méretnél nagyobb role-összeg) nem menthető, a hibás mező pirosan jelölve van.
+- **Vázlat és publikálás:** a vázlatot csak az officerek látják, a publikált esemény *Jelentkezés nyitva* státusszal minden online, addont használó guildtagnál megjelenik.
+- **Szinkron:** rejtett `KODORAID` addon-üzenetek, kizárólag a guildnek, a `/kodo guild` és a `/kodo raidhir` beállítástól függetlenül. A chatbe nem ír, sebességkorlátot tart (legfeljebb 8 üzenet egyszerre, utána 1 üzenet másodpercenként), harc közben vár. Belépés után 10 másodperccel elkéri a guildtól a hiányzó eseményeket és törléseket. Ha 10 másodpercen belül senki nem válaszol, az ablak *Nincs elérhető adatforrás* állapotot mutat.
+- **Ütközés:** ha két officer egyszerre szerkeszti ugyanazt az eseményt, minden kliens ugyanazt a változatot tartja meg, és az eseményen *Ütközés* jelzés látszik; a tooltip az elvetett változatot is megnevezi.
+- Az adatok `/reload` és újraindítás után is megmaradnak, guildenként és realmenként külön (`KodoTimesDB.raid`).
+
+Korlátozások:
+
+- Jelentkezni még nem lehet; a **Roster**, **Buffok**, **Taktikák** és **Infó / Taktika** elemek szürkék, „Hamarosan” tooltippel. Officer-rangokat még nem lehet kijelölni, így eseményt csak a Guild Master kezelhet.
+- A szinkronhoz legalább egy online, addont használó guildtag kell. A jogosultságot a kliensek a rekord szerzőjének guildrangja alapján, a guild roster szerint ellenőrzik; aláírás nincs, így egy módosított kliens szerzőnek más nevét is megadhatja.
+- A raid ikonjai a játék saját ikonjai; a Barrow Deeps helyszíne és bossszáma a katalógusban becsült érték.
+- Az ablak a játékban még nem volt kipróbálva: a viselkedését Lua 5.1-ben, a WoW API csonkjaival futó ellenőrzések igazolják.
+
 ## Beállítások és parancsok
 
 A beállítópanel a **Beállítások → Kiegészítők → Kodo Times** oldalon vagy a `/kodo opciok` paranccsal érhető el. Két oszlopban tartalmazza a hír-, küldési, térképes és grafikai kapcsolókat.
@@ -107,6 +126,7 @@ A beállítópanel a **Beállítások → Kiegészítők → Kodo Times** oldalo
 | `/kodo map` | Térképjelölők kapcsolása |
 | `/kodo share` | Saját hely megosztásának kapcsolása |
 | `/kodo nevek` | Térképes nevek kapcsolása |
+| `/kodo raid` | Raid Management ablak megnyitása és bezárása |
 | `/kodo raidhir` | Hírek küldése raidben / PvP-területeken |
 | `/kodo welcome` | Üdvözlőablak megnyitása |
 | `/kodo legend` | Kasztlegendák listázása |
@@ -172,6 +192,13 @@ A telepítést (a TOC, a ZIP-ben csak a `KodoTimes` mappa, nincs `MotevePals` ma
 
 ```sh
 uv run --with lupa python tools/check_install.py
+```
+
+A Raid Management adatmodelljét és jogosultságait (katalógus és role-célok, `KodoTimesDB.raid` guildenként és realmenként, hibás esemény nem menthető és a mező jelölve van, csak a rank 0 officer, tag szerzőjű bejövő esemény eldobva, `/kodo raid` és `/kodo raidhir`, minimap gomb, mentett ablakhely és -méret, „Hamarosan” elemek, magyar feliratok, csak Theme.lua elemek), illetve a szinkronját (vázlat és publikálás, 255 bájtos darabok, token-bucket, csak GUILD, HELLO utáni pótlás tombstone-okkal, duplikátum és ismeretlen protokollverzió, noSource és Újraszinkronizálás, ütköző officer-szerkesztések) így ellenőrzi:
+
+```sh
+uv run --with lupa python tools/check_raid_data.py
+uv run --with lupa python tools/check_raid_sync.py
 ```
 
 A megszűnt crew csatornát (semmi nem megy `CHANNEL`-re, a régi `db.crew` átkerül a `db.legacyCrew`-ba, minden karakter egyszer kilép a régi csatornából, a `/kodo crew` és a `/kodo ping` kiírása) így ellenőrzi:

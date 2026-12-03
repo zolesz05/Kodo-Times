@@ -1,4 +1,4 @@
-Kodo Times 0.10.8 - WoW Forever (Interface 16001)
+Kodo Times 0.11.0 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -56,7 +56,48 @@ PARANCSOK (/kodo, régi formában /mpal is)
   /kodo chat            a hírek a chatbe is ki / be (a névre kattintva suttoghatsz neki)
   /kodo self            a saját híreid is felugranak ki / be
   /kodo guild           a guildnek küldés ki / be (ez az egyetlen út: kikapcsolva semmi nem megy ki)
+  /kodo raid            a Raid Management ablak ki / be (a minimap gomb is ezt teszi)
+  /kodo raidhir         raidben / BG-n / arénában is menjenek a hírek (alap: nem)
   /kodo on | off        az egész ki / be
+
+RAID MANAGEMENT (0.11.0)
+  Magyar nyelvű raidszervező ablak: /kodo raid vagy a minimap gomb (kodo-ikon) nyitja és zárja. Mozgatható (a fejlécénél
+  fogva), a jobb alsó sarkánál átméretezhető; a helye, a mérete és a minimap gomb helye megmarad.
+  - Raidek: bal oldalt a Közelgő raidek listája, alatta a szinkron állapota, az utolsó sikeres szinkron ideje és az
+    Újraszinkronizálás gomb. Jobb oldalt a kiválasztott esemény: státusz (Vázlat / Jelentkezés nyitva), határidő,
+    Áttekintés (role-célok, létszám, rövid leírás, raid infó).
+  - Eseményt csak officer hoz létre, szerkeszt és töröl. Amíg nincs rangbeállítás, ez csak a Guild Master (rank 0).
+    Katalógus: Barrow Deeps (10), Hyjal Summit (20), Onyxia's Lair (40); a méret (10 / 20 / 40) kiválasztása betölti az
+    alap role-célokat (tank / gyógyító / közelharci / távolsági: 10 fő 2/3/2/3, 20 fő 2/4/7/7, 40 fő 4/8/14/14).
+    Hibás űrlap nem menthető (a hibás mező pirosan keretezve, alatta az ok). Mentés vázlatként: csak az officerek látják.
+    Publikálás: "Jelentkezés nyitva", mindenki látja. Törlés megerősítés után.
+  - Szinkron: rejtett addon-üzenet (KODORAID) csak a guildnek, a /kodo guild kapcsolótól és a raidhir-beállítástól
+    függetlenül; a chatbe nem ír, sebességkorlátos, harc közben vár. Belépés után 10 mp-cel elkéri a guildtól a
+    hiányzó eseményeket (törléseket is); ha 10 mp alatt senki nem válaszol: "Nincs elérhető adatforrás".
+    Ha két officer egyszerre szerkeszt, minden kliens ugyanazt a változatot tartja meg, és az eseményen "Ütközés"
+    jelzés mutatja (a tooltipben az elvetett változat).
+  - A Roster, Buffok, Taktikák és Infó / Taktika még szürke ("Hamarosan"); jelentkezni a következő verziókban lehet.
+  - Az adatok guildenként és realmenként külön mentődnek (KodoTimesDB.raid).
+
+KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
+  GM (Guild Master, rank 0):
+    1. /kodo raid: megnyílik az ablak; újra /kodo raid: bezárul. A /kodo raidhir továbbra is a hírek kapcsolója.
+    2. Minimap gomb: kattintásra nyit / zár; húzva körbe mozog. Az ablakot elhúzni és a sarkánál átméretezni, /reload:
+       az ablak és a gomb ugyanott, ugyanakkora.
+    3. Új raid esemény: Hyjal Summit, majd 40 fő -> a role-célok 4/8/14/14. A tankot 20-ra írni és Publikálás: a
+       Role-célok piros, nem mentődik. A határidőt a kezdés utánra tenni: a Határidő piros. Javítás után Mentés
+       vázlatként: a listában megjelenik, "Vázlat" pirula.
+    4. Szerkesztés -> Publikálás: "Jelentkezés nyitva". Törlés -> Mégse: marad; Törlés -> Törlés: eltűnik.
+    5. A Roster, Buffok, Taktikák és Infó / Taktika gomb szürke, egér rá: "Hamarosan", kattintásra nem történik semmi.
+    6. A guild chatben semmi nem jelenik meg a szinkron miatt.
+  Member (nem GM guildtag, egy másik gépen / karakterrel):
+    1. Nincs Új raid esemény gomb, és az eseményen nincs Szerkesztés / Törlés.
+    2. A GM vázlata nem jelenik meg; a publikálás után néhány mp-en belül megjelenik "Jelentkezés nyitva" státusszal.
+    3. Kilépni, közben a GM létrehoz egy eseményt és töröl egy másikat; belépés után kb. 15 mp-en belül az új esemény
+       látszik, a törölt nem, és a bal alsó sarokban az utolsó sikeres szinkron ideje frissült.
+    4. Egyedül online (senki más nincs fent az addonnal): kb. 10 mp után "Nincs elérhető adatforrás";
+       az Újraszinkronizálás gomb újra próbálja.
+    5. A GM törli az eseményt, amíg a Member online: nála is eltűnik.
 
 TUDNIVALÓK
   - Dungeonban / raidben harc közben a játék korlátozhatja az addon-üzeneteket; ilyenkor a hír
@@ -194,3 +235,10 @@ TUDNIVALÓK
         mennek, suttogás, csapat- és raidüzenet nincs. Guild nélkül semmit nem küld, így nincs több "No player named
         '...' is currently playing." sor a chatben. A /kodo ping <név> is a guildbe megy, és csak ő válaszol. A beállítások
         "Csapat / raid" és "Barátlista (suttogva)" kapcsolója megszűnt, a /kodo group és /kodo friends csak ezt írja ki.
+0.11.0: Raid Management. Új, magyar nyelvű raidszervező ablak (/kodo raid vagy a minimap gomb; a hírek raides
+        kapcsolója mostantól csak /kodo raidhir): a Guild Master raid eseményt hirdet (Barrow Deeps, Hyjal Summit,
+        Onyxia's Lair; 10 / 20 / 40 fő, alap role-célokkal), vázlatként menti vagy publikálja, szerkeszti és törli.
+        A guildtagok a Közelgő raidek listában látják a publikált eseményeket. Az adatok guildszinten szinkronizálódnak
+        (KODORAID addon-üzenetek, csak guildnek, chat nélkül, sebességkorláttal); belépéskor a hiányzó események és
+        törlések megjönnek egy online guildtagtól, az ütköző szerkesztést "Ütközés" jelzi. A Roster, Buffok, Taktikák
+        és Infó / Taktika még "Hamarosan".
