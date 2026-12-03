@@ -3,9 +3,11 @@
 The catalogue and its default role targets, KodoTimesDB.raid (schema 1, per realm and guild), event validation and the
 marked form fields, who is an officer (rank 0 until a config names more ranks) and that a member's event, edit or
 tombstone from the guild is dropped, /kodo raid vs /kodo raidhir, the minimap button, the saved window place and size
-after a /reload, the greyed-out "Hamarosan" tabs, and that the window is Hungarian and drawn with Theme.lua only.
+after a /reload, the greyed-out "Hamarosan" tabs, that the window is Hungarian and drawn with Theme.lua only.
 0.11.3: the expected end and the invite time (form defaults, marks, save, edit, Raid infó, RaidSync encoding) and that
 events saved without them still validate, list and sync.
+0.11.4: the Horde style: dark glass, bronze edges and titles, Horde red glow, primary buttons and active tabs, no violet,
+cyan or navy, while Theme.lua's colours for the news, map and options stay as they were.
 The sync itself (chunks, rate limit, HELLO, conflicts) is tools/check_raid_sync.py; it reuses RAID_STUBS from here.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_data.py
 """
@@ -109,6 +111,15 @@ local function Widget(f, parent)
     f.IsEnabled = function(self) return self.__enabled end
     f.GetAlpha = function(self) return self.__alpha end
     f.SetTexture = function(self, path) self.__texture = path end
+    -- colours: the last one, and every one in colorLog while a check sets it to a table
+    f.SetVertexColor = function(self, r, g, b)
+        self.__vertex = { r, g, b }
+        if colorLog then colorLog[#colorLog + 1] = { region = self, r = r, g = g, b = b } end
+    end
+    f.SetTextColor = function(self, r, g, b)
+        self.__textColor = { r, g, b }
+        if colorLog then colorLog[#colorLog + 1] = { region = self, r = r, g = g, b = b } end
+    end
     f.GetStringWidth = function(self) return #(self.__text or "") * 7 end
     f.CreateFontString = function(self)
         local fs = Widget(baseCreateFrame("FontString"), self)
@@ -168,11 +179,14 @@ def to_lua(lua, v):
     return v
 
 
-def client(name='Gm', rank=0, roster=None, saved=None, seed=1, guild='Kodo Klan'):
-    """A client start: the TOC's files loaded, ADDON_LOADED fired with these saved variables; returns lua, globals, ns."""
+def client(name='Gm', rank=0, roster=None, saved=None, seed=1, guild='Kodo Klan', log_colors=False):
+    """A client start: the TOC's files loaded, ADDON_LOADED fired with these saved variables; returns lua, globals, ns.
+    log_colors: every SetVertexColor / SetTextColor from the start goes into colorLog."""
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
     lua.execute(STUBS)
     lua.execute(RAID_STUBS)
+    if log_colors:
+        lua.execute('colorLog = {}')
     lua.execute(f'math.randomseed({seed})')
     g = lua.globals()
     g.myName, g.rankIndex, g.guildName = name, rank, guild
@@ -593,6 +607,16 @@ check(wire is not None and ns.Raid.ValidateEvent(wire.data) is None, 'an event w
 ENGLISH = re.compile(r'\b(Save|Delete|Edit|Cancel|Publish|Raids|Upcoming|Overview|Signups?|Status|Draft|Sync|Settings|'
                      r'Deadline|Players?|Close|Healer|Coming|soon|Error|Name|Size|Start|Description|Conflict|'
                      r'Last|Open|Event|None|Tactics)\b')
+# names, not words to translate: the header of the design, "Kodo Times" with the subtitle "Guild Raid Manager"
+NAMES = ('Kodo Times', 'Guild Raid Manager')
+
+
+def without_names(text):
+    for name in NAMES:
+        text = text.replace(name, '')
+    return text
+
+
 lua.execute('''local e = NS.Raid.List("event")[1]
 e.conflict = { type = "event", id = e.id, v = 2, base = 1, ts = e.ts, author = "Tiszt", data = { name = "Másik" } }''')
 ns.RaidUI.Refresh()
@@ -605,11 +629,14 @@ g.Click(g.KodoTimesRaidFormCancel)
 lua.execute('inGuild = false')
 ns.RaidUI.Refresh()
 on_screen = [t for t in g.texts.values() if isinstance(t, str)]
-english = sorted({m.group(0) for t in on_screen for m in ENGLISH.finditer(t)})
+check(g.KodoTimesRaidFrame.titleText.__text == 'Kodo Times' and g.KodoTimesRaidFrame.subtitleText.__text == 'Guild Raid Manager',
+      f'the header is {g.KodoTimesRaidFrame.titleText.__text!r} / {g.KodoTimesRaidFrame.subtitleText.__text!r}, '
+      'not Kodo Times / Guild Raid Manager')
+english = sorted({m.group(0) for t in on_screen for m in ENGLISH.finditer(without_names(t))})
 check(not english, f'English words on the window: {english}')
 check('Nem vagy guildben: a raidek a guilden át érkeznek.' in on_screen, 'without a guild the window does not say so')
 labels = re.findall(r'"([^"]*)"', (ADDON / 'RaidUI.lua').read_text(encoding='utf-8').split('local L = {')[1].split('\n}')[0])
-check(not [s for s in labels if ENGLISH.search(s)], 'RaidUI.lua L has English text')
+check(not [s for s in labels if ENGLISH.search(without_names(s))], 'RaidUI.lua L has English text')
 
 # Theme.lua pieces only: no Blizzard template, font object, popup or raw font string / texture
 src = (ADDON / 'RaidUI.lua').read_text(encoding='utf-8')
@@ -618,6 +645,118 @@ for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateF
     check(banned not in code, f'RaidUI.lua uses {banned}')
 for used in ('ns.Font(', 'ns.Glass(', 'ns.Pill(', 'ns.Slice('):
     check(used in code, f'RaidUI.lua does not use {used}')
+
+# ---------------------------------------------------------------------------------------------------------------
+# Horde style (0.11.4): Theme.lua keeps its arcane-glass colours for the news, the map and the options panel, and adds
+# Horde red and bronze; the raid window is drawn with those, never with violet, cyan or navy
+THEME = {'cyan': '7FD8FF', 'cyanPale': 'DFF4FF', 'violet': 'A88BFF', 'violetPale': 'CDBBFF', 'gold': 'FFCF5A',
+         'goldPale': 'FFF1C2', 'goldSoft': 'FFE8A6', 'text': 'EEF2FF', 'sub': 'B9C2E6', 'muted': '9AA4C7', 'low': '7D86A8',
+         'glass': '10142C', 'navy': '121834', 'edge': '96B4FF', 'ink': '2A2140', 'green': '7FE3B0', 'dungeon': 'A88BFF',
+         'kill': 'FF6B81', 'loot': 'FFB45A', 'pickup': '7CE38B', 'mint': '6FE3D6'}
+NOT_HORDE = ('violet', 'violetPale', 'cyan', 'cyanPale', 'dungeon', 'navy', 'glass', 'edge', 'ink')
+
+
+def rgb(c):
+    """A Lua colour ({ r, g, b } from 0 to 1) as 0-255 integers, or None."""
+    return tuple(round(float(c[i]) * 255) for i in (1, 2, 3)) if c is not None else None
+
+
+def color(region, *path):
+    """The colour last set on region.path[0].path[1]...: a texture's vertex colour or a font string's text colour."""
+    for key in path:
+        region = region[key] if region is not None else None
+    if region is None:
+        return None
+    return rgb(region['__vertex'] if region['__vertex'] is not None else region['__textColor'])
+
+
+lua, g, ns = client(log_colors=True)
+C = ns.C
+for key, hexa in THEME.items():
+    want = tuple(int(hexa[i:i + 2], 16) for i in (0, 2, 4))
+    check(rgb(C[key]) == want, f'Theme.lua C.{key} is {rgb(C[key])}, not {want} (#{hexa}) any more')
+HORDE = {k: rgb(C[k]) for k in ('horde', 'hordeDeep', 'hordeGlass', 'bronze', 'bronzePale') if C[k] is not None}
+check(len(HORDE) == 5, f'Theme.lua lacks some of C.horde, C.hordeDeep, C.hordeGlass, C.bronze, C.bronzePale: {sorted(HORDE)}')
+if len(HORDE) == 5:
+    red, green, blue = HORDE['horde']
+    check(red > 2 * green and red > 2 * blue, f'C.horde {HORDE["horde"]} is not red')
+    check(HORDE['bronze'][0] > HORDE['bronze'][1] > HORDE['bronze'][2], f'C.bronze {HORDE["bronze"]} is not bronze')
+    check(max(HORDE['hordeGlass']) < 40, f'C.hordeGlass {HORDE["hordeGlass"]} is not dark')
+
+    # every view: an event's Áttekintés (with the signup bar and its role menu) and Jelentkezők, hovering, the form
+    # with a marked field, Beállítások, the confirmation
+    ns.Raid.Save('event', None, event(lua), None)
+    g.SlashCmdList.KODOTIMES('raid')
+    f = g.KodoTimesRaidFrame
+    g.Click(g.KodoTimesRaidRow1)
+    g.Click(g.KodoTimesRaidSignupRole)
+    g.Click(g.KodoTimesRaidEventTab_signups)
+    g.Click(g.KodoTimesRaidEventTab_overview)
+    for button in (g.KodoTimesRaidRow1, g.KodoTimesRaidNew):
+        g.Run(button, 'OnEnter')
+        g.Run(button, 'OnLeave')
+    g.Click(g.KodoTimesRaidNew)
+    form_heading = color(f, 'form', 'heading')
+    new_fill = color(g.KodoTimesRaidNew, 'glass', 'fill', 1)
+    publish_fill = color(g.KodoTimesRaidFormPublish, 'glass', 'fill', 1)
+    g.KodoTimesRaidFormName.SetText(g.KodoTimesRaidFormName, '')
+    g.Click(g.KodoTimesRaidFormPublish)
+    check(g.KodoTimesRaidFormName.err.__text != '', 'the form with no name marked nothing (the colour walk missed it)')
+    g.Click(g.KodoTimesRaidFormCancel)
+    g.Click(g.KodoTimesRaidMainTab_settings)
+    settings_title = color(f, 'mainPanels', 'settings', 'ranks', 'title')
+    g.Click(g.KodoTimesRaidMainTab_raids)
+    g.Click(g.KodoTimesRaidAction_delete)
+    g.Click(g.KodoTimesRaidConfirmNo)
+
+    lua.execute('function InRaidWindow(r)\n'
+                '    while type(r) == "table" do\n'
+                '        if r == KodoTimesRaidFrame or r == KodoTimesRaidMinimapButton then return true end\n'
+                '        r = rawget(r, "__parent")\n'
+                '    end\n'
+                '    return false\n'
+                'end')
+    names = {}
+    for k in NOT_HORDE:
+        names.setdefault(rgb(C[k]), []).append(k)
+    raid_colors, wrong = 0, set()
+    for entry in g.colorLog.values():
+        if g.InRaidWindow(entry.region):
+            raid_colors += 1
+            col = (round(entry.r * 255), round(entry.g * 255), round(entry.b * 255))
+            if col in names:
+                wrong.add(' = C.'.join(names[col]))
+    check(raid_colors > 300, f'only {raid_colors} colours set on the raid window: the colour log does not see it')
+    check(not wrong, f'the raid window uses C.{", C.".join(sorted(wrong))}')
+
+    # the parts the design names: glow, edges, glass, primary buttons, active tabs, panel titles, header
+    for what, got, want in [
+            ('the glow', color(f, 'slice', 1), 'horde'),
+            ('the window edge', color(f, 'glass', 'line', 1), 'bronze'),
+            ('the window glass', color(f, 'glass', 'fill', 1), 'hordeGlass'),
+            ('the side panel edge', color(f, 'side', 'glass', 'line', 1), 'bronze'),
+            ('Új raid esemény', new_fill, 'horde'),
+            ('Publikálás', publish_fill, 'horde'),
+            ('the active Raidek tab', color(g.KodoTimesRaidMainTab_raids, 'glass', 'fill', 1), 'horde'),
+            ('the active Raidek tab edge', color(g.KodoTimesRaidMainTab_raids, 'glass', 'line', 1), 'bronzePale'),
+            ('the active Áttekintés tab', color(g.KodoTimesRaidEventTab_overview, 'glass', 'fill', 1), 'horde'),
+            ('the Beállítások tab (not active)', color(g.KodoTimesRaidMainTab_settings, 'glass', 'fill', 1), 'hordeGlass'),
+            ('the Roster állapot title', color(f, 'eventPanels', 'overview', 'roster', 'title'), 'bronze'),
+            ('the Rövid leírás title', color(f, 'eventPanels', 'overview', 'desc', 'title'), 'bronze'),
+            ('the Raid infó title', color(f, 'eventPanels', 'overview', 'info', 'title'), 'bronze'),
+            ('the form heading', form_heading, 'bronze'),
+            ('the Officer-rangok title', settings_title, 'bronze'),
+            ('the window title', color(f, 'titleText'), 'bronzePale'),
+            ('the subtitle', color(f, 'subtitleText'), 'bronze'),
+            ('the minimap button', color(g.KodoTimesRaidMinimapButton, 'bg'), 'hordeGlass')]:
+        check(got == HORDE[want], f'{what} is {got}, not C.{want} {HORDE[want]}')
+
+# and in the source: no arcane-glass colour named in the raid window's files
+NOT_HORDE_SRC = re.compile(r'\bC\.(' + '|'.join(NOT_HORDE) + r')\b')
+for name in ('RaidUI.lua', 'RaidSignups.lua', 'RaidAdmin.lua'):
+    code = '\n'.join(line.split('--')[0] for line in (ADDON / name).read_text(encoding='utf-8').splitlines())
+    used = sorted({m.group(0) for m in NOT_HORDE_SRC.finditer(code)})
+    check(not used, f'{name} uses {used}')
 
 if failures:
     print('FAIL:')
@@ -628,5 +767,7 @@ print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); K
       'kept after reload; bad events not saved, fields marked; only rank 0 (or a configured rank) is an officer, '
       "a member's event/edit/tombstone dropped; /kodo raid toggles the window, /kodo raidhir the news; minimap "
       'button, window place and size saved and restored; Roster/Buffok/Taktikák/Infó greyed out with Hamarosan; '
-      'Hungarian, Theme.lua only; end / invite pre-filled (start + 3 h, start - 15 min), marked when bad, saved, '
-      'edited, shown in Raid infó, round-tripped and received; events without them still valid, listed and synced')
+      'Hungarian (header Kodo Times / Guild Raid Manager), Theme.lua only; end / invite pre-filled (start + 3 h, '
+      'start - 15 min), marked when bad, saved, edited, shown in Raid infó, round-tripped and received; events without '
+      'them still valid, listed and synced; Horde style: red glow, bronze edges and titles, red primary buttons and '
+      'active tabs, no violet/cyan/navy, Theme.lua colours of the news/map/options kept')

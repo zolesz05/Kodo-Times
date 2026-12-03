@@ -8,6 +8,8 @@
 -- strip at the bottom of Áttekintés through ns.RaidUI.SetOverviewBar (RaidSignups.lua: the signup bar), and say which
 -- events are past through ns.RaidUI.IsPast / ns.RaidUI.PastEvents (RaidAdmin.lua); Roster, Buffok, Taktikák and
 -- Infó / Taktika are greyed out with a "Hamarosan" tooltip until then.
+-- Style: Horde (the design), not Theme.lua's arcane glass: dark warm glass (C.hordeGlass), bronze edges and titles
+-- (C.bronze), Horde red (C.horde) for the glow, the primary buttons and the active tabs. No violet, cyan or navy here.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format, floor = string.format, math.floor
@@ -16,7 +18,7 @@ local UI = {}
 ns.RaidUI = UI
 
 local L = {
-    title = "Kodo Times", subtitle = "Guild raidszervező",
+    title = "Kodo Times", subtitle = "Guild Raid Manager",
     newEvent = "+  Új raid esemény", upcoming = "Közelgő raidek", past = "Korábbi raidek",
     folded = "+", unfolded = "–", emptyPast = "Nincs korábbi raid.",
     empty = "Nincs közelgő raid.", emptyOfficer = "Az Új raid esemény gombbal hirdethetsz egyet.",
@@ -101,10 +103,18 @@ local function Tip(owner, lines)
 end
 local function HideTip() ns.Tooltip:Hide() end
 
+-- Theme.lua's glass in the window's colours: dark warm glass with a bronze edge unless told otherwise
+local function Glass(f, opts)
+    opts = opts or {}
+    opts.tint = opts.tint or C.hordeGlass
+    opts.edgeColor = opts.edgeColor or C.bronze
+    return ns.Glass(f, opts)
+end
+
 local function Button(parent, text, w, h, name, tint)
     local b = CreateFrame("Button", name, parent)
     b:SetSize(w, h)
-    b.glass = ns.Glass(b, { radius = 8, alpha = tint and 0.85 or 0.6, shadow = false, tint = tint })
+    b.glass = Glass(b, { radius = 8, alpha = tint and 0.85 or 0.6, shadow = false, tint = tint })
     b.label = ns.Font(b, "bold", 13, C.text, "CENTER")
     b.label:SetPoint("CENTER", 0, 0)
     b.label:SetText(text)
@@ -113,14 +123,14 @@ local function Button(parent, text, w, h, name, tint)
         if self.tip then Tip(self, self.tip) end
     end)
     b:SetScript("OnLeave", function(self)
-        self.glass.line:SetColor(self.edge or C.edge, self.edgeA or 0.28)
+        self.glass.line:SetColor(self.edge or C.bronze, self.edgeA or 0.28)
         if self.tip then HideTip() end
     end)
     function b:SetLabel(s) self.label:SetText(s) end
     function b:SetActive(on)
-        self.edge, self.edgeA = on and C.gold or C.edge, on and 0.85 or 0.28
+        self.edge, self.edgeA = on and C.bronzePale or C.bronze, on and 0.85 or 0.28
         self.glass.line:SetColor(self.edge, self.edgeA)
-        self.glass.fill:SetColor(on and C.ink or (tint or C.glass), on and 0.95 or (tint and 0.85 or 0.6))
+        self.glass.fill:SetColor(on and C.horde or (tint or C.hordeGlass), on and 0.9 or (tint and 0.85 or 0.6))
         self.label:SetTextColor(unpack(on and C.goldPale or C.text))
     end
     return b
@@ -139,9 +149,9 @@ end
 
 local function Panel(parent, title)
     local p = CreateFrame("Frame", nil, parent)
-    p.glass = ns.Glass(p, { radius = 10, alpha = 0.55, shadow = false })
+    p.glass = Glass(p, { radius = 10, alpha = 0.55, shadow = false })
     if title then
-        p.title = ns.Font(p, "title", 15, C.gold)
+        p.title = ns.Font(p, "title", 15, C.bronze)
         p.title:SetPoint("TOPLEFT", 12, -10)
         p.title:SetText(title)
     end
@@ -156,7 +166,7 @@ local function Edit(parent, name, w, h, multi)
     e:SetTextColor(C.text[1], C.text[2], C.text[3])
     e:SetTextInsets(8, 8, 4, 4)
     if multi then e:SetMultiLine(true) end
-    e.glass = ns.Glass(e, { radius = 6, alpha = 0.5, shadow = false })
+    e.glass = Glass(e, { radius = 6, alpha = 0.5, shadow = false })
     e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     if not multi then e:SetScript("OnEnterPressed", function(self) self:ClearFocus() end) end
     return e
@@ -171,7 +181,8 @@ local function Icon(parent, size, path)
 end
 
 -- the same pieces for the files that extend the window
-UI.Widgets = { Button = Button, Soon = Soon, Panel = Panel, Edit = Edit, Icon = Icon, Tip = Tip, HideTip = HideTip, Plain = Plain }
+UI.Widgets = { Glass = Glass, Button = Button, Soon = Soon, Panel = Panel, Edit = Edit, Icon = Icon, Tip = Tip,
+               HideTip = HideTip, Plain = Plain }
 
 ---------------------------------------------------------------------------
 -- Extension points
@@ -248,10 +259,10 @@ local function BuildHeader(f)
     head:SetScript("OnDragStart", function() f:StartMoving() end)
     head:SetScript("OnDragStop", function() f:StopMovingOrSizing(); SavePos() end)
     f.head = head
-    local title = ns.Font(head, "title", 26, C.gold)
+    local title = ns.Font(head, "title", 26, C.bronzePale)
     title:SetPoint("TOPLEFT", 22, -12)
     title:SetText(L.title)
-    local sub = ns.Font(head, "label", 13, C.goldSoft)
+    local sub = ns.Font(head, "label", 13, C.bronze)
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 2, -2)
     sub:SetText(L.subtitle)
     f.titleText, f.subtitleText = title, sub
@@ -273,7 +284,7 @@ local function BuildSidebar(f)
     side:SetWidth(SIDE_W)
     f.side = side
 
-    local new = Button(side, L.newEvent, SIDE_W - 24, 34, "KodoTimesRaidNew", C.ink)
+    local new = Button(side, L.newEvent, SIDE_W - 24, 34, "KodoTimesRaidNew", C.horde)
     new:SetPoint("TOP", 0, -12)
     new:SetScript("OnClick", function() ShowForm(nil) end)
     f.newButton = new
@@ -282,10 +293,10 @@ local function BuildSidebar(f)
     local function ListHeader(name, text, which)
         local h = CreateFrame("Button", name, side)
         h:SetHeight(26)
-        h.text = ns.Font(h, "title", 16, C.goldPale)
+        h.text = ns.Font(h, "title", 16, C.bronzePale)
         h.text:SetPoint("LEFT", 4, 0)
         h.text:SetText(text)
-        h.sign = ns.Font(h, "title", 16, C.goldSoft, "RIGHT")
+        h.sign = ns.Font(h, "title", 16, C.bronze, "RIGHT")
         h.sign:SetPoint("RIGHT", -4, 0)
         h:SetScript("OnClick", function()
             if view.sideList == which then return end
@@ -302,7 +313,7 @@ local function BuildSidebar(f)
     for i = 1, ROWS do
         local r = CreateFrame("Button", "KodoTimesRaidRow" .. i, side)
         r:SetHeight(50)
-        r.glass = ns.Glass(r, { radius = 8, alpha = 0.5, shadow = false })
+        r.glass = Glass(r, { radius = 8, alpha = 0.5, shadow = false })
         r.icon = Icon(r, 38, nil)
         r.icon:SetPoint("LEFT", 6, 0)
         r.name = ns.Font(r, "bold", 14, C.text)
@@ -397,7 +408,7 @@ local function BuildContent(f)
     cf:SetPoint("CENTER")
     cf:SetFrameLevel((f:GetFrameLevel() or 1) + 40)
     cf:EnableMouse(true)
-    ns.Glass(cf, { radius = 12, alpha = 0.96 })
+    cf.glass = Glass(cf, { radius = 12, alpha = 0.96 })
     cf.text = ns.Font(cf, "bold", 14, C.text, "CENTER")
     cf.text:SetPoint("TOP", 0, -22)
     cf.text:SetWidth(340)
@@ -431,7 +442,7 @@ local function BuildForm(f)
     local p = Panel(f.content)
     p:SetAllPoints(f.content)
     f.form = p
-    p.heading = ns.Font(p, "title", 20, C.gold)
+    p.heading = ns.Font(p, "title", 20, C.bronze)
     p.heading:SetPoint("TOPLEFT", 16, -14)
     local LX, FX = 16, 150   -- label column, field column
     local fields = {}
@@ -451,7 +462,7 @@ local function BuildForm(f)
     -- raid: one button per catalogue raid, in a marked group
     local raidBox = CreateFrame("Frame", "KodoTimesRaidFormRaid", p)
     raidBox:SetSize(3 * 150 + 8, 34)
-    raidBox.glass = ns.Glass(raidBox, { radius = 8, alpha = 0.2, shadow = false })
+    raidBox.glass = Glass(raidBox, { radius = 8, alpha = 0.2, shadow = false })
     raidBox.buttons = {}
     for i, r in ipairs(ns.RaidCatalog.List()) do
         local b = Button(raidBox, r.name, 146, 28, "KodoTimesRaidFormRaid_" .. r.id)
@@ -468,7 +479,7 @@ local function BuildForm(f)
 
     local sizeBox = CreateFrame("Frame", "KodoTimesRaidFormSize", p)
     sizeBox:SetSize(3 * 84 + 8, 34)
-    sizeBox.glass = ns.Glass(sizeBox, { radius = 8, alpha = 0.2, shadow = false })
+    sizeBox.glass = Glass(sizeBox, { radius = 8, alpha = 0.2, shadow = false })
     sizeBox.buttons = {}
     for i, size in ipairs(ns.RaidCatalog.SIZES) do
         local b = Button(sizeBox, format(L.players, size), 80, 28, "KodoTimesRaidFormSize_" .. size)
@@ -503,7 +514,7 @@ local function BuildForm(f)
 
     local tb = CreateFrame("Frame", "KodoTimesRaidFormTargets", p)
     tb:SetSize(4 * 112, 30)
-    tb.glass = ns.Glass(tb, { radius = 8, alpha = 0.2, shadow = false })
+    tb.glass = Glass(tb, { radius = 8, alpha = 0.2, shadow = false })
     tb.boxes = {}
     for i, role in ipairs(ns.RaidCatalog.ROLES) do
         local lab = ns.Font(tb, "body", 12, C.sub)
@@ -528,7 +539,7 @@ local function BuildForm(f)
     p.draft = Button(p, L.saveDraft, 170, 32, "KodoTimesRaidFormDraft")
     p.draft:SetPoint("TOPLEFT", p, "TOPLEFT", FX, -432)
     p.draft:SetScript("OnClick", function() p:Submit("Draft") end)
-    p.publish = Button(p, L.publish, 150, 32, "KodoTimesRaidFormPublish", C.dungeon)
+    p.publish = Button(p, L.publish, 150, 32, "KodoTimesRaidFormPublish", C.horde)
     p.publish:SetPoint("LEFT", p.draft, "RIGHT", 10, 0)
     p.publish:SetScript("OnClick", function() p:Submit("SignupsOpen") end)
     p.cancel = Button(p, L.cancel, 110, 32, "KodoTimesRaidFormCancel")
@@ -543,7 +554,7 @@ local function BuildForm(f)
         if not h then return end
         h.invalid = msg or nil
         h.err:SetText(msg or "")
-        h.glass.line:SetColor(msg and C.kill or C.edge, msg and 0.95 or 0.28)
+        h.glass.line:SetColor(msg and C.kill or C.bronze, msg and 0.95 or 0.28)
     end
     function p:ClearMarks()
         for key in pairs(fields) do self:Mark(key, nil) end
@@ -677,7 +688,7 @@ local function BuildOverview(panel)
         local cell = CreateFrame("Frame", nil, roster)
         cell:SetSize(124, 52)
         cell:SetPoint("TOPLEFT", 12 + (i - 1) * 130, -40)
-        ns.Glass(cell, { radius = 8, alpha = 0.45, shadow = false })
+        cell.glass = Glass(cell, { radius = 8, alpha = 0.45, shadow = false })
         cell.name = ns.Font(cell, "bold", 13, C.text)
         cell.name:SetPoint("TOPLEFT", 10, -8)
         cell.name:SetText(L.roles[role])
@@ -690,7 +701,7 @@ local function BuildOverview(panel)
     roster.totalLabel = ns.Font(roster, "body", 12, C.sub, "CENTER")
     roster.totalLabel:SetPoint("TOP", roster.total, "BOTTOM", 0, -2)
     roster.totalLabel:SetText(L.headcount)
-    roster.barBg = ns.Tex(roster, "ARTWORK", C.navy, 0.9)
+    roster.barBg = ns.Tex(roster, "ARTWORK", C.hordeDeep, 0.9)
     roster.barBg:SetSize(120, 6)
     roster.barBg:SetPoint("TOPRIGHT", -16, -86)
     roster.bar = ns.Tex(roster, "OVERLAY", C.green, 0.9)
@@ -996,7 +1007,7 @@ function Refresh()
             row.size:SetText(format(L.players, tonumber(d.size) or 0))
             row.flag:SetText(rec.conflict and "!" or (d.status == "Draft" and "•" or ""))
             local sel = row.key == view.selected
-            row.glass.line:SetColor(sel and C.gold or C.edge, sel and 0.9 or 0.28)
+            row.glass.line:SetColor(sel and C.gold or C.bronze, sel and 0.9 or 0.28)
             row:Show()
         else
             row.key = nil
@@ -1037,9 +1048,9 @@ local function Build()
     if f.SetResizeBounds then f:SetResizeBounds(MIN_W, MIN_H, MAX_W, MAX_H)
     elseif f.SetMinResize then f:SetMinResize(MIN_W, MIN_H); f:SetMaxResize(MAX_W, MAX_H) end
     f:EnableMouse(true)
-    ns.Glass(f, { radius = 16, alpha = 0.94, edge = 0.4 })
+    f.glass = Glass(f, { radius = 16, alpha = 0.94, edge = 0.4 })
     f.slice = ns.Slice(f, "glow", 0.5, "BACKGROUND", -6):Fit(f, 40, 0)
-    f.slice:SetColor(C.violet, 0.06)
+    f.slice:SetColor(C.horde, 0.08)
     RestorePos()
 
     BuildHeader(f)
@@ -1051,7 +1062,7 @@ local function Build()
     local grip = CreateFrame("Button", "KodoTimesRaidResize", f)
     grip:SetSize(18, 18)
     grip:SetPoint("BOTTOMRIGHT", -4, 4)
-    grip.tex = ns.Tex(grip, "OVERLAY", C.edge, 0.35)
+    grip.tex = ns.Tex(grip, "OVERLAY", C.bronze, 0.35)
     grip.tex:SetAllPoints()
     grip:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
     grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); SavePos() end)
@@ -1099,7 +1110,7 @@ UI.RegisterTab("event", { id = "info", label = "Infó / Taktika", order = 50, so
 
 UI.RegisterAction({ id = "edit", label = "Szerkesztés", order = 10, officer = true,
     onClick = function(rec) ShowForm(rec) end })
-UI.RegisterAction({ id = "delete", label = "Törlés", order = 20, officer = true, tint = C.ink,
+UI.RegisterAction({ id = "delete", label = "Törlés", order = 20, officer = true, tint = C.hordeDeep,
     onClick = function(rec)
         UI.Confirm(format(L.confirmDelete, Plain(rec.data.name)), L.yes, function()
             ns.Raid.Delete("event", rec.id, rec.v)
@@ -1144,10 +1155,10 @@ function UI.Init()
     mini:SetFrameLevel(8)
     mini.bg = ns.Circle(mini, "BACKGROUND")
     mini.bg:SetAllPoints()
-    mini.bg:SetVertexColor(C.glass[1], C.glass[2], C.glass[3], 0.9)
+    mini.bg:SetVertexColor(C.hordeGlass[1], C.hordeGlass[2], C.hordeGlass[3], 0.9)
     mini.icon = Icon(mini, 20, "Interface\\Icons\\Ability_Mount_Kodo_01")
     mini.icon:SetPoint("CENTER")
-    mini.ring = ns.Img(mini, "circlering", "OVERLAY", nil, C.gold, 0.9)
+    mini.ring = ns.Img(mini, "circlering", "OVERLAY", nil, C.bronze, 0.9)
     mini.ring:SetAllPoints()
     mini:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     mini:RegisterForDrag("LeftButton")

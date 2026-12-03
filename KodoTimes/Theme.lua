@@ -4,6 +4,7 @@ local format = string.format
 
 ---------------------------------------------------------------------------
 -- Theme: "Arcane glass" - translucent navy panels, cold cyan / violet light, gold turn-ins.
+-- (The Raid Management window is Horde style instead: dark glass with red and bronze, C.horde* and C.bronze*.)
 -- Shapes (hexagons, rounded panels, glows) are small TGA textures in Textures\.
 ---------------------------------------------------------------------------
 local WHITE = "Interface\\Buttons\\WHITE8X8"
@@ -44,6 +45,12 @@ ns.C = {
     loot       = hex("FFB45A"),   -- objective: loot from mobs
     pickup     = hex("7CE38B"),   -- objective: pick up from the ground
     mint       = hex("6FE3D6"),   -- objective: use an object
+    -- the Raid Management window only (Horde style): near-black warm glass, Horde red and bronze highlights
+    horde      = hex("B3261E"),   -- Horde red: the glow, primary buttons, active tabs
+    hordeDeep  = hex("4A1410"),   -- dark red: quiet buttons, bar backgrounds
+    hordeGlass = hex("140C0B"),   -- the window's glass
+    bronze     = hex("C28E4E"),   -- edges, panel titles
+    bronzePale = hex("E9CB98"),   -- the window title
 }
 local C = ns.C
 -- older names still used in a few places
