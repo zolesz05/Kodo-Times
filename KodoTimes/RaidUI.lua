@@ -39,6 +39,8 @@ local L = {
     conflictDeleted = "törlés", conflictHint = "Ellenőrizd, és ha kell, szerkeszd újra.",
     formNew = "Új raid esemény", formEdit = "Esemény szerkesztése",
     fName = "Név", fRaid = "Raid", fSize = "Méret", fStart = "Kezdés", fDeadline = "Határidő",
+    fEnd = "Várható vége", fInvite = "Invite időpont", needDate = "Add meg ÉÉÉÉ.HH.NN ÓÓ:PP formában.",
+    infoInvite = "Invite: %s", infoEnd = "Várható vége: %s",
     fTargets = "Role-célok", fDesc = "Rövid leírás", dateHint = "ÉÉÉÉ.HH.NN ÓÓ:PP", total = "összesen: %d / %d fő",
     saveDraft = "Mentés vázlatként", publish = "Publikálás", saveChanges = "Mentés", cancel = "Mégse",
     badDate = "Hibás dátum: ÉÉÉÉ.HH.NN ÓÓ:PP formában add meg.",
@@ -62,6 +64,13 @@ function UI.FormatWhen(ts)
     if not ts then return "?" end
     local t = date("*t", ts)
     return format("%s, %s %d. %02d:%02d", DAYS[t.wday], MONTHS[t.month], t.day, t.hour, t.min)
+end
+-- "20:00" when ts is on the day of ref, else as UI.FormatWhen
+function UI.FormatTime(ts, ref)
+    ts, ref = tonumber(ts), tonumber(ref)
+    if not ts then return "?" end
+    if ref and date("%Y%m%d", ts) == date("%Y%m%d", ref) then return date("%H:%M", ts) end
+    return UI.FormatWhen(ts)
 end
 -- "2026.12.09 20:00" <-> server time (the player's own clock and time zone)
 function UI.FormatInput(ts)
@@ -479,6 +488,18 @@ local function BuildForm(f)
     local hint = ns.Font(p, "body", 11, C.muted)
     hint:SetPoint("TOPLEFT", dl, "TOPRIGHT", 10, -7)
     hint:SetText(L.dateHint)
+    -- the expected end and the invite time (0.11.3): on a new event both follow the start until edited by hand
+    Row("end", L.fEnd, -242, Edit(p, "KodoTimesRaidFormEnd", 150, 26))
+    local inv = Edit(p, "KodoTimesRaidFormInvite", 150, 26)
+    Label(p, L.fInvite, fields["end"], 166, -6)
+    inv:SetPoint("TOPLEFT", fields["end"], "TOPLEFT", 276, 0)
+    inv.err = ErrText(p, inv)
+    inv.key = "invite"
+    fields.invite = inv
+    fields.start:SetScript("OnTextChanged", function(self) p:FollowStart() end)
+    for _, e in ipairs({ fields["end"], inv }) do
+        e:SetScript("OnTextChanged", function(self, userInput) if userInput then p.follow = false end end)
+    end
 
     local tb = CreateFrame("Frame", "KodoTimesRaidFormTargets", p)
     tb:SetSize(4 * 112, 30)
@@ -494,18 +515,18 @@ local function BuildForm(f)
         e:SetScript("OnTextChanged", function() p:UpdateTotal() end)
         tb.boxes[role] = e
     end
-    Row("targets", L.fTargets, -246, tb)
+    Row("targets", L.fTargets, -288, tb)
     tb.total = ns.Font(p, "body", 12, C.muted)
     tb.total:SetPoint("LEFT", tb, "RIGHT", 10, 0)
 
-    local desc = Edit(p, "KodoTimesRaidFormDesc", 460, 84, true)
+    local desc = Edit(p, "KodoTimesRaidFormDesc", 460, 70, true)
     desc:SetMaxBytes(ns.Raid.DESC_MAX)
-    Row("desc", L.fDesc, -296, desc)
+    Row("desc", L.fDesc, -334, desc)
 
     p.general = ns.Font(p, "bold", 12, C.kill)
-    p.general:SetPoint("TOPLEFT", p, "TOPLEFT", FX, -404)
+    p.general:SetPoint("TOPLEFT", p, "TOPLEFT", FX, -414)
     p.draft = Button(p, L.saveDraft, 170, 32, "KodoTimesRaidFormDraft")
-    p.draft:SetPoint("TOPLEFT", p, "TOPLEFT", FX, -424)
+    p.draft:SetPoint("TOPLEFT", p, "TOPLEFT", FX, -432)
     p.draft:SetScript("OnClick", function() p:Submit("Draft") end)
     p.publish = Button(p, L.publish, 150, 32, "KodoTimesRaidFormPublish", C.dungeon)
     p.publish:SetPoint("LEFT", p.draft, "RIGHT", 10, 0)
@@ -543,12 +564,22 @@ local function BuildForm(f)
         local r = ns.RaidCatalog.Get(id)
         if withSize and r then self:SelectSize(r.size) end
     end
+    -- the default expected end and invite time of an event starting at start
+    local function DefaultTimes(start) return start + 3 * 3600, start - 15 * 60 end
+    function p:FollowStart()
+        if not self.follow then return end
+        local start = UI.ParseInput(fields.start:GetText())
+        if not start then return end
+        local finish, invite = DefaultTimes(start)
+        fields["end"]:SetText(UI.FormatInput(finish))
+        fields.invite:SetText(UI.FormatInput(invite))
+    end
     function p:UpdateTotal()
         local sum = 0
         for _, e in pairs(tb.boxes) do sum = sum + (tonumber(e:GetText()) or 0) end
         tb.total:SetText(format(L.total, sum, tonumber(self.size) or 0))
     end
-    -- what the form holds, as event data (start / deadline nil when they do not parse)
+    -- what the form holds, as event data (start / deadline / end / invite nil when they do not parse)
     function p:Collect()
         local t = {}
         for role, e in pairs(tb.boxes) do
@@ -558,6 +589,7 @@ local function BuildForm(f)
         return {
             name = Trim(fields.name:GetText()), raid = self.raid, size = self.size,
             start = UI.ParseInput(fields.start:GetText()), deadline = UI.ParseInput(fields.deadline:GetText()),
+            ["end"] = UI.ParseInput(fields["end"]:GetText()), invite = UI.ParseInput(fields.invite:GetText()),
             targets = t, desc = desc:GetText() or "", status = self.status,
         }
     end
@@ -570,6 +602,10 @@ local function BuildForm(f)
         local errs = ns.Raid.ValidateEvent(data) or {}
         if not data.start and Trim(fields.start:GetText()) ~= "" then errs.start = L.badDate end
         if not data.deadline and Trim(fields.deadline:GetText()) ~= "" then errs.deadline = L.badDate end
+        -- optional in the data (older events lack them), required on the form
+        for _, key in ipairs({ "end", "invite" }) do
+            if not data[key] then errs[key] = Trim(fields[key]:GetText()) ~= "" and L.badDate or L.needDate end
+        end
         if next(errs) then
             for key, msg in pairs(errs) do
                 if fields[key] then self:Mark(key, msg) else self.general:SetText(msg) end
@@ -600,8 +636,14 @@ local function BuildForm(f)
             local t = date("*t", now + 86400)
             start = time({ year = t.year, month = t.month, day = t.day, hour = 20, min = 0, sec = 0 })
         end
+        self.follow = false
         fields.start:SetText(UI.FormatInput(start))
         fields.deadline:SetText(UI.FormatInput(tonumber(d.deadline) or (start - 3600)))
+        -- from the record; an event without them (new, or saved by 0.11.0-0.11.2) gets start + 3 h and start - 15 min
+        local finish, invite = DefaultTimes(start)
+        fields["end"]:SetText(UI.FormatInput(tonumber(d["end"]) or finish))
+        fields.invite:SetText(UI.FormatInput(tonumber(d.invite) or invite))
+        self.follow = d["end"] == nil and d.invite == nil
         desc:SetText(d.desc or "")
         self.raid = nil
         for _, b in pairs(raidBox.buttons) do b:SetActive(false) end
@@ -685,6 +727,11 @@ local function BuildOverview(panel)
     info.size:SetPoint("TOPLEFT", info.zone, "BOTTOMLEFT", 0, -8)
     info.bosses = ns.Font(info, "body", 13, C.text)
     info.bosses:SetPoint("LEFT", info.size, "RIGHT", 24, 0)
+    -- 0.11.3: empty for an event saved without them
+    info.invite = ns.Font(info, "body", 13, C.text)
+    info.invite:SetPoint("TOPLEFT", info.size, "BOTTOMLEFT", 0, -8)
+    info.ends = ns.Font(info, "body", 13, C.text)
+    info.ends:SetPoint("LEFT", info.invite, "RIGHT", 24, 0)
     panel.info = info
 end
 
@@ -708,6 +755,9 @@ local function ShowOverview(panel, rec)
     panel.info.zone:SetText(r.zone or "?")
     panel.info.size:SetText(format(L.players, size))
     panel.info.bosses:SetText(format(L.bosses, r.bosses or 0))
+    local invite, finish = tonumber(d.invite), tonumber(d["end"])
+    panel.info.invite:SetText(invite and format(L.infoInvite, UI.FormatTime(invite, d.start)) or "")
+    panel.info.ends:SetText(finish and format(L.infoEnd, UI.FormatTime(finish, d.start)) or "")
     if panel.bar and overviewBar.show then overviewBar.show(panel.bar, rec) end
 end
 

@@ -1,4 +1,5 @@
--- Kodo Times - Raid Management data: KodoTimesDB.raid, the record store, permissions and event validation (0.11.0)
+-- Kodo Times - Raid Management data: KodoTimesDB.raid, the record store, permissions and event validation (0.11.0;
+-- the expected end and the invite time: 0.11.3)
 --
 -- KodoTimesDB.raid = { schema = 1, ui = { window and minimap button }, guilds = { ["<realm>/<guild>"] = bucket } }
 -- bucket = { records = { ["<type>:<id>"] = record }, lastSync = server time of the last successful sync }
@@ -397,7 +398,8 @@ Raid.STATUS = { Draft = "Vázlat", SignupsOpen = "Jelentkezés nyitva" }
 local function Trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 Raid.Trim = Trim
 
--- nil when the event is fine, else { field = message } for each bad field
+-- nil when the event is fine, else { field = message } for each bad field.
+-- data = { name, raid, size, start, deadline, end (expected end, optional), invite (optional), targets, desc, status }
 function Raid.ValidateEvent(d)
     local e = {}
     if type(d) ~= "table" then return { _ = "Hiányzó adatok." } end
@@ -412,6 +414,18 @@ function Raid.ValidateEvent(d)
     if not start or start <= 0 then e.start = "Add meg a kezdést (ÉÉÉÉ.HH.NN ÓÓ:PP)." end
     if not deadline or deadline <= 0 then e.deadline = "Add meg a határidőt (ÉÉÉÉ.HH.NN ÓÓ:PP)."
     elseif start and deadline > start then e.deadline = "A határidő nem lehet a kezdés után." end
+    -- the expected end and the invite time (0.11.3): optional, so events saved by 0.11.x without them stay valid
+    local finish, invite = d["end"], d.invite
+    if finish ~= nil then
+        finish = tonumber(finish)
+        if not finish or finish <= 0 then e["end"] = "Add meg a várható véget (ÉÉÉÉ.HH.NN ÓÓ:PP)."
+        elseif start and finish <= start then e["end"] = "A várható vége a kezdés után legyen." end
+    end
+    if invite ~= nil then
+        invite = tonumber(invite)
+        if not invite or invite <= 0 then e.invite = "Add meg az invite időpontját (ÉÉÉÉ.HH.NN ÓÓ:PP)."
+        elseif start and invite > start then e.invite = "Az invite nem lehet a kezdés után." end
+    end
     local t, sum = d.targets, 0
     if type(t) ~= "table" then
         e.targets = "Add meg a role-célokat."
