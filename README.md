@@ -93,12 +93,14 @@ A 0.11.0 óta a Kodo Times-ban magyar nyelvű raidszervező ablak is van. A `/ko
 - **Katalógus:** Barrow Deeps (10), Hyjal Summit (20), Onyxia's Lair (40). A méret (10, 20 vagy 40 fő) kiválasztása betölti az alapértelmezett role-célokat (tank / gyógyító / közelharci / távolsági; 10 fő: 2/3/2/3, 20 fő: 2/4/7/7, 40 fő: 4/8/14/14), amelyek módosíthatók. Hibás űrlap (hiányzó név vagy raid, a kezdés utáni határidő, a méretnél nagyobb role-összeg) nem menthető, a hibás mező pirosan jelölve van.
 - **Vázlat és publikálás:** a vázlatot csak az officerek látják, a publikált esemény *Jelentkezés nyitva* státusszal minden online, addont használó guildtagnál megjelenik.
 - **Szinkron:** rejtett `KODORAID` addon-üzenetek, kizárólag a guildnek, a `/kodo guild` és a `/kodo raidhir` beállítástól függetlenül. A chatbe nem ír, sebességkorlátot tart (legfeljebb 8 üzenet egyszerre, utána 1 üzenet másodpercenként), harc közben vár. Belépés után 10 másodperccel elkéri a guildtól a hiányzó eseményeket és törléseket. Ha 10 másodpercen belül senki nem válaszol, az ablak *Nincs elérhető adatforrás* állapotot mutat.
+- **Jelentkezés (0.11.1):** az **Áttekintés** alján a jelentkezősáv: *Szerep* (Tank / Gyógyító / DPS), *Megjegyzés*, valamint *Jelentkezem*, *Talán*, *Nem jövök* és *Visszavonom*. A név, a class és a szint magától kitöltődik. A határidőig a szerep, a megjegyzés és a státusz módosítható, és a jelentkezés visszavonható; játékosonként és eseményenként egy jelentkezés van. Határidő után, vagy ha az esemény nem *Jelentkezés nyitva*, a sáv szürke, és kiírja az okát (*Lejárt a határidő*, *A jelentkezés lezárva*). Mindenki csak a saját nevében jelentkezhet: a más nevében küldött vagy a határidő után keltezett jelentkezést a többi kliens eldobja. A méretnél több jelentkező is lehet, a rosterbe senki nem kerül magától.
+- **Jelentkezők (N) fül:** N a visszavonók nélküli jelentkezők száma. Felül a role-összesítő (Tank, Gyógyító, DPS a célokhoz képest, a DPS cél a közelharci és a távolsági cél összege; a *Jön* és a *Talán* számít, a *Nem jön* és a visszavont nem), alatta a görgethető lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel. Az Áttekintés **Roster állapot** blokkja ugyanígy számol.
 - **Ütközés:** ha két officer egyszerre szerkeszti ugyanazt az eseményt, minden kliens ugyanazt a változatot tartja meg, és az eseményen *Ütközés* jelzés látszik; a tooltip az elvetett változatot is megnevezi.
 - Az adatok `/reload` és újraindítás után is megmaradnak, guildenként és realmenként külön (`KodoTimesDB.raid`).
 
 Korlátozások:
 
-- Jelentkezni még nem lehet; a **Roster**, **Buffok**, **Taktikák** és **Infó / Taktika** elemek szürkék, „Hamarosan” tooltippel. Officer-rangokat még nem lehet kijelölni, így eseményt csak a Guild Master kezelhet.
+- A **Roster**, **Buffok**, **Taktikák** és **Infó / Taktika** elemek szürkék, „Hamarosan” tooltippel. Officer-rangokat még nem lehet kijelölni, így eseményt csak a Guild Master kezelhet.
 - A szinkronhoz legalább egy online, addont használó guildtag kell. A jogosultságot a kliensek a rekord szerzőjének guildrangja alapján, a guild roster szerint ellenőrzik; aláírás nincs, így egy módosított kliens szerzőnek más nevét is megadhatja.
 - A raid ikonjai a játék saját ikonjai; a Barrow Deeps helyszíne és bossszáma a katalógusban becsült érték.
 - Az ablak a játékban még nem volt kipróbálva: a viselkedését Lua 5.1-ben, a WoW API csonkjaival futó ellenőrzések igazolják.
@@ -199,6 +201,12 @@ A Raid Management adatmodelljét és jogosultságait (katalógus és role-célok
 ```sh
 uv run --with lupa python tools/check_raid_data.py
 uv run --with lupa python tools/check_raid_sync.py
+```
+
+A jelentkezést (Jön / Talán / Nem jön szereppel és megjegyzéssel, REC üzenetként a guildnek, módosítás és visszavonás a határidőig, eseményenként egy rekord játékosonként, a más nevében, más azonosítóval, határidő után keltezett vagy nem nyitott eseményre szóló jelentkezés eldobása, a Jelentkezők (N) fül és a role-összesítő, a méretnél több jelentkező, a szürke jelentkezősáv és az oka) így ellenőrzi:
+
+```sh
+uv run --with lupa python tools/check_raid_signups.py
 ```
 
 A megszűnt crew csatornát (semmi nem megy `CHANNEL`-re, a régi `db.crew` átkerül a `db.legacyCrew`-ba, minden karakter egyszer kilép a régi csatornából, a `/kodo crew` és a `/kodo ping` kiírása) így ellenőrzi:

@@ -4,8 +4,9 @@
 --
 -- Left: the new-event button (officers), the upcoming raids and the sync state. Right: an event's page (header with
 -- status and deadline, the officer actions, tabs) or the event form. Later slices add tabs and header buttons through
--- ns.RaidUI.RegisterTab and ns.RaidUI.RegisterAction; Roster, Buffok, Taktikák and Infó / Taktika are greyed out
--- with a "Hamarosan" tooltip until then.
+-- ns.RaidUI.RegisterTab and ns.RaidUI.RegisterAction, and a strip at the bottom of Áttekintés through
+-- ns.RaidUI.SetOverviewBar (RaidSignups.lua: the signup bar); Roster, Buffok, Taktikák and Infó / Taktika are greyed
+-- out with a "Hamarosan" tooltip until then.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format, floor = string.format, math.floor
@@ -29,7 +30,7 @@ local L = {
     deadline = "Határidő: %s", players = "%d fő", bosses = "%d boss",
     rosterState = "Roster állapot", headcount = "létszám", shortDesc = "Rövid leírás", noDesc = "Nincs leírás.",
     raidInfo = "Raid infó",
-    roles = { tank = "Tank", healer = "Gyógyító", melee = "Közelharci", ranged = "Távolsági" },
+    roles = { tank = "Tank", healer = "Gyógyító", melee = "Közelharci", ranged = "Távolsági", dps = "DPS" },
     conflict = "Ütközés",
     conflictTip = "Két officer egyszerre módosította ezt az eseményt.",
     conflictKept = "Megtartott változat: %s (%s)", conflictLost = "Elvetett változat: %s (%s)",
@@ -158,14 +159,19 @@ local function Icon(parent, size, path)
     return t
 end
 
+-- the same pieces for the files that extend the window
+UI.Widgets = { Button = Button, Soon = Soon, Panel = Panel, Edit = Edit, Icon = Icon, Tip = Tip, HideTip = HideTip, Plain = Plain }
+
 ---------------------------------------------------------------------------
 -- Extension points
 ---------------------------------------------------------------------------
 -- tabs: where = "main" (next to Raidek) or "event" (an event's page, next to Áttekintés)
--- spec = { id, label, order, soon = true (greyed out), build(panel), show(panel, rec) }
+-- spec = { id, label, order, soon = true (greyed out), build(panel), show(panel, rec),
+--          title(rec) (an event tab's label for that event, as "Jelentkezők (14)") }
 local tabs = { main = {}, event = {} }
 -- actions: buttons in an event's header. spec = { id, label, order, officer = true, onClick(rec), shown(rec) }
 local actions = {}
+local overviewBar  -- the strip at the bottom of Áttekintés: { height, build(bar), show(bar, rec) }
 local frame        -- the window, built on first open
 local Layout       -- (re)creates tab and action buttons once the window exists
 
@@ -185,6 +191,12 @@ function UI.RegisterAction(spec)
     actions[#actions + 1] = spec
     table.sort(actions, function(a, b) return (a.order or 50) < (b.order or 50) end)
     if frame then Layout() end
+end
+
+-- set before the window is first opened (at load time): Áttekintés is built once
+function UI.SetOverviewBar(spec)
+    assert(type(spec) == "table" and tonumber(spec.height) and spec.build, "SetOverviewBar: height and build needed")
+    overviewBar = spec
 end
 
 ---------------------------------------------------------------------------
@@ -599,17 +611,17 @@ end
 ---------------------------------------------------------------------------
 -- Overview tab
 ---------------------------------------------------------------------------
--- how many have signed up per role: the signups slice fills this in; nobody yet
-function UI.SignupCounts(rec) return {} end
+-- the Roster állapot roles: DPS stands for the melee and ranged targets together
+local SUMMARY_ROLES = { "tank", "healer", "dps" }
 
 local function BuildOverview(panel)
     local roster = Panel(panel, L.rosterState)
     roster:SetPoint("TOPLEFT"); roster:SetPoint("TOPRIGHT"); roster:SetHeight(112)
     roster.cells = {}
-    for i, role in ipairs(ns.RaidCatalog.ROLES) do
+    for i, role in ipairs(SUMMARY_ROLES) do
         local cell = CreateFrame("Frame", nil, roster)
-        cell:SetSize(104, 52)
-        cell:SetPoint("TOPLEFT", 12 + (i - 1) * 110, -40)
+        cell:SetSize(124, 52)
+        cell:SetPoint("TOPLEFT", 12 + (i - 1) * 130, -40)
         ns.Glass(cell, { radius = 8, alpha = 0.45, shadow = false })
         cell.name = ns.Font(cell, "bold", 13, C.text)
         cell.name:SetPoint("TOPLEFT", 10, -8)
@@ -631,9 +643,18 @@ local function BuildOverview(panel)
     roster.bar:SetHeight(6)
     panel.roster = roster
 
+    -- the strip at the bottom (the signup bar), when a later file set one
+    if overviewBar then
+        local bar = Panel(panel)
+        bar:SetPoint("BOTTOMLEFT"); bar:SetPoint("BOTTOMRIGHT"); bar:SetHeight(overviewBar.height)
+        overviewBar.build(bar)
+        panel.bar = bar
+    end
+
     local desc = Panel(panel, L.shortDesc)
     desc:SetPoint("TOPLEFT", roster, "BOTTOMLEFT", 0, -10)
-    desc:SetPoint("BOTTOMRIGHT", panel, "BOTTOM", -6, 0)
+    if panel.bar then desc:SetPoint("BOTTOMRIGHT", panel.bar, "TOP", -6, 10)
+    else desc:SetPoint("BOTTOMRIGHT", panel, "BOTTOM", -6, 0) end
     desc.text = ns.Font(desc, "body", 13, C.text)
     desc.text:SetPoint("TOPLEFT", 12, -36)
     desc.text:SetPoint("BOTTOMRIGHT", -12, 10)
@@ -656,11 +677,12 @@ end
 
 local function ShowOverview(panel, rec)
     local d = rec.data
-    local counts = UI.SignupCounts(rec) or {}
-    local have, size = 0, tonumber(d.size) or 0
-    for _, role in ipairs(ns.RaidCatalog.ROLES) do
-        local n, want = tonumber(counts[role]) or 0, tonumber((d.targets or {})[role]) or 0
-        have = have + n
+    -- counted from the signups (RaidSignups.lua): Attending and Tentative, per role against its target
+    local sum = ns.RaidSignups and ns.RaidSignups.RoleSummary(rec) or {}
+    local have, size = tonumber(sum.have) or 0, tonumber(d.size) or 0
+    for _, role in ipairs(SUMMARY_ROLES) do
+        local r = sum[role] or {}
+        local n, want = tonumber(r.have) or 0, tonumber(r.want) or 0
         local cell = panel.roster.cells[role]
         cell.count:SetText(format("%d / %d", n, want))
         cell.count:SetTextColor(unpack(want > 0 and n >= want and C.green or C.sub))
@@ -673,6 +695,7 @@ local function ShowOverview(panel, rec)
     panel.info.zone:SetText(r.zone or "?")
     panel.info.size:SetText(format(L.players, size))
     panel.info.bosses:SetText(format(L.bosses, r.bosses or 0))
+    if panel.bar and overviewBar.show then overviewBar.show(panel.bar, rec) end
 end
 
 ---------------------------------------------------------------------------
@@ -706,13 +729,14 @@ function Layout()
     for _, spec in ipairs(tabs.event) do
         local b = f.eventTabButtons[spec.id]
         if not b then
-            b = TabButton(f.eventTabBar, spec, "KodoTimesRaidEventTab_" .. spec.id, 132, 30)
+            -- five tabs fit next to each other in the default window (920 px)
+            b = TabButton(f.eventTabBar, spec, "KodoTimesRaidEventTab_" .. spec.id, 116, 30)
             if not spec.soon then b:SetScript("OnClick", function() view.eventTab = spec.id; Refresh() end) end
             f.eventTabButtons[spec.id] = b
         end
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", f.eventTabBar, "TOPLEFT", x, 0)
-        x = x + 138
+        x = x + 122
     end
     -- header actions, right-aligned
     for _, spec in ipairs(actions) do
@@ -733,7 +757,10 @@ local function ShowEventTab(rec)
     if not spec then active, spec = "overview", nil
         for _, s in ipairs(tabs.event) do if s.id == "overview" then spec = s end end
     end
-    for id, b in pairs(f.eventTabButtons) do b:SetActive(id == active and not b.soon) end
+    for id, b in pairs(f.eventTabButtons) do
+        if b.spec.title then b:SetLabel(b.spec.title(rec)) end
+        b:SetActive(id == active and not b.soon)
+    end
     for id, panel in pairs(f.eventPanels) do panel:SetShown(id == active) end
     if not spec then return end
     local panel = f.eventPanels[spec.id]

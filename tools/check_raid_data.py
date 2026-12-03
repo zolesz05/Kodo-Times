@@ -423,7 +423,8 @@ lua.execute('texts = {}')
 g.SlashCmdList.KODOTIMES('raid')
 g.Click(g.KodoTimesRaidRow1)
 ov = g.KodoTimesRaidFrame.eventPanels.overview
-check(ov.roster.cells.tank.count.__text == '0 / 2' and ov.roster.cells.ranged.count.__text == '0 / 7'
+# (0.11.1: Tank / Gyógyító / DPS as in the design, DPS against melee + ranged; the counts are tools/check_raid_signups.py)
+check(ov.roster.cells.tank.count.__text == '0 / 2' and ov.roster.cells.dps.count.__text == '0 / 14'
       and ov.roster.total.__text == '0 / 20', 'the Roster állapot does not show the role targets')
 check(ov.desc.text.__text == 'Gyertek || időben', f'the description shows {ov.desc.text.__text!r}')
 check(ov.info.zone.__text == 'Mount Hyjal' and ov.info.bosses.__text == '13 boss' and ov.info.size.__text == '20 fő',
