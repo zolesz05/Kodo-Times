@@ -8,7 +8,8 @@
 -- An event's life, set by an officer from its page and saved through ns.Raid.Save from the version on screen:
 --   SignupsOpen -> SignupsClosed (Lezárás) -> SignupsOpen (Újranyitás)
 --   SignupsOpen / SignupsClosed -> Cancelled (Lemondás, after a confirmation) or Completed (Befejezés)
--- Cancelled and Completed events leave Közelgő raidek and are listed under Korábbi raidek. Beállítások (a main tab):
+-- Cancelled and Completed events, and published ones started over 6 hours ago without being marked, leave Közelgő
+-- raidek and are listed under Korábbi raidek. Beállítások (a main tab):
 -- the rank list (the Guild Master ticks ranks, the others only see them), the sync state and Újraszinkronizálás.
 local ADDON_NAME, ns = ...
 local C = ns.C
@@ -82,11 +83,16 @@ function Admin.SetStatus(id, status, base)
     return Raid.Save("event", id, data, base or rec.v)
 end
 
+-- cancelled or completed, or published and started more than UI.UPCOMING_GRACE ago without being marked: such an
+-- event has left Közelgő raidek, so it is listed under Korábbi raidek, where an officer can still open it and mark it
+-- Completed or Cancelled (a draft is not listed there)
 function Admin.IsPast(rec)
-    return rec ~= nil and rec.data ~= nil and PAST[rec.data.status] == true
+    if rec == nil or type(rec.data) ~= "table" then return false end
+    if PAST[rec.data.status] then return true end
+    return rec.data.status ~= "Draft" and (tonumber(rec.data.start) or 0) < Raid.Now() - UI.UPCOMING_GRACE
 end
 
--- the cancelled and completed events this player may see, the latest first (Korábbi raidek)
+-- the cancelled, completed and overdue events this player may see, the latest first (Korábbi raidek)
 function Admin.Past()
     local list = {}
     local all = Raid.List("event")
@@ -96,6 +102,33 @@ function Admin.Past()
     return list
 end
 UI.IsPast, UI.PastEvents = Admin.IsPast, Admin.Past
+
+-- Signups made while the event was open stay valid after it is closed, cancelled or completed: RaidSignups' canWrite
+-- checks an incoming signup against the event's current status, so a client that syncs later would drop them. These
+-- statuses are reached only from SignupsOpen (STEPS), so the event record's ts is when it stopped being open: a signup
+-- from the guild dated by then (and by the deadline) is judged as if the event were still open. RaidSignups.lua itself
+-- is left as it is; its type is wrapped here, the same way this file re-registers config over RaidData's.
+local AFTER_OPEN = { SignupsClosed = true, Cancelled = true, Completed = true }
+Admin.AFTER_OPEN = AFTER_OPEN
+local signupType, RS = Raid.Type("signup"), ns.RaidSignups
+if signupType and RS then
+    local baseCanWrite = signupType.canWrite
+    Raid.RegisterType("signup", {
+        canWrite = function(rank, data, rec)
+            if baseCanWrite(rank, data, rec) then return true end
+            -- only a signup from the guild, by its own player, under its own id (as RaidSignups checks)
+            if rank == nil or not rec or rec.deleted or type(data) ~= "table" then return false end
+            if type(data.event) ~= "string" or type(data.player) ~= "string" then return false end
+            if data.player ~= rec.author or rec.id ~= RS.Id(data.event, data.player) then return false end
+            local ev, at = Raid.Get("event", data.event), tonumber(rec.ts)
+            if not ev or ev.deleted or type(ev.data) ~= "table" or not AFTER_OPEN[ev.data.status] then return false end
+            if not at or at > (tonumber(ev.ts) or 0) then return false end
+            return RS.ClosedReason({ data = { status = "SignupsOpen", deadline = ev.data.deadline } }, at) == nil
+        end,
+        validate = signupType.validate,
+        visible = signupType.visible,
+    })
+end
 
 ---------------------------------------------------------------------------
 -- Officer ranks: the config record

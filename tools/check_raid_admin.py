@@ -469,6 +469,41 @@ gm.receive(tag.ns.Raid.EncodeRecord(forge(e4.id, 'Tiszt', 'Completed')), 'Tiszt-
 check(gm.ns.Raid.Get('event', e4.id).data.status == 'Completed', "the rank 1 officer's Completed was not taken")
 
 # ---------------------------------------------------------------------------------------------------------------
+# an event nobody marked: 5 hours after its start it is still under Közelgő raidek, 7 hours after it is under Korábbi
+# raidek, where an officer can still open it and mark it Completed (or Cancelled); a draft is not listed there
+e5 = gm.save(name='Ötödik', start=START + 3 * 86400, deadline=START + 3 * 86400 - 3600)
+e6 = gm.save(name='Hatodik', start=START + 3 * 86400, deadline=START + 3 * 86400 - 3600)
+old_draft = gm.save(name='Régi vázlat', status='Draft', start=START + 3 * 86400, deadline=START + 3 * 86400 - 3600)
+net.run(3)
+
+
+def clock_to(seconds_after_start):
+    for c in net.clients:
+        c.g.SERVER_BASE = c.g.SERVER_BASE + (START + 3 * 86400 + seconds_after_start) - c.g.GetServerTime()
+
+
+clock_to(5 * 3600)
+check(e5.id in tiszt.listed() and e5.id not in tiszt.listed(past=True), '5 hours after its start the event left Közelgő')
+clock_to(7 * 3600)
+for c in (gm, tiszt, tag):
+    up, past = c.listed(), c.listed(past=True)
+    check(e5.id not in up and e5.id in past and e6.id in past,
+          f'{c.name}: 7 hours after its start the unmarked event is not under Korábbi raidek ({up} / {past})')
+    check(old_draft.id not in past, f'{c.name}: a draft is listed under Korábbi raidek')
+check(tiszt.page(e5.id, past=True) and tiszt.shown('complete') and tiszt.shown('cancel'),
+      'the officer cannot open the overdue event and mark it')
+tiszt.g.Click(tiszt.g.KodoTimesRaidAction_complete)
+check(tiszt.ns.Raid.Get('event', e5.id).data.status == 'Completed', 'Befejezés on the overdue event did not set Completed')
+check(tiszt.page(e6.id, past=True), 'the officer cannot open the second overdue event')
+tiszt.g.Click(tiszt.g.KodoTimesRaidAction_cancel)
+tiszt.g.Click(tiszt.g.KodoTimesRaidConfirmYes)
+check(tiszt.ns.Raid.Get('event', e6.id).data.status == 'Cancelled', 'Lemondás on the overdue event did not set Cancelled')
+net.run(3)
+for c in (gm, tag):
+    check(c.ns.Raid.Get('event', e5.id).data.status == 'Completed' and c.ns.Raid.Get('event', e6.id).data.status
+          == 'Cancelled' and {e5.id, e6.id} <= set(c.listed(past=True)), f'{c.name} did not get the overdue events marked')
+
+# ---------------------------------------------------------------------------------------------------------------
 # the tab's sync state and last successful sync; Újraszinkronizálás calls ns.RaidSync.Resync
 alone = Client('Gm', 0, 21)
 net = Guild(alone)

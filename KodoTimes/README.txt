@@ -64,7 +64,7 @@ RAID MANAGEMENT (0.11.0)
   Magyar nyelvű raidszervező ablak: /kodo raid vagy a minimap gomb (kodo-ikon) nyitja és zárja. Mozgatható (a fejlécénél
   fogva), a jobb alsó sarkánál átméretezhető; a helye, a mérete és a minimap gomb helye megmarad.
   - Raidek: bal oldalt a Közelgő raidek és a Korábbi raidek lenyitható listája (egyszerre az egyik van nyitva; a
-    korábbiak a lemondott és a befejezett események), alatta a szinkron állapota, az utolsó sikeres szinkron ideje és
+    korábbiak a lemondott, a befejezett és a kezdésük után 6 órával még meg nem jelölt események), alatta a szinkron állapota, az utolsó sikeres szinkron ideje és
     az Újraszinkronizálás gomb. Jobb oldalt a kiválasztott esemény: státusz (Vázlat / Jelentkezés nyitva / Jelentkezés
     lezárva / Lemondva / Befejezve), határidő, Áttekintés (Roster állapot: a jelentkezők a role-célokhoz képest,
     létszám, rövid leírás, raid infó, alul a jelentkezősáv) és Jelentkezők (N).
@@ -292,5 +292,6 @@ TUDNIVALÓK
         guildrangok officerek (minden guildtaghoz eljut, és csak a Guild Mastertől fogadja el bármelyik kliens); másnak
         csak olvasható, mellette a szinkron állapota, ideje és az Újraszinkronizálás gomb. Az officer lezárhatja és újranyithatja a jelentkezést, lemondhatja (megerősítéssel)
         vagy befejezettnek jelölheti az eseményt; a lemondott és a befejezett események a Közelgő raidek helyett a
-        lenyitható Korábbi raidek listában vannak. A lezárás előtt leadott jelentkezés a később szinkronizáló
+        lenyitható Korábbi raidek listában vannak, a kezdése után 6 órával a meg nem jelölt esemény is (ott még
+        befejezettnek jelölhető vagy lemondható). A lezárás előtt leadott jelentkezés a később szinkronizáló
         klienseken is megmarad. Egy már publikált esemény szerkesztése nem állítja vissza a státuszát.

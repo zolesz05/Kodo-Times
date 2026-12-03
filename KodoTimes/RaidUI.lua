@@ -866,11 +866,14 @@ end
 function UI.IsPast(rec) return false end
 function UI.PastEvents() return {} end
 
--- the raids still to come (and those started in the last 6 hours), the past ones left out
+-- the raids still to come (and those started in the last UPCOMING_GRACE seconds: 6 hours), the past ones left out
+UI.UPCOMING_GRACE = 6 * 3600
 local function Upcoming()
     local now, list = ns.Raid.Now(), {}
     for _, rec in ipairs(ns.Raid.List("event")) do
-        if (tonumber(rec.data.start) or 0) >= now - 6 * 3600 and not UI.IsPast(rec) then list[#list + 1] = rec end
+        if (tonumber(rec.data.start) or 0) >= now - UI.UPCOMING_GRACE and not UI.IsPast(rec) then
+            list[#list + 1] = rec
+        end
     end
     return list
 end

@@ -5,8 +5,7 @@
 -- role = TANK | HEALER | DPS, note, status = Attending | Tentative | Declined | Withdrawn }. The name, class and level
 -- are filled in from the player; withdrawing is a status (Withdrawn), a signup is never deleted.
 -- Only the player writes their own signup, and only to a SignupsOpen event, up to its deadline. Every client checks
--- that again on a signup from the guild: the author is the player the record is for and it is dated by the deadline
--- (and, once the event is closed, cancelled or completed, by the time that happened).
+-- that again on a signup from the guild: the author is the player the record is for and it is dated by the deadline.
 -- Nothing here puts anyone on the roster: any number of Attending signups is taken.
 local ADDON_NAME, ns = ...
 local C = ns.C
@@ -17,8 +16,6 @@ local S = {
     ROLES = { "TANK", "HEALER", "DPS" },
     STATUSES = { "Attending", "Tentative", "Declined", "Withdrawn" },
     NOTE_MAX = 120,   -- bytes
-    -- the event statuses reached only from SignupsOpen (RaidAdmin.lua): signups made before them stay valid
-    AFTER_OPEN = { SignupsClosed = true, Cancelled = true, Completed = true },
 }
 ns.RaidSignups = S
 
@@ -82,14 +79,7 @@ function S.CanWrite(rank, data, rec)
     local author = rec and rec.author or Raid.Me()
     if data.player ~= author then return false end
     if rec and rec.id ~= S.Id(data.event, data.player) then return false end
-    local ev, at = Raid.Get("event", data.event), rec and rec.ts or Raid.Now()
-    -- a signup from the guild dated by the time the event was closed (its ts: RaidAdmin.lua's SignupsClosed, Cancelled
-    -- and Completed come only from SignupsOpen) was made while it was open: a client that syncs later keeps it too
-    if rec and ev and not ev.deleted and type(ev.data) == "table" and S.AFTER_OPEN[ev.data.status]
-        and tonumber(at) and at <= (tonumber(ev.ts) or 0) then
-        ev = { data = { status = "SignupsOpen", deadline = ev.data.deadline } }
-    end
-    return S.ClosedReason(ev, at) == nil
+    return S.ClosedReason(Raid.Get("event", data.event), rec and rec.ts or Raid.Now()) == nil
 end
 
 Raid.RegisterType("signup", { canWrite = S.CanWrite, validate = S.Validate })
