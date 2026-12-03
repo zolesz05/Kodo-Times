@@ -3,8 +3,10 @@
 The catalogue and its default role targets, KodoTimesDB.raid (schema 1, per realm and guild), event validation and the
 marked form fields, who is an officer (rank 0 until a config names more ranks) and that a member's event, edit or
 tombstone from the guild is dropped, /kodo raid vs /kodo raidhir, the minimap button, the saved window place and size
-after a /reload, the greyed-out "Hamarosan" tabs, that the window is Hungarian and drawn with Theme.lua only, and its
-Horde style (0.11.3): dark glass, bronze edges and titles, Horde red glow, primary buttons and active tabs, no violet,
+after a /reload, the greyed-out "Hamarosan" tabs, that the window is Hungarian and drawn with Theme.lua only.
+0.11.3: the expected end and the invite time (form defaults, marks, save, edit, Raid infó, RaidSync encoding) and that
+events saved without them still validate, list and sync.
+0.11.4: the Horde style: dark glass, bronze edges and titles, Horde red glow, primary buttons and active tabs, no violet,
 cyan or navy, while Theme.lua's colours for the news, map and options stay as they were.
 The sync itself (chunks, rate limit, HELLO, conflicts) is tools/check_raid_sync.py; it reuses RAID_STUBS from here.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_data.py
@@ -201,7 +203,7 @@ def event(lua, **kw):
     """Event data: a valid Hyjal Summit night unless changed."""
     start = 1765000000 + 3 * 86400
     data = {'name': 'Hyjal este', 'raid': 'hyjal', 'size': 20, 'start': start, 'deadline': start - 3600,
-            'targets': {'tank': 2, 'healer': 4, 'melee': 7, 'ranged': 7}, 'desc': 'Hozzatok consumable-t!',
+            'end': start + 3 * 3600, 'invite': start - 15 * 60, 'targets': {'tank': 2, 'healer': 4, 'melee': 7, 'ranged': 7}, 'desc': 'Hozzatok consumable-t!',
             'status': 'SignupsOpen'}
     data.update(kw)
     return to_lua(lua, {k: v for k, v in data.items() if v is not None})
@@ -266,12 +268,20 @@ bad = [
     ('raid', event(lua, raid='naxx')),
     ('size', event(lua, size=25)),
     ('status', event(lua, status='Whatever')),
+    ('end', event(lua, end=start)),                 # 0.11.3: the expected end must be after the start
+    ('end', event(lua, end=start - 60)),
+    ('end', event(lua, end='holnap')),
+    ('invite', event(lua, invite=start + 60)),      # the invite may not be after the start
+    ('invite', event(lua, invite=0)),
 ]
 for field, data in bad:
     r, errs = g.Try(ns.Raid.Save, 'event', None, data, None)
     check(r is None and errs is not None and errs[field], f'an event with a bad {field} was saved or not marked: {to_py(errs)}')
 check(records(lua) == 0, f'invalid events were stored: {records(lua)}')
 check(ns.Raid.ValidateEvent(event(lua)) is None, f'a valid event fails: {to_py(ns.Raid.ValidateEvent(event(lua)))}')
+check(ns.Raid.ValidateEvent(event(lua, invite=start)) is None, 'an invite at the start time fails')
+errs = to_py(ns.Raid.ValidateEvent(event(lua, end=start, invite=start + 1)))
+check(set(errs) == {'end', 'invite'}, f'a bad end and invite are marked as {errs}')
 
 # the form: the size loads DefaultTargets, picking a raid takes its size, a bad field is marked and nothing is saved
 g.SlashCmdList.KODOTIMES('raid')
@@ -469,6 +479,130 @@ e = ns.Raid.List('event')[1]
 check(e.data.name == 'Ony 2' and e.v == 2 and e.base == 1 and e.data.status == 'SignupsOpen', 'editing did not save version 2')
 
 # ---------------------------------------------------------------------------------------------------------------
+# the expected end and the invite time (0.11.3): the form pre-fills, marks and saves them, the page shows them,
+# editing fills them from the record; events without them (saved by 0.11.0-0.11.2) still validate, list and sync
+lua, g, ns = client()
+
+
+def text(f):
+    return f.GetText(f)
+
+
+def ts(s):
+    return ns.RaidUI.ParseInput(s)
+
+
+g.SlashCmdList.KODOTIMES('raid')
+g.Click(g.KodoTimesRaidNew)
+fin, inv, st = g.KodoTimesRaidFormEnd, g.KodoTimesRaidFormInvite, g.KodoTimesRaidFormStart
+s0 = ts(text(st))
+check(fin is not None and inv is not None and ts(text(fin)) == s0 + 3 * 3600 and ts(text(inv)) == s0 - 15 * 60,
+      f'a new form has end {text(fin)!r} and invite {text(inv)!r} for the start {text(st)!r}')
+check(text(fin) == ns.RaidUI.FormatInput(s0 + 3 * 3600) and re.fullmatch(r'\d{4}\.\d\d\.\d\d \d\d:\d\d', text(inv)),
+      f'the end / invite inputs are not in ÉÉÉÉ.HH.NN ÓÓ:PP form: {text(fin)!r}, {text(inv)!r}')
+labels_on_form = [t for t in g.texts.values() if isinstance(t, str)]
+check('Várható vége' in labels_on_form and 'Invite időpont' in labels_on_form, 'the form has no Várható vége / Invite időpont label')
+st.SetText(st, '2030.03.10 21:00')   # the defaults follow the start until edited by hand
+check(text(fin) == '2030.03.11 00:00' and text(inv) == '2030.03.10 20:45',
+      f'after a new start the end / invite are {text(fin)!r}, {text(inv)!r}')
+inv.SetText(inv, '2030.03.10 20:30')
+g.Run(inv, 'OnTextChanged', True)    # typed by the player
+st.SetText(st, '2030.03.10 20:00')
+check(text(inv) == '2030.03.10 20:30' and text(fin) == '2030.03.11 00:00', 'a hand-edited invite was overwritten by the start')
+g.Click(g.KodoTimesRaidFormRaid_hyjal)
+g.KodoTimesRaidFormName.SetText(g.KodoTimesRaidFormName, 'Hyjal vége')
+g.KodoTimesRaidFormDeadline.SetText(g.KodoTimesRaidFormDeadline, '2030.03.09 20:00')
+# a bad end (not after the start) and a bad invite (after the start): both marked, nothing saved
+fin.SetText(fin, '2030.03.10 20:00')
+inv.SetText(inv, '2030.03.10 20:05')
+g.Click(g.KodoTimesRaidFormPublish)
+check(fin.invalid and fin.err.__text and inv.invalid and inv.err.__text, 'a bad end / invite was not marked on the form')
+check(not g.KodoTimesRaidFormStart.invalid and not g.KodoTimesRaidFormName.invalid, 'a good field was marked with the bad end')
+check(records(lua) == 0, 'a form with a bad end / invite was saved')
+fin.SetText(fin, '')
+inv.SetText(inv, '2030.02.31 19:45')
+g.Click(g.KodoTimesRaidFormDraft)
+check(fin.invalid and 'ÉÉÉÉ.HH.NN' in fin.err.__text and inv.invalid and 'Hibás dátum' in inv.err.__text,
+      f'an empty end / impossible invite is marked {fin.err.__text!r}, {inv.err.__text!r}')
+check(records(lua) == 0, 'a form without an end was saved')
+fin.SetText(fin, '2030.03.10 23:30')
+inv.SetText(inv, '2030.03.10 19:45')
+g.Click(g.KodoTimesRaidFormPublish)
+lst = ns.Raid.List('event')
+check(len(lst) == 1 and lst[1].data['end'] == ts('2030.03.10 23:30') and lst[1].data.invite == ts('2030.03.10 19:45')
+      and not fin.invalid and not inv.invalid, 'the fixed form did not save the end and the invite')
+# the page: Raid infó shows the invite time and the expected end
+info = g.KodoTimesRaidFrame.eventPanels.overview.info
+check(info.invite.__text == 'Invite: 19:45' and info.ends.__text == 'Várható vége: 23:30',
+      f'the Raid infó shows {info.invite.__text!r}, {info.ends.__text!r}')
+check(ns.RaidUI.FormatTime(ts('2030.03.11 01:00'), ts('2030.03.10 20:00')) == ns.RaidUI.FormatWhen(ts('2030.03.11 01:00')),
+      'an end on the next day is shown without its day')
+# edit: filled from the record; a new end saves version 2
+g.Click(g.KodoTimesRaidAction_edit)
+check(text(fin) == '2030.03.10 23:30' and text(inv) == '2030.03.10 19:45',
+      f'editing filled the end / invite with {text(fin)!r}, {text(inv)!r}')
+st.SetText(st, '2030.03.10 20:30')   # a recorded end does not follow the start
+check(text(fin) == '2030.03.10 23:30', 'editing the start moved the recorded end')
+fin.SetText(fin, '2030.03.11 00:15')
+g.Click(g.KodoTimesRaidFormPublish)
+e = ns.Raid.List('event')[1]
+check(e.v == 2 and e.data['end'] == ts('2030.03.11 00:15') and e.data.invite == ts('2030.03.10 19:45')
+      and e.data.start == ts('2030.03.10 20:30'), 'editing did not save the new end in version 2')
+check(info.ends.__text == 'Várható vége: ' + ns.RaidUI.FormatWhen(ts('2030.03.11 00:15')),
+      f'the edited end shows as {info.ends.__text!r}')
+# RaidSync encoding: the fields round-trip, and a received event keeps them
+back = ns.Raid.DecodeRecord(ns.Raid.EncodeRecord(e))
+check(back is not None and back.data['end'] == e.data['end'] and back.data.invite == e.data.invite
+      and ns.Raid.Digest(back) == ns.Raid.Digest(e), 'the end / invite do not round-trip through EncodeRecord / DecodeRecord')
+gm_saved, wire_str = to_py(g.KodoTimesDB), ns.Raid.EncodeRecord(e)
+
+lua, g, ns = client(name='Tag', rank=4)
+back = ns.Raid.DecodeRecord(wire_str)   # this client's own copy
+incoming(lua, g, back, 'Gm-Forever', 'cccccc1')
+got = ns.Raid.Get('event', back.id)
+check(got is not None and got.data['end'] == back.data['end'] and got.data.invite == back.data.invite,
+      'a received event lost its end / invite')
+# a received event without them (from a 0.11.0-0.11.2 client) is taken; one with a bad end is dropped
+mk = lua.eval('''function(id, extra)
+    local d = { name = "Régi", raid = "hyjal", size = 20, start = 1765259200, deadline = 1765255600,
+        targets = { tank = 2, healer = 4, melee = 7, ranged = 7 }, status = "SignupsOpen" }
+    for k, v in pairs(extra or {}) do d[k] = v end
+    return { type = "event", id = id, v = 1, base = 0, ts = 1765000100, author = "Gm", data = d }
+end''')
+incoming(lua, g, mk('old1'), 'Gm-Forever', 'cccccc2')
+check(ns.Raid.Get('event', 'old1') is not None and ns.Raid.Get('event', 'old1').data['end'] is None,
+      'an event without end / invite from the guild was not taken')
+incoming(lua, g, mk('bad1', to_lua(lua, {'end': 1765259200})), 'Gm-Forever', 'cccccc3')
+incoming(lua, g, mk('bad2', to_lua(lua, {'invite': 1765259260})), 'Gm-Forever', 'cccccc4')
+check(ns.Raid.Get('event', 'bad1') is None and ns.Raid.Get('event', 'bad2') is None,
+      'an event with its end at the start or the invite after the start was taken from the guild')
+check(len(ns.Raid.List('event')) == 2, f'the member lists {len(ns.Raid.List("event"))} events, expected 2')
+
+# saved by 0.11.x without them: still valid after a reload, listed, shown (no invite / end line), editable, and sent
+old = event(lua, end=None, invite=None)
+check(ns.Raid.ValidateEvent(old) is None, f'an event without end / invite fails: {to_py(ns.Raid.ValidateEvent(old))}')
+key = 'event:0bad0bad0001'
+gm_saved['raid']['guilds']['Forever/Kodo Klan']['records'][key] = {
+    'type': 'event', 'id': '0bad0bad0001', 'v': 1, 'base': 0, 'ts': 1765000050, 'author': 'Gm',
+    'data': {k: v for k, v in to_py(old).items()}}
+lua, g, ns = client(saved=gm_saved)
+check(len(ns.Raid.List('event')) == 2 and ns.Raid.Get('event', '0bad0bad0001') is not None,
+      'an event saved without end / invite is not listed after a reload')
+g.SlashCmdList.KODOTIMES('raid')
+g.Click(g.KodoTimesRaidRow1)   # by start: the old one (3 days on) comes first
+info = g.KodoTimesRaidFrame.eventPanels.overview.info
+check(g.KodoTimesRaidFrame.header.name.__text == 'Hyjal este' and info.invite.__text == '' and info.ends.__text == '',
+      f'an event without end / invite shows {info.invite.__text!r}, {info.ends.__text!r}')
+g.Click(g.KodoTimesRaidAction_edit)
+fin, inv, st = g.KodoTimesRaidFormEnd, g.KodoTimesRaidFormInvite, g.KodoTimesRaidFormStart
+s0 = ts(text(st))
+check(ts(text(fin)) == s0 + 3 * 3600 and ts(text(inv)) == s0 - 15 * 60,
+      f'editing an event without end / invite pre-fills {text(fin)!r}, {text(inv)!r}')
+g.Click(g.KodoTimesRaidFormCancel)
+wire = ns.Raid.DecodeRecord(ns.Raid.EncodeRecord(ns.Raid.Get('event', '0bad0bad0001')))
+check(wire is not None and ns.Raid.ValidateEvent(wire.data) is None, 'an event without end / invite does not survive the encoding')
+
+# ---------------------------------------------------------------------------------------------------------------
 # Hungarian only: no English word on screen, through every view
 ENGLISH = re.compile(r'\b(Save|Delete|Edit|Cancel|Publish|Raids|Upcoming|Overview|Signups?|Status|Draft|Sync|Settings|'
                      r'Deadline|Players?|Close|Healer|Coming|soon|Error|Name|Size|Start|Description|Conflict|'
@@ -513,7 +647,7 @@ for used in ('ns.Font(', 'ns.Glass(', 'ns.Pill(', 'ns.Slice('):
     check(used in code, f'RaidUI.lua does not use {used}')
 
 # ---------------------------------------------------------------------------------------------------------------
-# Horde style (0.11.3): Theme.lua keeps its arcane-glass colours for the news, the map and the options panel, and adds
+# Horde style (0.11.4): Theme.lua keeps its arcane-glass colours for the news, the map and the options panel, and adds
 # Horde red and bronze; the raid window is drawn with those, never with violet, cyan or navy
 THEME = {'cyan': '7FD8FF', 'cyanPale': 'DFF4FF', 'violet': 'A88BFF', 'violetPale': 'CDBBFF', 'gold': 'FFCF5A',
          'goldPale': 'FFF1C2', 'goldSoft': 'FFE8A6', 'text': 'EEF2FF', 'sub': 'B9C2E6', 'muted': '9AA4C7', 'low': '7D86A8',
@@ -633,5 +767,7 @@ print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); K
       'kept after reload; bad events not saved, fields marked; only rank 0 (or a configured rank) is an officer, '
       "a member's event/edit/tombstone dropped; /kodo raid toggles the window, /kodo raidhir the news; minimap "
       'button, window place and size saved and restored; Roster/Buffok/Taktikák/Infó greyed out with Hamarosan; '
-      'Hungarian (header Kodo Times / Guild Raid Manager), Theme.lua only; Horde style: red glow, bronze edges and '
-      'titles, red primary buttons and active tabs, no violet/cyan/navy, Theme.lua colours of the news/map/options kept')
+      'Hungarian (header Kodo Times / Guild Raid Manager), Theme.lua only; end / invite pre-filled (start + 3 h, '
+      'start - 15 min), marked when bad, saved, edited, shown in Raid infó, round-tripped and received; events without '
+      'them still valid, listed and synced; Horde style: red glow, bronze edges and titles, red primary buttons and '
+      'active tabs, no violet/cyan/navy, Theme.lua colours of the news/map/options kept')

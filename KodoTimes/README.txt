@@ -1,4 +1,4 @@
-Kodo Times 0.11.3 - WoW Forever (Interface 16001)
+Kodo Times 0.11.4 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -63,7 +63,7 @@ PARANCSOK (/kodo, régi formában /mpal is)
 RAID MANAGEMENT (0.11.0)
   Magyar nyelvű raidszervező ablak: /kodo raid vagy a minimap gomb (kodo-ikon) nyitja és zárja. Mozgatható (a fejlécénél
   fogva), a jobb alsó sarkánál átméretezhető; a helye, a mérete és a minimap gomb helye megmarad.
-  Horda-stílusú (0.11.3): sötét üveg, bronz keretek és címek, vörös fény, vörös fő gombok (Új raid esemény,
+  Horda-stílusú (0.11.4): sötét üveg, bronz keretek és címek, vörös fény, vörös fő gombok (Új raid esemény,
   Publikálás) és aktív fülek; a fejlécben "Kodo Times", alatta "Guild Raid Manager".
   - Raidek: bal oldalt a Közelgő raidek és a Korábbi raidek lenyitható listája (egyszerre az egyik van nyitva; a
     korábbiak a lemondott, a befejezett és a kezdésük után 6 órával még meg nem jelölt események), alatta a szinkron állapota, az utolsó sikeres szinkron ideje és
@@ -78,6 +78,11 @@ RAID MANAGEMENT (0.11.0)
     Befejezés (befejezettnek jelölés). A lemondott és a befejezett esemény a Korábbi raidek közé kerül.
     Katalógus: Barrow Deeps (10), Hyjal Summit (20), Onyxia's Lair (40); a méret (10 / 20 / 40) kiválasztása betölti az
     alap role-célokat (tank / gyógyító / közelharci / távolsági: 10 fő 2/3/2/3, 20 fő 2/4/7/7, 40 fő 4/8/14/14).
+    Az űrlapon a Kezdés és a Határidő alatt a Várható vége és az Invite időpont (0.11.3, ÉÉÉÉ.HH.NN ÓÓ:PP); új
+    eseménynél magától a kezdés + 3 óra és a kezdés - 15 perc (a kezdést átírva követi, amíg kézzel át nem írod),
+    szerkesztéskor az esemény sajátja. A várható vége a kezdés után, az invite legkésőbb a kezdéskor lehet. Az
+    adatlap Raid infó dobozában "Invite: 19:45" és "Várható vége: 23:00" látszik (a 0.11.3 előtt mentett eseménynél
+    nem, de az továbbra is érvényes, listázódik és szinkronizálódik).
     Hibás űrlap nem menthető (a hibás mező pirosan keretezve, alatta az ok). Mentés vázlatként: csak az officerek látják.
     Publikálás: "Jelentkezés nyitva", mindenki látja. Törlés megerősítés után.
   - Szinkron: rejtett addon-üzenet (KODORAID) csak a guildnek, a /kodo guild kapcsolótól és a raidhir-beállítástól
@@ -141,7 +146,16 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        és a Korábbi raidek lenyitásakor ott van. Egy másik eseményen Befejezés: "Befejezve", szintén a Korábbi raidek
        között. Egy Member gépén ugyanígy látszik, és nála nincs egyik gomb sem.
     5. A GM kiveszi a rank 1 pipáját: a rank 1-es tagnál eltűnnek az officer-gombok.
-  Kinézet (0.11.3):
+  Várható vége és invite (0.11.3; GM és egy Member két gépen):
+    1. Új raid esemény: a Várható vége a kezdés + 3 óra, az Invite időpont a kezdés - 15 perc. A kezdést egy nappal
+       későbbre írva mindkettő vele mozdul.
+    2. A Várható vége = a kezdés: Publikálás -> a Várható vége piros, nem mentődik. Az invite a kezdés után 5 perccel:
+       az Invite időpont piros. Javítva (pl. 19:45 és 23:30) Publikálás: a Raid infóban "Invite: 19:45" és
+       "Várható vége: 23:30", a Membernél is.
+    3. Szerkesztés: a két mező az esemény idejével töltődik ki; a végét átírva és mentve a Membernél is frissül.
+    4. Egy 0.11.2-vel mentett esemény frissítés után is a listában van, megnyitható (a Raid infóban nincs invite /
+       vége sor), és szerkesztéskor a két mező az alapértékkel töltődik ki.
+  Kinézet (0.11.4):
     1. /kodo raid: sötét, vöröses-fekete ablak bronz kerettel és halvány vörös fénnyel; fejlécben "Kodo Times", alatta
        "Guild Raid Manager". Az aktív fül (Raidek, Áttekintés) vörös, az Új raid esemény és a Publikálás gomb vörös, a
        panelcímek (Roster állapot, Rövid leírás, Raid infó, Officer-rangok) bronz színűek. Sehol nincs lila vagy kék fény.
@@ -302,6 +316,10 @@ TUDNIVALÓK
         lenyitható Korábbi raidek listában vannak, a kezdése után 6 órával a meg nem jelölt esemény is (ott még
         befejezettnek jelölhető vagy lemondható). A lezárás előtt leadott jelentkezés a később szinkronizáló
         klienseken is megmarad. Egy már publikált esemény szerkesztése nem állítja vissza a státuszát.
-0.11.3: A Raid Management ablak a látványterv Horda-stílusában: sötét üveg, bronz keretek és panelcímek, vörös fény,
+0.11.3: Raid Management: az esemény űrlapján Várható vége és Invite időpont (ÉÉÉÉ.HH.NN ÓÓ:PP; új eseménynél a kezdés
+        + 3 óra és a kezdés - 15 perc, szerkesztéskor az esemény sajátja). A vége csak a kezdés után, az invite
+        legkésőbb a kezdéskor lehet, különben a mező piros és nem menthető. Az adatlap Raid infó dobozában látszik az
+        invite és a várható vége. A korábban, ezek nélkül mentett események ugyanúgy érvényesek és szinkronizálódnak.
+0.11.4: A Raid Management ablak a látványterv Horda-stílusában: sötét üveg, bronz keretek és panelcímek, vörös fény,
         vörös Új raid esemény és Publikálás gomb és aktív fülek (lila, cián és sötétkék helyett); a fejlécben "Kodo
         Times", alatta "Guild Raid Manager". A felugró hírek, a térkép és a beállítópanel színei nem változtak.
