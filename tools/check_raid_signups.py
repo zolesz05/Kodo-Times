@@ -413,8 +413,10 @@ toc = (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8')
 version = re.search(r'^## Version:\s*(\S+)', toc, re.MULTILINE).group(1)
 check(FILES.index('RaidSignups.lua') == FILES.index('RaidUI.lua') + 1, f'KodoTimes.toc lists {FILES}')
 readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
-entry = re.search(rf'^{re.escape(version)}:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
-check(version != '0.11.0' and entry and 'Jelentkez' in entry.group(0), f'README.txt has no {version} signup changelog entry')
+# the signups came with 0.11.1: its changelog entry, whatever the version is now
+entry = re.search(r'^0\.11\.1:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in version.split('.')) >= (0, 11, 1) and entry and 'Jelentkez' in entry.group(0),
+      f'README.txt has no 0.11.1 signup changelog entry (version {version})')
 tests = readme.split('KÉZI TESZTEK')[1].split('TUDNIVALÓK')[0] if 'KÉZI TESZTEK' in readme else ''
 check('Jelentkezem' in tests and 'Visszavonom' in tests and 'Lejárt a határidő' in tests,
       'README.txt has no manual Member signup test')

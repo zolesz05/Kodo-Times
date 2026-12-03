@@ -2,11 +2,12 @@
 -- Hungarian only, drawn only with Theme.lua's pieces (ns.Font, ns.Glass, ns.Pill, ns.Slice, ns.Tex): no Blizzard
 -- template, font object or popup. The window and the minimap button remember where they are (KodoTimesDB.raid.ui).
 --
--- Left: the new-event button (officers), the upcoming raids and the sync state. Right: an event's page (header with
--- status and deadline, the officer actions, tabs) or the event form. Later slices add tabs and header buttons through
--- ns.RaidUI.RegisterTab and ns.RaidUI.RegisterAction, and a strip at the bottom of Áttekintés through
--- ns.RaidUI.SetOverviewBar (RaidSignups.lua: the signup bar); Roster, Buffok, Taktikák and Infó / Taktika are greyed
--- out with a "Hamarosan" tooltip until then.
+-- Left: the new-event button (officers), the upcoming raids, the past raids (folded: one of the two lists is open at a
+-- time) and the sync state. Right: an event's page (header with status and deadline, the officer actions, tabs) or the
+-- event form. Later slices add tabs and header buttons through ns.RaidUI.RegisterTab and ns.RaidUI.RegisterAction, a
+-- strip at the bottom of Áttekintés through ns.RaidUI.SetOverviewBar (RaidSignups.lua: the signup bar), and say which
+-- events are past through ns.RaidUI.IsPast / ns.RaidUI.PastEvents (RaidAdmin.lua); Roster, Buffok, Taktikák and
+-- Infó / Taktika are greyed out with a "Hamarosan" tooltip until then.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format, floor = string.format, math.floor
@@ -16,7 +17,8 @@ ns.RaidUI = UI
 
 local L = {
     title = "Kodo Times", subtitle = "Guild raidszervező",
-    newEvent = "+  Új raid esemény", upcoming = "Közelgő raidek",
+    newEvent = "+  Új raid esemény", upcoming = "Közelgő raidek", past = "Korábbi raidek",
+    folded = "+", unfolded = "–", emptyPast = "Nincs korábbi raid.",
     empty = "Nincs közelgő raid.", emptyOfficer = "Az Új raid esemény gombbal hirdethetsz egyet.",
     emptyMember = "Ha egy officer meghirdet egyet, itt jelenik meg.",
     noGuild = "Nem vagy guildben: a raidek a guilden át érkeznek.",
@@ -169,7 +171,8 @@ UI.Widgets = { Button = Button, Soon = Soon, Panel = Panel, Edit = Edit, Icon = 
 -- spec = { id, label, order, soon = true (greyed out), build(panel), show(panel, rec),
 --          title(rec) (an event tab's label for that event, as "Jelentkezők (14)") }
 local tabs = { main = {}, event = {} }
--- actions: buttons in an event's header. spec = { id, label, order, officer = true, onClick(rec), shown(rec) }
+-- actions: buttons in an event's header. spec = { id, label, order, officer = true, onClick(rec), shown(rec),
+--   row = 1 (next to the title, default) or 2 (the line below), width (default 120), tip = { lines } }
 local actions = {}
 local overviewBar  -- the strip at the bottom of Áttekintés: { height, build(bar), show(bar, rec) }
 local frame        -- the window, built on first open
@@ -225,7 +228,7 @@ end
 ---------------------------------------------------------------------------
 -- Build
 ---------------------------------------------------------------------------
-local view = { selected = nil, eventTab = "overview", mainTab = "raids", form = nil }
+local view = { selected = nil, eventTab = "overview", mainTab = "raids", form = nil, sideList = "upcoming" }
 local Refresh, ShowForm, ShowDetail, ShowEmpty
 
 local function BuildHeader(f)
@@ -266,17 +269,30 @@ local function BuildSidebar(f)
     new:SetScript("OnClick", function() ShowForm(nil) end)
     f.newButton = new
 
-    local up = ns.Font(side, "title", 16, C.goldPale)
-    up:SetPoint("TOPLEFT", 14, -58)
-    up:SetText(L.upcoming)
-    f.upcomingText = up
+    -- two folding lists, one open at a time: Közelgő raidek and Korábbi raidek
+    local function ListHeader(name, text, which)
+        local h = CreateFrame("Button", name, side)
+        h:SetHeight(26)
+        h.text = ns.Font(h, "title", 16, C.goldPale)
+        h.text:SetPoint("LEFT", 4, 0)
+        h.text:SetText(text)
+        h.sign = ns.Font(h, "title", 16, C.goldSoft, "RIGHT")
+        h.sign:SetPoint("RIGHT", -4, 0)
+        h:SetScript("OnClick", function()
+            if view.sideList == which then return end
+            view.sideList = which
+            Refresh()
+        end)
+        return h
+    end
+    f.upcomingHeader = ListHeader("KodoTimesRaidUpcomingHeader", L.upcoming, "upcoming")
+    f.upcomingText = f.upcomingHeader.text
+    f.pastHeader = ListHeader("KodoTimesRaidPastHeader", L.past, "past")
 
     f.rows = {}
     for i = 1, ROWS do
         local r = CreateFrame("Button", "KodoTimesRaidRow" .. i, side)
         r:SetHeight(50)
-        r:SetPoint("TOPLEFT", 10, -82 - (i - 1) * 54)
-        r:SetPoint("TOPRIGHT", -10, -82 - (i - 1) * 54)
         r.glass = ns.Glass(r, { radius = 8, alpha = 0.5, shadow = false })
         r.icon = Icon(r, 38, nil)
         r.icon:SetPoint("LEFT", 6, 0)
@@ -296,12 +312,8 @@ local function BuildSidebar(f)
         r:Hide()
         f.rows[i] = r
     end
-    local more = ns.Font(side, "body", 12, C.muted)
-    more:SetPoint("TOPLEFT", 16, -86 - ROWS * 54)
-    f.moreText = more
+    f.moreText = ns.Font(side, "body", 12, C.muted)
     local empty = ns.Font(side, "body", 13, C.muted)
-    empty:SetPoint("TOPLEFT", 16, -88)
-    empty:SetPoint("RIGHT", -14, 0)
     empty:SetWordWrap(true)
     f.emptyText = empty
 
@@ -370,7 +382,7 @@ local function BuildContent(f)
     body:SetPoint("BOTTOMRIGHT", 0, 0)
     f.eventBody = body
 
-    -- delete confirmation, inside the window
+    -- a confirmation (Törlés, Lemondás ...), inside the window: UI.Confirm
     local cf = CreateFrame("Frame", "KodoTimesRaidConfirm", f)
     cf:SetSize(380, 150)
     cf:SetPoint("CENTER")
@@ -553,7 +565,8 @@ local function BuildForm(f)
         self:ClearMarks()
         local data = self:Collect()
         data.status = status
-        if self.rec and status == "Draft" and self.rec.data.status ~= "Draft" then data.status = self.rec.data.status end
+        -- an event once published keeps its status when edited: Mentés does not reopen a closed or past event
+        if self.rec and self.rec.data.status ~= "Draft" then data.status = self.rec.data.status end
         local errs = ns.Raid.ValidateEvent(data) or {}
         if not data.start and Trim(fields.start:GetText()) ~= "" then errs.start = L.badDate end
         if not data.deadline and Trim(fields.deadline:GetText()) ~= "" then errs.deadline = L.badDate end
@@ -741,8 +754,8 @@ function Layout()
     -- header actions, right-aligned
     for _, spec in ipairs(actions) do
         if not f.actionButtons[spec.id] then
-            local b = Button(f.header.actionBar, spec.label, 120, 30, "KodoTimesRaidAction_" .. spec.id, spec.tint)
-            b.spec = spec
+            local b = Button(f.header.actionBar, spec.label, spec.width or 120, 30, "KodoTimesRaidAction_" .. spec.id, spec.tint)
+            b.spec, b.tip = spec, spec.tip
             b:SetScript("OnClick", function(self) if self.rec then spec.onClick(self.rec) end end)
             f.actionButtons[spec.id] = b
         end
@@ -796,6 +809,7 @@ function ShowForm(rec)
 end
 
 local STATUS_COLOR = { Draft = C.muted, SignupsOpen = C.green }
+UI.STATUS_COLOR = STATUS_COLOR   -- later slices colour their statuses here
 
 function ShowDetail(rec)
     local f = frame
@@ -821,18 +835,19 @@ function ShowDetail(rec)
         hd.conflict.tip = nil
         hd.conflict:Hide()
     end
-    -- actions: officer ones only for officers
-    local officer, x = IsOfficer(), 0
+    -- actions: officer ones only for officers; right-aligned, in two lines
+    local officer, x = IsOfficer(), { 0, 0 }
     for i = #actions, 1, -1 do
         local spec = actions[i]
         local b = f.actionButtons[spec.id]
         local shown = (not spec.officer or officer) and (not spec.shown or spec.shown(rec))
+        local row = spec.row == 2 and 2 or 1
         b.rec = rec
         b:SetShown(shown and true or false)
         if shown then
             b:ClearAllPoints()
-            b:SetPoint("TOPRIGHT", hd.actionBar, "TOPRIGHT", -x, 0)
-            x = x + 128
+            b:SetPoint("TOPRIGHT", hd.actionBar, "TOPRIGHT", -x[row], (1 - row) * 44)
+            x[row] = x[row] + (spec.width or 120) + 8
         end
     end
     ShowEventTab(rec)
@@ -846,13 +861,47 @@ local function SyncLine()
     frame.syncState = st.state
 end
 
--- the raids still to come (and those started in the last 6 hours)
+-- a cancelled or completed event: not upcoming but listed under Korábbi raidek. The raid-admin slice (RaidAdmin.lua)
+-- fills these in; until then nothing is past
+function UI.IsPast(rec) return false end
+function UI.PastEvents() return {} end
+
+-- the raids still to come (and those started in the last UPCOMING_GRACE seconds: 6 hours), the past ones left out
+UI.UPCOMING_GRACE = 6 * 3600
 local function Upcoming()
     local now, list = ns.Raid.Now(), {}
     for _, rec in ipairs(ns.Raid.List("event")) do
-        if (tonumber(rec.data.start) or 0) >= now - 6 * 3600 then list[#list + 1] = rec end
+        if (tonumber(rec.data.start) or 0) >= now - UI.UPCOMING_GRACE and not UI.IsPast(rec) then
+            list[#list + 1] = rec
+        end
     end
     return list
+end
+UI.Upcoming = Upcoming
+
+-- the two folding list headers and the rows under the open one
+local function PlaceList(f, past, shown, more)
+    local side, top = f.side, -52
+    local function At(region, y, h)
+        region:ClearAllPoints()
+        region:SetPoint("TOPLEFT", side, "TOPLEFT", 10, y)
+        region:SetPoint("TOPRIGHT", side, "TOPRIGHT", -10, y)
+        if h then region:SetHeight(h) end
+    end
+    At(f.upcomingHeader, top, 26)
+    f.upcomingHeader.sign:SetText(past and L.folded or L.unfolded)
+    local y = top - 30
+    if past then
+        At(f.pastHeader, y, 26)
+        y = y - 30
+    end
+    for i, row in ipairs(f.rows) do At(row, y - (i - 1) * 54) end
+    At(f.emptyText, y - 6)
+    At(f.moreText, y - shown * 54 - 2)
+    if not past then
+        At(f.pastHeader, y - math.max(shown, 1) * 54 - (more and 20 or 0))
+    end
+    f.pastHeader.sign:SetText(past and L.unfolded or L.folded)
 end
 
 function Refresh()
@@ -882,7 +931,8 @@ function Refresh()
         return
     end
 
-    local list = inGuild and Upcoming() or {}
+    local past = view.sideList == "past"
+    local list = not inGuild and {} or past and UI.PastEvents() or Upcoming()
     local selectedRec
     for i, row in ipairs(f.rows) do
         local rec = list[i]
@@ -903,11 +953,14 @@ function Refresh()
             row:Hide()
         end
     end
-    for _, rec in ipairs(list) do
+    -- the selected event stays on its page when it leaves the open list (marked completed, say)
+    for _, rec in ipairs(inGuild and ns.Raid.List("event") or {}) do
         if ns.Raid.Key("event", rec.id) == view.selected then selectedRec = rec end
     end
     f.moreText:SetText(#list > ROWS and format(L.more, #list - ROWS) or "")
-    f.emptyText:SetText(#list == 0 and (not inGuild and L.noGuild or (L.empty .. "\n" .. (officer and L.emptyOfficer or L.emptyMember))) or "")
+    f.emptyText:SetText(#list == 0 and (not inGuild and L.noGuild or past and L.emptyPast
+        or (L.empty .. "\n" .. (officer and L.emptyOfficer or L.emptyMember))) or "")
+    PlaceList(f, past, math.min(#list, ROWS), #list > ROWS)
     f.listed = list
 
     if view.form and officer and inGuild then
@@ -917,7 +970,7 @@ function Refresh()
         ShowDetail(selectedRec)
     else
         view.form = nil
-        ShowEmpty(not inGuild and L.noGuild or #list > 0 and L.pick or L.empty)
+        ShowEmpty(not inGuild and L.noGuild or #list > 0 and L.pick or past and L.emptyPast or L.empty)
     end
     if f.confirm:IsShown() and not selectedRec then f.confirm:Hide() end
 end
@@ -961,6 +1014,20 @@ local function Build()
     Layout()
 end
 
+-- ask before doing it: text, the label of the yes button, what it does (the window refreshes after)
+function UI.Confirm(text, yesLabel, onYes)
+    if not frame then return end
+    local cf = frame.confirm
+    cf.text:SetText(text)
+    cf.yes:SetLabel(yesLabel or L.yes)
+    cf.yes:SetScript("OnClick", function()
+        cf:Hide()
+        onYes()
+        Refresh()
+    end)
+    cf:Show()
+end
+
 -- /kodo raid and the minimap button
 function UI.Toggle()
     if not ns.Raid.Ready() then return end
@@ -984,15 +1051,10 @@ UI.RegisterAction({ id = "edit", label = "Szerkesztés", order = 10, officer = t
     onClick = function(rec) ShowForm(rec) end })
 UI.RegisterAction({ id = "delete", label = "Törlés", order = 20, officer = true, tint = C.ink,
     onClick = function(rec)
-        local cf = frame.confirm
-        cf.text:SetText(format(L.confirmDelete, Plain(rec.data.name)))
-        cf.yes:SetScript("OnClick", function()
-            cf:Hide()
+        UI.Confirm(format(L.confirmDelete, Plain(rec.data.name)), L.yes, function()
             ns.Raid.Delete("event", rec.id, rec.v)
             view.selected = nil
-            Refresh()
         end)
-        cf:Show()
     end })
 
 ns.Raid.OnChange(function() UI.Refresh() end)
