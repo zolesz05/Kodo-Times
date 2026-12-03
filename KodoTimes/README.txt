@@ -1,4 +1,4 @@
-Kodo Times 0.11.1 - WoW Forever (Interface 16001)
+Kodo Times 0.11.2 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -66,7 +66,8 @@ RAID MANAGEMENT (0.11.0)
   - Raidek: bal oldalt a Közelgő raidek és a Korábbi raidek lenyitható listája (egyszerre az egyik van nyitva; a
     korábbiak a lemondott és a befejezett események), alatta a szinkron állapota, az utolsó sikeres szinkron ideje és
     az Újraszinkronizálás gomb. Jobb oldalt a kiválasztott esemény: státusz (Vázlat / Jelentkezés nyitva / Jelentkezés
-    lezárva / Lemondva / Befejezve), határidő, Áttekintés (role-célok, létszám, rövid leírás, raid infó).
+    lezárva / Lemondva / Befejezve), határidő, Áttekintés (Roster állapot: a jelentkezők a role-célokhoz képest,
+    létszám, rövid leírás, raid infó, alul a jelentkezősáv) és Jelentkezők (N).
   - Eseményt csak officer hoz létre, szerkeszt és töröl. Amíg nincs rangbeállítás, ez csak a Guild Master (rank 0).
   - Beállítások fül: a guild rangjai jelölőnégyzettel. A Guild Master bejelöli, mely rangok officerek (a változás
     azonnal eljut minden guildtaghoz, és minden kliens csak a Guild Mastertől fogadja el); másnak csak olvasható.
@@ -82,7 +83,17 @@ RAID MANAGEMENT (0.11.0)
     hiányzó eseményeket (törléseket is); ha 10 mp alatt senki nem válaszol: "Nincs elérhető adatforrás".
     Ha két officer egyszerre szerkeszt, minden kliens ugyanazt a változatot tartja meg, és az eseményen "Ütközés"
     jelzés mutatja (a tooltipben az elvetett változat).
-  - A Roster, Buffok, Taktikák és Infó / Taktika még szürke ("Hamarosan"); jelentkezni a következő verziókban lehet.
+  - Jelentkezés (0.11.1): az Áttekintés alján Szerep (Tank / Gyógyító / DPS), Megjegyzés, és Jelentkezem / Talán /
+    Nem jövök / Visszavonom. A név, a class és a szint magától kitöltődik. A határidőig bármikor módosítható (szerep,
+    megjegyzés, státusz), és Visszavonom-mal visszavonható; játékosonként és eseményenként egy jelentkezés van.
+    Határidő után vagy ha az esemény nem "Jelentkezés nyitva", a sáv szürke, és kiírja az okát ("Lejárt a határidő",
+    "A jelentkezés lezárva"). Mindenki csak a saját nevében jelentkezhet; a más nevében küldött, vagy a határidő után
+    keltezett jelentkezést minden kliens eldobja. A lezárás előtt leadott jelentkezést a később szinkronizáló kliens
+    is megtartja (0.11.2). A méretnél több "Jön" is lehet, a rosterbe nem kerül senki magától.
+  - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma. Felül a role-összesítő (Tank, Gyógyító, DPS a
+    célokhoz képest, a DPS cél = közelharci + távolsági; a "Jön" és a "Talán" számít, a "Nem jön" és a visszavont
+    nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető).
+  - A Roster, Buffok, Taktikák és Infó / Taktika még szürke ("Hamarosan").
   - Az adatok guildenként és realmenként külön mentődnek (KodoTimesDB.raid).
 
 KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
@@ -104,7 +115,18 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
     4. Egyedül online (senki más nincs fent az addonnal): kb. 10 mp után "Nincs elérhető adatforrás";
        az Újraszinkronizálás gomb újra próbálja.
     5. A GM törli az eseményt, amíg a Member online: nála is eltűnik.
-  GM és Officer (rangbeállítás és az esemény életútja, 0.11.1; egy GM és egy rank 1-es tag két gépen):
+  Member jelentkezés (a GM publikált egy eseményt, a határidő még előttünk van):
+    1. Az esemény Áttekintés fülén alul: "Még nem jelentkeztél.", a Visszavonom szürke. Szerep: Gyógyító, megjegyzés
+       beírása, Jelentkezem: "Jelentkezésed: Jön · Gyógyító"; a GM-nél a Jelentkezők (1) fülön a név class-színnel,
+       Gyógyító, Jön és a megjegyzés látszik, a role-összesítőben és a Roster állapotban a Gyógyító 1 / 4.
+    2. Szerep: DPS, más megjegyzés, Talán: a GM-nél ugyanaz a sor frissül (nem lesz második), "Talán", DPS.
+       Nem jövök: a sor "Nem jön", a role-összesítőből kikerül, a fül címe marad (1).
+    3. Visszavonom: "Visszavonta", a fül címe Jelentkezők (0); Jelentkezem: újra "Jön".
+    4. A GM szerkesztésben a határidőt a mostani idő utánra, pár perccel későbbre teszi, és megvárjuk (az ablakot újra
+       megnyitva vagy másik eseményre és vissza kattintva): a sáv szürke, "Lejárt a határidő",
+       a gombok nem csinálnak semmit; a GM-nél a jelentkezés változatlan.
+    5. A GM vázlatán (csak neki látszik) a sáv szürke: "A jelentkezés lezárva".
+  GM és Officer (rangbeállítás és az esemény életútja, 0.11.2; egy GM és egy rank 1-es tag két gépen):
     1. Beállítások fül a rank 1-es tagnál: a rangok listája szürke, nem kattintható, alatta "Csak a Guild Master
        módosíthatja". Nincs Új raid esemény gomb.
     2. A GM a Beállítások fülön bejelöli a rank 1-et: pár mp-en belül a rank 1-es tagnál is bejelölve látszik, és
@@ -261,9 +283,14 @@ TUDNIVALÓK
         (KODORAID addon-üzenetek, csak guildnek, chat nélkül, sebességkorláttal); belépéskor a hiányzó események és
         törlések megjönnek egy online guildtagtól, az ütköző szerkesztést "Ütközés" jelzi. A Roster, Buffok, Taktikák
         és Infó / Taktika még "Hamarosan".
-0.11.1: Raid Management: officer-rangok és az esemény életútja. Az új Beállítások fülön a Guild Master kijelöli, mely
+0.11.1: Jelentkezés raideseményre. Az Áttekintés alján jelentkezősáv: szerep (Tank / Gyógyító / DPS), megjegyzés,
+        Jelentkezem / Talán / Nem jövök / Visszavonom; a határidőig módosítható, utána (vagy ha az esemény nem
+        "Jelentkezés nyitva") szürke, és kiírja az okát. Új Jelentkezők (N) fül role-összesítővel (DPS = közelharci +
+        távolsági cél) és class-színű listával; a Roster állapot (most Tank / Gyógyító / DPS) a jelentkezésekből
+        számol. A jelentkezés guildszinten szinkronizálódik; mindenki csak a saját nevében, a határidőig jelentkezhet.
+0.11.2: Raid Management: officer-rangok és az esemény életútja. Az új Beállítások fülön a Guild Master kijelöli, mely
         guildrangok officerek (minden guildtaghoz eljut, és csak a Guild Mastertől fogadja el bármelyik kliens); másnak
-        csak olvasható, mellette a szinkron állapota, ideje és az Újraszinkronizálás gomb. Az officer lezárhatja és
-        újranyithatja a jelentkezést, lemondhatja (megerősítéssel) vagy befejezettnek jelölheti az eseményt; a
-        lemondott és a befejezett események a Közelgő raidek helyett a lenyitható Korábbi raidek listában vannak.
-        Egy már publikált esemény szerkesztése nem állítja vissza a státuszát.
+        csak olvasható, mellette a szinkron állapota, ideje és az Újraszinkronizálás gomb. Az officer lezárhatja és újranyithatja a jelentkezést, lemondhatja (megerősítéssel)
+        vagy befejezettnek jelölheti az eseményt; a lemondott és a befejezett események a Közelgő raidek helyett a
+        lenyitható Korábbi raidek listában vannak. A lezárás előtt leadott jelentkezés a később szinkronizáló
+        klienseken is megmarad. Egy már publikált esemény szerkesztése nem állítja vissza a státuszát.

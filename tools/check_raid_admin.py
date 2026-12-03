@@ -1,12 +1,13 @@
-"""Check Raid Management administration (RaidAdmin.lua, 0.11.1): several clients in Lua 5.1 with a stub WoW API and a
+"""Check Raid Management administration (RaidAdmin.lua, 0.11.2): several clients in Lua 5.1 with a stub WoW API and a
 guild channel, as tools/check_raid_sync.py runs them.
 
 Officer ranks: without a config only rank 0 is an officer; the Guild Master ticks a rank on the Beállítások tab, the
 config record goes to the guild and the receiving clients (a returning one too) count that rank as officers; a config
 written by anybody but rank 0 is dropped, and the tab is read-only for them. An event's life: Lezárás (SignupsClosed),
 Újranyitás (SignupsOpen), Lemondás (Cancelled, after a confirmation) and Befejezés (Completed) saved from the version on
-screen and synced; cancelled and completed events under Korábbi raidek, not Közelgő raidek; a member's status change is
-dropped and members see no life buttons. The tab's sync state, last sync and Újraszinkronizálás. The TOC and README.
+screen and synced, the signup bar (RaidSignups.lua) greyed out while closed and usable again once reopened, a signup
+made while open kept by a client that syncs after Lezárás (one dated later dropped); cancelled and completed events
+under Korábbi raidek, not Közelgő raidek; a member's status change is dropped and members see no life buttons. The tab's sync state, last sync and Újraszinkronizálás. The TOC and README.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_admin.py
 """
@@ -172,6 +173,15 @@ class Guild:
             t += step
 
 
+def bar_state(c):
+    """The signup bar under Áttekintés (RaidSignups.lua): its text and whether any of its controls can be used."""
+    bar = c.g.KodoTimesRaidFrame.eventPanels.overview.bar
+    usable = [c.g[name].__enabled is not False for name in (
+        'KodoTimesRaidSignup_attend', 'KodoTimesRaidSignup_tentative', 'KodoTimesRaidSignup_decline',
+        'KodoTimesRaidSignup_withdraw', 'KodoTimesRaidSignupRole', 'KodoTimesRaidSignupNote')]
+    return bar.state.__text, usable
+
+
 def ranks_ticked(panel):
     return {r.rank: bool(r.checked) for r in panel.ranks.rows.values() if r.__shown}
 
@@ -299,6 +309,14 @@ e2 = gm.save(name='Második', start=START + 86400, deadline=START + 86400 - 3600
 draft = gm.save(name='Vázlat', status='Draft', start=START + 2 * 86400, deadline=START + 2 * 86400 - 3600)
 net.run(5)
 check(tiszt.ns.Raid.CanOfficer() and tiszt.ns.Raid.Get('event', e1.id) is not None, 'the officer setup did not sync')
+# the member signs up while it is open (the signup bar of RaidSignups.lua)
+check(tag.page(e1.id), "the member could not open the event's page")
+tag.g.Click(tag.g.KodoTimesRaidEventTab_overview)
+tag.g.Click(tag.g.KodoTimesRaidSignup_attend)
+net.run(3)
+signup = tag.ns.RaidSignups.Id(e1.id, 'Tag')
+check(tag.ns.Raid.Get('signup', signup) is not None and gm.ns.Raid.Get('signup', signup) is not None,
+      'the member could not sign up to the open event')
 check(tiszt.page(e1.id), "the officer could not open the event's page")
 check(tiszt.shown('close') and not tiszt.shown('reopen') and tiszt.shown('cancel') and tiszt.shown('complete'),
       f'on an open event the officer sees {[b for b in LIFE if tiszt.shown(b)]}')
@@ -315,11 +333,42 @@ net.run(3)
 for c in (gm, tag):
     check(c.ns.Raid.Get('event', e1.id).data.status == 'SignupsClosed', f'{c.name} did not get SignupsClosed')
 check(e1.id in tag.listed(), 'a closed event left Közelgő raidek')
+# the member's signup bar is greyed out and takes nothing
+check(tag.page(e1.id), "the member could not open the closed event's page")
+tag.g.Click(tag.g.KodoTimesRaidEventTab_overview)
+text, usable = bar_state(tag)
+check(text == 'A jelentkezés lezárva' and not any(usable), f'after Lezárás the bar says {text!r}, usable {usable}')
+before = len(tag.sent())
+tag.g.Click(tag.g.KodoTimesRaidSignup_decline)
+check(len(tag.sent()) == before and tag.ns.Raid.Get('signup', signup).data.status == 'Attending',
+      'the bar of a closed event changed the signup')
+# a client that syncs only now keeps the signup made while the event was open
+uj = Client('Uj', 4, 14)
+net.clients.append(uj)
+uj.ns.RaidSync.Resync()
+net.run(20)
+check(uj.ns.Raid.Get('event', e1.id).data.status == 'SignupsClosed', 'the late client did not get the closed event')
+check(uj.ns.Raid.Get('signup', signup) is not None, 'the late client dropped the signup made before Lezárás')
+# one dated after the close is still dropped
+forged = tag.ns.Raid.EncodeRecord(to_lua(tag.lua, {
+    'type': 'signup', 'id': tag.ns.RaidSignups.Id(e1.id, 'Uj'), 'v': 1, 'base': 0, 'author': 'Uj',
+    'ts': uj.ns.Raid.Get('event', e1.id).ts + 60, 'deleted': False,
+    'data': {'event': e1.id, 'player': 'Uj', 'role': 'DPS', 'status': 'Attending'}}))
+check(uj.ns.Raid.Get('event', e1.id).ts + 60 < uj.ns.Raid.Get('event', e1.id).data.deadline, 'the forged signup is not before the deadline')
+gm.receive(forged, 'Uj-Forever', 'forged1')
+check(gm.ns.Raid.Get('signup', tag.ns.RaidSignups.Id(e1.id, 'Uj')) is None, 'a signup dated after Lezárás was taken')
 tiszt.g.Click(tiszt.g.KodoTimesRaidAction_reopen)
 r = tiszt.ns.Raid.Get('event', e1.id)
 check(r.data.status == 'SignupsOpen' and r.v == 3 and r.base == 2, f'Újranyitás saved status {r.data.status}, v{r.v}')
 check(tiszt.g.KodoTimesRaidFrame.header.status.text.__text == 'Jelentkezés nyitva' and tiszt.shown('close')
       and not tiszt.shown('reopen'), 'after Újranyitás the page is not open again')
+net.run(3)
+check(tag.page(e1.id), "the member could not open the reopened event's page")
+tag.g.Click(tag.g.KodoTimesRaidEventTab_overview)
+text, usable = bar_state(tag)
+check(text.startswith('Jelentkezésed:') and all(usable), f'after Újranyitás the bar says {text!r}, usable {usable}')
+tag.g.Click(tag.g.KodoTimesRaidSignup_decline)
+check(tag.ns.Raid.Get('signup', signup).data.status == 'Declined', 'the bar of a reopened event took nothing')
 net.run(3)
 for c in (gm, tag):
     check(c.ns.Raid.Get('event', e1.id).data.status == 'SignupsOpen', f'{c.name} did not get SignupsOpen back')
@@ -468,16 +517,19 @@ english = sorted({t for t in on_screen if re.search(r'\b(Settings|Cancelled|Comp
 check(not english, f'English on the window: {english}')
 
 # ---------------------------------------------------------------------------------------------------------------
-# the TOC loads RaidAdmin.lua right after RaidUI.lua, the version is past 0.11.0, the README has its entry and tests
+# the TOC loads RaidAdmin.lua after RaidUI.lua and RaidSignups.lua, the version is 0.11.2 or later, the README has its
+# entry and tests
 toc = (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8')
 version = re.search(r'^## Version:\s*(\S+)', toc, re.MULTILINE).group(1)
-check('RaidAdmin.lua' in FILES and FILES.index('RaidAdmin.lua') == FILES.index('RaidUI.lua') + 1,
+check('RaidAdmin.lua' in FILES and FILES.index('RaidAdmin.lua') == FILES.index('RaidSignups.lua') + 1
+      and FILES.index('RaidSignups.lua') == FILES.index('RaidUI.lua') + 1,
       f'KodoTimes.toc lists {FILES}')
-check(tuple(int(x) for x in version.split('.')) > (0, 11, 0), f'the version {version} is not past 0.11.0')
+check(tuple(int(x) for x in version.split('.')) >= (0, 11, 2), f'the version {version} is not 0.11.2 or later')
 readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
-entry = re.search(rf'^{re.escape(version)}:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+# the officer ranks and the event's life came with 0.11.2: its changelog entry, whatever the version is now
+entry = re.search(r'^0\.11\.2:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
 check(entry is not None and 'Beállítások' in entry.group(0) and 'Korábbi raidek' in entry.group(0),
-      f'README.txt has no {version} changelog entry about Beállítások and Korábbi raidek')
+      'README.txt has no 0.11.2 changelog entry about Beállítások and Korábbi raidek')
 check(re.search(r'^  GM és Officer .*\n(    \d\. .*\n(       .*\n)*){5}', readme, re.MULTILINE) is not None,
       'README.txt has no manual GM and Officer test case')
 
@@ -488,7 +540,8 @@ if failures:
     sys.exit(1)
 print('PASS: only rank 0 is an officer until the Guild Master ticks a rank on Beállítások; the config REC reaches the '
       'guild (a returning client too) and receivers count the rank; configs from other ranks dropped, the tab read-only '
-      'for them; Lezárás / Újranyitás set SignupsClosed / SignupsOpen from the version on screen and sync; Lemondás '
+      'for them; Lezárás / Újranyitás set SignupsClosed / SignupsOpen from the version on screen and sync, the signup bar greyed out '
+      'while closed and usable reopened, a signup made while open kept by a late client; Lemondás '
       '(confirmed) and Befejezés move the event from Közelgő to Korábbi raidek everywhere; a member cannot set a status, '
       'theirs is dropped, no life buttons for members; the tab shows the sync state and last sync, Újraszinkronizálás '
-      'calls Resync; RaidAdmin.lua in the TOC after RaidUI.lua, version and README entry')
+      'calls Resync; RaidAdmin.lua in the TOC after RaidUI.lua and RaidSignups.lua, version and README entry')

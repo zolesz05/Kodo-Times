@@ -1,4 +1,4 @@
--- Kodo Times - Raid Management administration (0.11.1): the Guild Master's officer ranks and an event's life
+-- Kodo Times - Raid Management administration (0.11.2): the Guild Master's officer ranks and an event's life
 --
 -- The config record ("config:guild", data = { officerRanks = { 1, 3 } }) names the guild ranks besides the Guild
 -- Master (rank 0, always an officer) that are officers. Only rank 0 writes it, and every client takes it only from an

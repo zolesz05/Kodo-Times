@@ -89,9 +89,11 @@ for key, want in [('Title', '|cff7fd8ffKodo|r |cffa88bffTimes|r'), ('Version', V
                   ('SavedVariables', 'KodoTimesDB'), ('SavedVariablesPerCharacter', 'KodoTimesChar'),
                   ('OptionalDeps', 'MotevePals')]:
     check(fields.get(key) == want, f'KodoTimes.toc {key} is {fields.get(key)!r}, expected {want!r}')
-# the Raid Management files (RaidAdmin.lua since 0.11.1) come right after Theme.lua: they use its helpers, Pals.lua uses them
-check(addon_files == ['Theme.lua', 'RaidCatalog.lua', 'RaidData.lua', 'RaidSync.lua', 'RaidUI.lua', 'RaidAdmin.lua',
-                      'Lines.lua', 'Pals.lua', 'Map.lua', 'Options.lua'], f'KodoTimes.toc lists {addon_files}')
+# the Raid Management files (0.11.0) come right after Theme.lua: they use its helpers, Pals.lua uses them
+# (after RaidUI.lua: RaidSignups.lua, 0.11.1, adds the signup bar and the Jelentkezők tab to the window, RaidAdmin.lua,
+# 0.11.2, the officer ranks and the event's life)
+check(addon_files == ['Theme.lua', 'RaidCatalog.lua', 'RaidData.lua', 'RaidSync.lua', 'RaidUI.lua', 'RaidSignups.lua',
+                      'RaidAdmin.lua', 'Lines.lua', 'Pals.lua', 'Map.lua', 'Options.lua'], f'KodoTimes.toc lists {addon_files}')
 check(not (ADDON / 'MotevePals.toc').exists(), 'KodoTimes/ still has the old TOC')
 toc_text = (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8')
 check(re.search(r'^#[^#].*duplicate guard', toc_text, re.MULTILINE) is not None,

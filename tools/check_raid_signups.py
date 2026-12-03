@@ -1,0 +1,438 @@
+"""Check the Raid Management signups (0.11.1): several clients in Lua 5.1 with a stub WoW API and a guild channel.
+
+A member signs up from the signup bar under Áttekintés (Jelentkezem / Talán / Nem jövök with a role and a note; name,
+class and level filled in) and the signup goes out as a REC; up to the deadline it can be changed and withdrawn, and
+there is one record per player and event. After the deadline, or when the event is not SignupsOpen, the bar is greyed
+out and says why. A signup from the guild for someone else, under someone else's id, dated after the deadline, to a
+closed or unknown event, or a signup tombstone is dropped. The Jelentkezők tab counts everyone but the Withdrawn and
+its role summary (and Áttekintés' Roster állapot) counts Attending and Tentative per Tank / Gyógyító / DPS against the
+targets (DPS = melee + ranged). More Attending signups than the size are taken, and nobody is put on a roster.
+Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
+Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_signups.py
+"""
+from pathlib import Path
+import ast
+import re
+import sys
+
+try:
+    from lupa import lua51
+except ImportError:
+    sys.exit('FAIL: needs lupa (Lua 5.1 for Python). Run: uv run --with lupa python tools/check_raid_signups.py')
+
+root = Path(__file__).resolve().parents[1]
+ADDON = root / 'KodoTimes'
+
+
+def assigned(script, name):
+    return next(node.value for node in ast.parse((root / 'tools' / script).read_text(encoding='utf-8')).body
+                if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', None) == name)
+
+
+STUBS = assigned('check_volume.py', 'STUBS').value
+RAID_STUBS = assigned('check_raid_data.py', 'RAID_STUBS').value
+# the English words check_raid_data.py looks for on the window
+ENGLISH = re.compile(assigned('check_raid_data.py', 'ENGLISH').args[0].value)
+# font strings remember their colour; class colours as in the game
+EXTRA = r'''
+RAID_CLASS_COLORS = { MAGE = { r = 0.25, g = 0.78, b = 0.92 }, WARRIOR = { r = 0.78, g = 0.61, b = 0.43 } }
+local createFrame = CreateFrame
+function CreateFrame(...)
+    local f = createFrame(...)
+    local createFontString = f.CreateFontString
+    f.CreateFontString = function(self, ...)
+        local fs = createFontString(self, ...)
+        fs.SetTextColor = function(s, r, g, b) s.__color = { r, g, b } end
+        return fs
+    end
+    return f
+end
+function Color(fs) local c = fs.__color or {} return c[1], c[2], c[3] end
+'''
+FILES = [line.strip() for line in (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8').splitlines()
+         if line.strip() and not line.startswith('#')]
+ROSTER = [('Gm-Forever', 0), ('Tiszt-Forever', 1), ('Tag-Forever', 4), ('Uj-Forever', 4)] + \
+         [(f'Sok{i}-Forever', 4) for i in range(1, 13)]
+BASE = 1765000000
+START = BASE + 3 * 86400
+DEADLINE = START - 3600
+
+failures = []
+
+
+def check(cond, what):
+    if not cond:
+        failures.append(what)
+
+
+def to_lua(lua, v):
+    if isinstance(v, dict):
+        return lua.table_from({k: to_lua(lua, x) for k, x in v.items()})
+    if isinstance(v, (list, tuple)):
+        return lua.table_from([to_lua(lua, x) for x in v])
+    return v
+
+
+class Client:
+    def __init__(self, name, rank, seed):
+        self.name, self.online = name, True
+        self.lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+        self.lua.execute(STUBS)
+        self.lua.execute(RAID_STUBS)
+        self.lua.execute(EXTRA)
+        self.lua.execute(f'math.randomseed({seed})')
+        self.g = self.lua.globals()
+        self.g.myName, self.g.rankIndex = name, rank
+        self.g.SetRoster(to_lua(self.lua, [[n, r] for n, r in ROSTER]))
+        for file in FILES:
+            self.g.LoadAddonFile((ADDON / file).read_text(encoding='utf-8'), file)
+        self.g.FireEvent('ADDON_LOADED', 'KodoTimes')
+        self.ns = self.g.NS
+        self.S = self.ns.RaidSignups
+        self.read = 0
+
+    def sent(self):
+        return list(self.g.sent.values())
+
+    def event(self, **kw):
+        data = {'name': 'Hyjal este', 'raid': 'hyjal', 'size': 20, 'start': START, 'deadline': DEADLINE,
+                'targets': {'tank': 2, 'healer': 4, 'melee': 7, 'ranged': 7}, 'desc': '', 'status': 'SignupsOpen'}
+        data.update(kw)
+        rec, errs = self.g.Try(self.ns.Raid.Save, 'event', None, to_lua(self.lua, data), None)
+        return rec
+
+    def submit(self, eid, status, role=None, note=None):
+        return self.g.Try(self.S.Submit, eid, status, role, note)
+
+    def signups(self, eid):
+        return list(self.S.ForEvent(eid).values())
+
+    def mine(self, eid, player=None):
+        return self.ns.Raid.Records()[f'signup:{eid}:{player or self.name}']
+
+    def payloads(self, start=0):
+        parts, out = {}, []
+        for s in self.sent()[start:]:
+            if s.prefix != 'KODORAID':
+                continue
+            proto, msgid, i, n, chunk = s.msg.split('~', 4)
+            parts.setdefault(msgid, {})[int(i)] = chunk
+            if len(parts[msgid]) == int(n):
+                out.append(''.join(parts[msgid][k] for k in range(1, int(n) + 1)))
+        return out
+
+    def open_event(self, event_id):
+        """The window open on this event's page (on the tab it had); returns the Áttekintés panel."""
+        if not (self.g.KodoTimesRaidFrame and self.g.KodoTimesRaidFrame.IsShown(self.g.KodoTimesRaidFrame)):
+            self.g.SlashCmdList.KODOTIMES('raid')
+        row = next(r for r in self.g.KodoTimesRaidFrame.rows.values() if r.key == 'event:' + event_id)
+        self.g.Click(row)
+        return self.g.KodoTimesRaidFrame.eventPanels.overview
+
+    def click(self, name):
+        self.g.Click(self.g[name])
+
+
+class Guild:
+    """The GUILD addon channel: every message reaches every online client, its sender too (as WoW echoes it)."""
+
+    def __init__(self, *clients):
+        self.clients = list(clients)
+
+    def deliver(self):
+        moved = True
+        while moved:
+            moved = False
+            for c in self.clients:
+                msgs = c.sent()[c.read:]
+                c.read += len(msgs)
+                for m in msgs:
+                    moved = True
+                    for d in self.clients:
+                        d.g.FireEvent('CHAT_MSG_ADDON', m.prefix, m.msg, m.chan, c.name + '-Forever')
+
+    def run(self, seconds, step=0.25):
+        t = 0.0
+        while t < seconds - 1e-9:
+            for c in self.clients:
+                c.g.Advance(step)
+            self.deliver()
+            t += step
+
+
+def bar_state(c):
+    """The signup bar: its text and which of its controls can be used."""
+    bar = c.g.KodoTimesRaidFrame.eventPanels.overview.bar
+    usable = {name: c.g[name].__enabled is not False for name in (
+        'KodoTimesRaidSignup_attend', 'KodoTimesRaidSignup_tentative', 'KodoTimesRaidSignup_decline',
+        'KodoTimesRaidSignup_withdraw', 'KodoTimesRaidSignupRole', 'KodoTimesRaidSignupNote')}
+    return bar.state.__text, usable
+
+
+gm, tag, uj, tiszt = Client('Gm', 0, 1), Client('Tag', 4, 2), Client('Uj', 4, 3), Client('Tiszt', 4, 4)
+net = Guild(gm, tag, uj, tiszt)
+ev = gm.event()
+net.run(2)
+eid = ev.id
+check(tag.ns.Raid.Get('event', eid) is not None, 'the member did not get the published event')
+
+# ---------------------------------------------------------------------------------------------------------------
+# AC1: a member signs up from the bar: Attending with a role and a note; the signup goes out as a REC
+tag.lua.execute('texts = {}')
+ov = tag.open_event(eid)
+text, usable = bar_state(tag)
+check(text == 'Még nem jelentkeztél.' and all(usable[k] for k in usable if not k.endswith('withdraw'))
+      and not usable['KodoTimesRaidSignup_withdraw'],
+      f'before signing up the bar says {text!r}, usable {usable} (only Visszavonom should be greyed out)')
+check(ov.bar.roleButton.label.__text == 'Szerep: DPS', f'the role starts as {ov.bar.roleButton.label.__text!r}')
+tag.click('KodoTimesRaidSignupRole')
+check(tag.g.KodoTimesRaidSignupRoleMenu.__shown, 'the Szerep button opens no list')
+tag.click('KodoTimesRaidSignupRole_HEALER')
+check(not tag.g.KodoTimesRaidSignupRoleMenu.__shown and ov.bar.roleButton.label.__text == 'Szerep: Gyógyító',
+      'picking Gyógyító from the list did not set the role')
+tag.g.KodoTimesRaidSignupNote.SetText(tag.g.KodoTimesRaidSignupNote, '  10 percet késem | bocs  ')
+before = len(tag.sent())
+tag.click('KodoTimesRaidSignup_attend')
+rec = tag.mine(eid)
+check(rec is not None and rec.v == 1 and rec.data.status == 'Attending' and rec.data.role == 'HEALER'
+      and rec.data.note == '10 percet késem | bocs' and rec.data.player == 'Tag' and rec.data['class'] == 'MAGE'
+      and rec.data.level == 10 and rec.data.event == eid and rec.author == 'Tag' and rec.id == f'{eid}:Tag',
+      f'Jelentkezem stored {rec and dict(rec.data)}')
+recs = [tag.ns.Raid.DecodeRecord(p[2:]) for p in tag.payloads(before) if p.startswith('R~')]
+check(len(recs) == 1 and recs[0].type == 'signup' and recs[0].id == f'{eid}:Tag' and recs[0].data.role == 'HEALER'
+      and recs[0].data.status == 'Attending', f'Jelentkezem sent {len(recs)} signup REC(s)')
+check(all(s.chan == 'GUILD' for s in tag.sent()) and len(tag.g.chatSent) == 0, 'a signup went elsewhere than GUILD')
+net.run(3)
+for c in (gm, uj, tiszt):
+    got = c.mine(eid, 'Tag')
+    check(got is not None and got.data.status == 'Attending' and got.data.note == '10 percet késem | bocs',
+          f'{c.name} did not take the signup')
+text, usable = bar_state(tag)
+check(text == 'Jelentkezésed: Jön · Gyógyító' and usable['KodoTimesRaidSignup_withdraw'],
+      f'after signing up the bar says {text!r}, Visszavonom usable {usable["KodoTimesRaidSignup_withdraw"]}')
+
+# Tentative and Declined, with their role and note
+uj.open_event(eid)
+uj.click('KodoTimesRaidSignupRole')
+uj.click('KodoTimesRaidSignupRole_TANK')
+uj.g.KodoTimesRaidSignupNote.SetText(uj.g.KodoTimesRaidSignupNote, 'ha odaérek')
+uj.click('KodoTimesRaidSignup_tentative')
+tiszt.open_event(eid)
+tiszt.g.KodoTimesRaidSignupNote.SetText(tiszt.g.KodoTimesRaidSignupNote, 'nem érek rá')
+tiszt.click('KodoTimesRaidSignup_decline')
+net.run(3)
+u, t = gm.mine(eid, 'Uj'), gm.mine(eid, 'Tiszt')
+check(u is not None and u.data.status == 'Tentative' and u.data.role == 'TANK' and u.data.note == 'ha odaérek',
+      f'Talán arrived as {u and dict(u.data)}')
+check(t is not None and t.data.status == 'Declined' and t.data.role == 'DPS' and t.data.note == 'nem érek rá',
+      f'Nem jövök arrived as {t and dict(t.data)}')
+
+# ---------------------------------------------------------------------------------------------------------------
+# AC2: up to the deadline the member changes role, note and status, and withdraws; one record per player and event
+ov = tag.open_event(eid)
+check(tag.g.KodoTimesRaidSignupNote.GetText(tag.g.KodoTimesRaidSignupNote) == '10 percet késem | bocs'
+      and ov.bar.roleButton.label.__text == 'Szerep: Gyógyító', 'the bar does not start from the own signup')
+tag.click('KodoTimesRaidSignupRole')
+tag.click('KodoTimesRaidSignupRole_DPS')
+tag.g.KodoTimesRaidSignupNote.SetText(tag.g.KodoTimesRaidSignupNote, 'mégis dps')
+tag.click('KodoTimesRaidSignup_tentative')
+net.run(3)
+for c in (tag, gm, uj):
+    got = c.mine(eid, 'Tag')
+    check(got.v == 2 and got.base == 1 and got.data.status == 'Tentative' and got.data.role == 'DPS'
+          and got.data.note == 'mégis dps', f'{c.name}: the change is v{got.v} {dict(got.data)}')
+tag.click('KodoTimesRaidSignup_withdraw')
+net.run(3)
+for c in (tag, gm, uj):
+    got = c.mine(eid, 'Tag')
+    check(got.v == 3 and got.data.status == 'Withdrawn' and got.data.role == 'DPS',
+          f'{c.name}: Visszavonom left v{got.v} {got.data.status}')
+text, usable = bar_state(tag)
+check(text == 'Jelentkezésed: Visszavonta · DPS' and not usable['KodoTimesRaidSignup_withdraw']
+      and usable['KodoTimesRaidSignup_attend'], f'after withdrawing the bar says {text!r}, usable {usable}')
+check(tag.submit(eid, 'Withdrawn')[0] is None, 'withdrawing twice made a new version')
+tag.click('KodoTimesRaidSignup_attend')   # back again, still before the deadline
+net.run(3)
+for c in (tag, gm, uj, tiszt):
+    mine = [r for r in c.signups(eid) if r.data.player == 'Tag']
+    keys = [k for k in c.ns.Raid.Records().keys() if k.startswith('signup:') and k.endswith(':Tag')]
+    check(len(mine) == 1 and len(keys) == 1 and mine[0].v == 4 and mine[0].data.status == 'Attending',
+          f'{c.name}: Tag has {len(mine)} signup(s) for the event ({keys}), v{mine and mine[0].v}')
+
+# ---------------------------------------------------------------------------------------------------------------
+# AC4: the receiving clients drop a signup in someone else's name, under someone else's id, dated after the deadline,
+# to an event that is not SignupsOpen or unknown, and a signup tombstone
+draft = gm.event(name='Vázlat', status='Draft')
+net.run(2)
+forge = uj.lua.eval('''function(id, author, player, ev, ts, deleted)
+    return { type = "signup", id = id, v = 9, base = 0, ts = ts, author = author, deleted = deleted or nil,
+             data = not deleted and { event = ev, player = player, class = "MAGE", level = 10, role = "DPS",
+                                      note = "hamis", status = "Attending" } or nil }
+end''')
+now = BASE + int(uj.g.now)
+cases = [
+    ('in Tag\'s name from Uj', f'{eid}:Tag', 'Uj', 'Tag', eid, now, False),
+    ('Uj\'s own under Tag\'s id', f'{eid}:Tag', 'Uj', 'Uj', eid, now, False),
+    ('dated after the deadline', f'{eid}:Uj', 'Uj', 'Uj', eid, DEADLINE + 1, False),
+    ('to a draft event', f'{draft.id}:Uj', 'Uj', 'Uj', draft.id, now, False),
+    ('to an unknown event', 'nincs:Uj', 'Uj', 'Uj', 'nincs', now, False),
+    ('a tombstone of Tag\'s signup', f'{eid}:Tag', 'Tag', 'Tag', eid, now, True),
+    ('from someone outside the guild', f'{eid}:Idegen', 'Idegen', 'Idegen', eid, now, False),
+]
+for what, rid, author, player, event_id, ts, deleted in cases:
+    before = {c.name: (c.ns.Raid.Records()[f'signup:{rid}'], c.ns.RaidSync.stats.dropped) for c in (gm, tag, tiszt)}
+    uj.ns.RaidSync.Broadcast(forge(rid, author, player, event_id, ts, deleted))
+    net.run(3)
+    for c in (gm, tag, tiszt):
+        old, dropped = before[c.name]
+        cur = c.ns.Raid.Records()[f'signup:{rid}']
+        same = (old is None and cur is None) or (old is not None and cur is not None and c.ns.Raid.Digest(old) == c.ns.Raid.Digest(cur))
+        check(same and c.ns.RaidSync.stats.dropped == dropped + 1, f'{c.name} took a signup {what}')
+# the same forger's honest signup, dated by the deadline, is taken: the drops above were about the rule broken
+honest = forge(f'{eid}:Uj', 'Uj', 'Uj', eid, DEADLINE, False)
+uj.ns.Raid.Merge(honest)   # as if Uj had written it: its own client keeps it too
+uj.ns.RaidSync.Broadcast(honest)
+net.run(3)
+check(gm.mine(eid, 'Uj').v == 9 and gm.mine(eid, 'Uj').data.note == 'hamis', 'a signup dated at the deadline was dropped')
+# and locally: no signup in someone else's name, nor to a draft
+lua_rec, errs = tag.g.Try(tag.ns.Raid.Save, 'signup', f'{eid}:Uj', tag.lua.table_from(
+    {'event': eid, 'player': 'Uj', 'role': 'DPS', 'status': 'Attending', 'note': ''}), None)
+check(lua_rec is None, 'a client saved a signup in someone else\'s name')
+check(gm.submit(draft.id, 'Attending', 'DPS', '')[0] is None, 'a signup to a draft was saved')
+
+# ---------------------------------------------------------------------------------------------------------------
+# AC5: the Jelentkezők tab: its title counts all but the Withdrawn; the role summary counts Attending and Tentative
+# against the targets (DPS = melee + ranged), not Declined or Withdrawn. Áttekintés' Roster állapot counts the same.
+# Now: Tag Attending DPS, Uj Attending DPS (the honest REC above), Tiszt Declined DPS; add Gm Tentative TANK and
+# a withdrawn Sok1 (HEALER).
+gm.submit(eid, 'Tentative', 'TANK', 'talán')
+uj.submit(eid, 'Attending', 'HEALER', '')       # Uj changes to healer
+sok = Client('Sok1', 4, 5)   # comes online later: gets the event and the signups from the guild
+net.clients.append(sok)
+sok.ns.RaidSync.Resync()
+net.run(20)
+check(sok.ns.Raid.Get('event', eid) is not None and len(sok.signups(eid)) == 4, 'the late client did not sync the signups')
+sok.submit(eid, 'Attending', 'HEALER', '')
+net.run(3)
+sok.submit(eid, 'Withdrawn')
+net.run(3)
+for c in (gm, tag, sok):
+    summary = c.S.RoleSummary(c.ns.Raid.Get('event', eid))
+    got = {k: (summary[k].have, summary[k].want) for k in ('tank', 'healer', 'dps')}
+    check(got == {'tank': (1, 2), 'healer': (1, 4), 'dps': (1, 14)} and summary.have == 3 and summary.size == 20
+          and summary.tentative == 1 and c.S.Count(eid) == 4,
+          f'{c.name}: role summary {got}, have {summary.have}, tentative {summary.tentative}, count {c.S.Count(eid)}')
+tag.lua.execute('texts = {}')
+ov = tag.open_event(eid)
+tab = tag.g.KodoTimesRaidEventTab_signups
+check(tab is not None and tab.label.__text == 'Jelentkezők (4)', f'the tab is titled {tab and tab.label.__text!r}')
+check(ov.roster.cells.tank.count.__text == '1 / 2' and ov.roster.cells.healer.count.__text == '1 / 4'
+      and ov.roster.cells.dps.count.__text == '1 / 14' and ov.roster.total.__text == '3 / 20',
+      'Áttekintés\' Roster állapot does not count the signups: '
+      + str([ov.roster.cells[k].count.__text for k in ('tank', 'healer', 'dps')] + [ov.roster.total.__text]))
+tag.g.Click(tab)
+panel = tag.g.KodoTimesRaidFrame.eventPanels.signups
+check(panel is not None and panel.IsShown(panel) and not ov.IsShown(ov), 'the Jelentkezők tab does not open')
+cells = {k: panel.summary.cells[k].__text for k in ('tank', 'healer', 'dps', 'total')}
+check(cells == {'tank': 'Tank  1 / 2', 'healer': 'Gyógyító  1 / 4', 'dps': 'DPS  1 / 14', 'total': 'Összesen  3 / 20'}
+      and panel.summary.maybe.__text == 'ebből talán: 1', f'the role summary shows {cells}, {panel.summary.maybe.__text!r}')
+rows = [r for r in panel.list.rows.values() if r.__shown]
+shown = [(r.name.__text, r.role.__text, r.status.__text, r.note.__text) for r in rows]
+check(shown == [('Uj', 'Gyógyító', 'Jön', ''), ('Tag', 'DPS', 'Jön', 'mégis dps'), ('Gm', 'Tank', 'Talán', 'talán'),
+                ('Tiszt', 'DPS', 'Nem jön', 'nem érek rá'), ('Sok1', 'Gyógyító', 'Visszavonta', '')],
+      f'the list shows {shown}')
+check(tag.g.Color(rows[1].name) == (0.25, 0.78, 0.92), f'the name is not in the class colour: {tag.g.Color(rows[1].name)}')
+check(rows[1].level.__text == '10', 'the level is not listed')
+# a "|" in a note is shown as typed
+tag.submit(eid, 'Attending', 'DPS', 'a | b')
+net.run(1)
+check(rows[1].note.__text == 'a || b', f'a note with "|" shows {rows[1].note.__text!r}')
+on_screen = [t for t in tag.g.texts.values() if isinstance(t, str)]
+english = sorted({m.group(0) for t in on_screen for m in ENGLISH.finditer(t)})
+check(not english, f'English words on the signup bar or the Jelentkezők tab: {english}')
+
+# ---------------------------------------------------------------------------------------------------------------
+# AC6: more Attending signups than the size are all taken, and nobody is put on a roster
+small = gm.event(name='Barrow', raid='barrow', size=10, targets={'tank': 2, 'healer': 3, 'melee': 2, 'ranged': 3})
+net.run(2)
+before = {k: tag.ns.Raid.Digest(r) for k, r in tag.ns.Raid.Records().items() if not k.startswith('signup:')}
+for i in range(1, 13):
+    sok.g.myName = f'Sok{i}'
+    rec, errs = sok.submit(small.id, 'Attending', 'DPS', '')
+    check(rec is not None, f'signup {i} of 12 to a 10-player event was refused: {errs and dict(errs)}')
+net.run(30)
+for c in (tag, gm):
+    att = [r for r in c.signups(small.id) if r.data.status == 'Attending']
+    summary = c.S.RoleSummary(c.ns.Raid.Get('event', small.id))
+    check(len(att) == 12 and summary.have == 12 and summary.dps.have == 12 and summary.dps.want == 5,
+          f'{c.name}: {len(att)} Attending of 12, summary {summary.have} (dps {summary.dps.have} / {summary.dps.want})')
+after = {k: tag.ns.Raid.Digest(r) for k, r in tag.ns.Raid.Records().items() if not k.startswith('signup:')}
+check(after == before, 'signing up changed or added a record other than signups (a roster?)')
+check({r.type for r in tag.ns.Raid.Records().values()} == {'event', 'signup'}, 'a record type other than event/signup')
+check(tag.ns.Raid.Get('event', small.id).data.roster is None and tag.ns.Raid.Get('event', small.id).v == 1,
+      'the event got a roster')
+
+# ---------------------------------------------------------------------------------------------------------------
+# AC3: when the event is not SignupsOpen, or after the deadline, the bar is greyed out and says why
+gm.open_event(draft.id)   # the draft is listed for the officer
+gm.g.Click(gm.g.KodoTimesRaidEventTab_overview)
+check(gm.g.KodoTimesRaidFrame.header.name.__text == 'Vázlat', 'the officer did not open the draft')
+text, usable = bar_state(gm)
+check(text == 'A jelentkezés lezárva' and not any(usable.values()), f'on a draft the bar says {text!r}, usable {usable}')
+# a status a later version adds (closed by an officer): the same
+tag.g.Click(tag.g.KodoTimesRaidEventTab_overview)
+tag.open_event(eid)
+tag.lua.execute(f'NS.Raid.Get("event", "{eid}").data.status = "SignupsClosed"')
+tag.ns.RaidUI.Refresh()
+text, usable = bar_state(tag)
+check(text == 'A jelentkezés lezárva' and not any(usable.values()), f'on a closed event the bar says {text!r}, usable {usable}')
+before = len(tag.sent())
+tag.click('KodoTimesRaidSignup_attend')
+check(tag.submit(eid, 'Declined')[0] is None and len(tag.sent()) == before, 'a closed event took a signup')
+tag.lua.execute(f'NS.Raid.Get("event", "{eid}").data.status = "SignupsOpen"')
+tag.ns.RaidUI.Refresh()
+text, usable = bar_state(tag)
+check(text.startswith('Jelentkezésed:') and all(usable[k] for k in usable), f'reopened, the bar says {text!r}, usable {usable}')
+# past the deadline
+for c in net.clients:
+    c.g.Advance(DEADLINE - BASE - c.g.now + 1)
+tag.ns.RaidUI.Refresh()
+text, usable = bar_state(tag)
+check(text == 'Lejárt a határidő' and not any(usable.values()), f'after the deadline the bar says {text!r}, usable {usable}')
+before = len(tag.sent())
+for b in ('attend', 'tentative', 'decline', 'withdraw'):
+    tag.click('KodoTimesRaidSignup_' + b)
+rec, errs = tag.submit(eid, 'Declined')
+check(rec is None and dict(errs.items()) == {'_': 'Lejárt a határidő'} and len(tag.sent()) == before,
+      'after the deadline a signup was saved or sent')
+
+# ---------------------------------------------------------------------------------------------------------------
+# AC7 and the window rules: the TOC loads RaidSignups.lua after RaidUI.lua; README.txt has the version, its changelog
+# entry and the Member signup test; Theme.lua pieces only
+toc = (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8')
+version = re.search(r'^## Version:\s*(\S+)', toc, re.MULTILINE).group(1)
+check(FILES.index('RaidSignups.lua') == FILES.index('RaidUI.lua') + 1, f'KodoTimes.toc lists {FILES}')
+readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
+# the signups came with 0.11.1: its changelog entry, whatever the version is now
+entry = re.search(r'^0\.11\.1:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in version.split('.')) >= (0, 11, 1) and entry and 'Jelentkez' in entry.group(0),
+      f'README.txt has no 0.11.1 signup changelog entry (version {version})')
+tests = readme.split('KÉZI TESZTEK')[1].split('TUDNIVALÓK')[0] if 'KÉZI TESZTEK' in readme else ''
+check('Jelentkezem' in tests and 'Visszavonom' in tests and 'Lejárt a határidő' in tests,
+      'README.txt has no manual Member signup test')
+code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidSignups.lua').read_text(encoding='utf-8').splitlines())
+for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture('):
+    check(banned not in code, f'RaidSignups.lua uses {banned}')
+
+if failures:
+    print('FAIL:')
+    for failure in failures:
+        print('  ' + failure)
+    sys.exit(1)
+print('PASS: a member signs up Attending / Tentative / Declined with role and note from the bar (name, class, level '
+      'filled in) and a signup REC goes out; up to the deadline role, note and status change and Withdrawn withdraws, '
+      'one record per player and event everywhere; a signup in another name, under another id, dated after the '
+      'deadline, to a draft or unknown event, a tombstone or from outside the guild is dropped; Jelentkezők (N) counts '
+      'all but Withdrawn, the role summary and Roster állapot count Attending + Tentative against Tank / Gyógyító / '
+      'DPS (melee + ranged); 12 Attending on a 10-player event taken, no roster; the bar is greyed out with '
+      '"A jelentkezés lezárva" / "Lejárt a határidő"; TOC, version, README')

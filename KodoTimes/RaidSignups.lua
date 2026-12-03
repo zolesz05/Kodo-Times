@@ -1,0 +1,399 @@
+-- Kodo Times - Raid Management signups: the signup record type, the signup bar under Áttekintés and the
+-- Jelentkezők tab (0.11.1)
+--
+-- One record per player and event: type "signup", id "<eventId>:<player>", data = { event, player, class, level,
+-- role = TANK | HEALER | DPS, note, status = Attending | Tentative | Declined | Withdrawn }. The name, class and level
+-- are filled in from the player; withdrawing is a status (Withdrawn), a signup is never deleted.
+-- Only the player writes their own signup, and only to a SignupsOpen event, up to its deadline. Every client checks
+-- that again on a signup from the guild: the author is the player the record is for and it is dated by the deadline
+-- (and, once the event is closed, cancelled or completed, by the time that happened).
+-- Nothing here puts anyone on the roster: any number of Attending signups is taken.
+local ADDON_NAME, ns = ...
+local C = ns.C
+local format = string.format
+local Raid = ns.Raid
+
+local S = {
+    ROLES = { "TANK", "HEALER", "DPS" },
+    STATUSES = { "Attending", "Tentative", "Declined", "Withdrawn" },
+    NOTE_MAX = 120,   -- bytes
+    -- the event statuses reached only from SignupsOpen (RaidAdmin.lua): signups made before them stay valid
+    AFTER_OPEN = { SignupsClosed = true, Cancelled = true, Completed = true },
+}
+ns.RaidSignups = S
+
+local L = {
+    roles = { TANK = "Tank", HEALER = "Gyógyító", DPS = "DPS" },
+    status = { Attending = "Jön", Tentative = "Talán", Declined = "Nem jön", Withdrawn = "Visszavonta" },
+    closed = "A jelentkezés lezárva", late = "Lejárt a határidő", noEvent = "Nincs ilyen esemény.",
+    nothing = "Nincs mit visszavonni.",
+    role = "Szerep: %s", note = "Megjegyzés", pickRole = "Válassz szerepet.",
+    attend = "Jelentkezem", tentative = "Talán", decline = "Nem jövök", withdraw = "Visszavonom",
+    mine = "Jelentkezésed: %s · %s", notYet = "Még nem jelentkeztél.",
+    tab = "Jelentkezők (%d)", summary = "Role-összesítő", total = "Összesen", maybe = "ebből talán: %d",
+    cols = { name = "Név", level = "Szint", role = "Szerep", status = "Státusz", note = "Megjegyzés" },
+    empty = "Még senki nem jelentkezett.", more = "Görgess: %d–%d / %d",
+}
+S.L = L
+
+local ROLE_SET, STATUS_SET, ROLE_ORDER, STATUS_ORDER = {}, {}, {}, {}
+for i, r in ipairs(S.ROLES) do ROLE_SET[r], ROLE_ORDER[r] = true, i end
+for i, s in ipairs(S.STATUSES) do STATUS_SET[s], STATUS_ORDER[s] = true, i end
+-- the summary key of each role (RaidUI's Roster állapot cells)
+local SUMMARY_KEY = { TANK = "tank", HEALER = "healer", DPS = "dps" }
+
+function S.Id(eventId, player) return tostring(eventId) .. ":" .. tostring(player) end
+
+---------------------------------------------------------------------------
+-- Rules
+---------------------------------------------------------------------------
+-- why signing up to this event is not possible at time at (default: now); nil while it is
+function S.ClosedReason(ev, at)
+    if not ev or ev.deleted or type(ev.data) ~= "table" then return L.noEvent end
+    if ev.data.status ~= "SignupsOpen" then return L.closed end
+    local deadline = tonumber(ev.data.deadline)
+    if not deadline or (tonumber(at) or Raid.Now()) > deadline then return L.late end
+    return nil
+end
+
+-- nil when the signup is fine, else { field = message }
+function S.Validate(d)
+    if type(d) ~= "table" then return { _ = "Hiányzó adatok." } end
+    local e = {}
+    if type(d.event) ~= "string" or d.event == "" or #d.event > 40 then e.event = L.noEvent end
+    if type(d.player) ~= "string" or d.player == "" or #d.player > 64 then e.player = "Hiányzó név." end
+    if d.class ~= nil and (type(d.class) ~= "string" or #d.class > 20) then e.class = "Hibás class." end
+    if d.level ~= nil and (type(d.level) ~= "number" or d.level < 0 or d.level > 200) then e.level = "Hibás szint." end
+    if not ROLE_SET[d.role or ""] then e.role = L.pickRole end
+    if not STATUS_SET[d.status or ""] then e.status = "Ismeretlen státusz." end
+    if d.note ~= nil and (type(d.note) ~= "string" or #d.note > S.NOTE_MAX) then
+        e.note = format("A megjegyzés legfeljebb %d bájt lehet.", S.NOTE_MAX)
+    end
+    if next(e) then return e end
+    return nil
+end
+
+-- who may write a signup (rec: the incoming record; nil for our own save, which is ours and dated now):
+-- a guild member, for themself only, under the id of that player and event, to a SignupsOpen event by its deadline
+function S.CanWrite(rank, data, rec)
+    -- a tombstone has no data: signups are never deleted (withdrawing is a status)
+    if rank == nil or type(data) ~= "table" or (rec and rec.deleted) then return false end
+    if type(data.event) ~= "string" or type(data.player) ~= "string" then return false end
+    local author = rec and rec.author or Raid.Me()
+    if data.player ~= author then return false end
+    if rec and rec.id ~= S.Id(data.event, data.player) then return false end
+    local ev, at = Raid.Get("event", data.event), rec and rec.ts or Raid.Now()
+    -- a signup from the guild dated by the time the event was closed (its ts: RaidAdmin.lua's SignupsClosed, Cancelled
+    -- and Completed come only from SignupsOpen) was made while it was open: a client that syncs later keeps it too
+    if rec and ev and not ev.deleted and type(ev.data) == "table" and S.AFTER_OPEN[ev.data.status]
+        and tonumber(at) and at <= (tonumber(ev.ts) or 0) then
+        ev = { data = { status = "SignupsOpen", deadline = ev.data.deadline } }
+    end
+    return S.ClosedReason(ev, at) == nil
+end
+
+Raid.RegisterType("signup", { canWrite = S.CanWrite, validate = S.Validate })
+
+---------------------------------------------------------------------------
+-- Reading
+---------------------------------------------------------------------------
+-- every signup of an event (Withdrawn too): Attending, Tentative, Declined, Withdrawn; by role, then by name
+function S.ForEvent(eventId)
+    local list = {}
+    for _, rec in pairs(Raid.Records()) do
+        if rec.type == "signup" and not rec.deleted and type(rec.data) == "table" and rec.data.event == eventId then
+            list[#list + 1] = rec
+        end
+    end
+    table.sort(list, function(a, b)
+        local x, y = a.data, b.data
+        local sa, sb = STATUS_ORDER[x.status] or 9, STATUS_ORDER[y.status] or 9
+        if sa ~= sb then return sa < sb end
+        local ra, rb = ROLE_ORDER[x.role] or 9, ROLE_ORDER[y.role] or 9
+        if ra ~= rb then return ra < rb end
+        local na, nb = tostring(x.player):lower(), tostring(y.player):lower()
+        if na ~= nb then return na < nb end
+        return a.id < b.id
+    end)
+    return list
+end
+
+-- the signups the Jelentkezők tab counts: everyone but the Withdrawn
+function S.Count(eventId)
+    local n = 0
+    for _, rec in ipairs(S.ForEvent(eventId)) do
+        if rec.data.status ~= "Withdrawn" then n = n + 1 end
+    end
+    return n
+end
+
+-- our own signup to an event, or nil
+function S.Mine(eventId)
+    return Raid.Get("signup", S.Id(eventId, Raid.Me()))
+end
+
+-- per role { have, want } (tank, healer, dps: its target is melee + ranged), have = everyone counted, size,
+-- tentative = how many of them are Tentative. Attending and Tentative count; Declined and Withdrawn do not.
+function S.RoleSummary(ev)
+    local d = ev and type(ev.data) == "table" and ev.data or {}
+    local t = type(d.targets) == "table" and d.targets or {}
+    local function N(v) return tonumber(v) or 0 end
+    local sum = { tank = { have = 0, want = N(t.tank) }, healer = { have = 0, want = N(t.healer) },
+                  dps = { have = 0, want = N(t.melee) + N(t.ranged) }, have = 0, size = N(d.size), tentative = 0 }
+    if not ev then return sum end
+    for _, rec in ipairs(S.ForEvent(ev.id)) do
+        local s, r = rec.data.status, sum[SUMMARY_KEY[rec.data.role] or ""]
+        if r and (s == "Attending" or s == "Tentative") then
+            r.have = r.have + 1
+            sum.have = sum.have + 1
+            if s == "Tentative" then sum.tentative = sum.tentative + 1 end
+        end
+    end
+    return sum
+end
+
+---------------------------------------------------------------------------
+-- Writing
+---------------------------------------------------------------------------
+-- sign up to an event, or change the signup: status, role (nil: the one we had) and note (nil: the one we had).
+-- Name, class and level come from the player. Returns the record, or nil and { field = message }.
+function S.Submit(eventId, status, role, note)
+    local why = S.ClosedReason(Raid.Get("event", eventId))
+    if why then return nil, { _ = why } end
+    local me = Raid.Me()
+    local id = S.Id(eventId, me)
+    local old = Raid.Get("signup", id)
+    if status == "Withdrawn" and (not old or old.data.status == "Withdrawn") then return nil, { _ = L.nothing } end
+    local _, class = UnitClass("player")
+    local level = tonumber(UnitLevel and UnitLevel("player"))
+    local data = {
+        event = eventId, player = me, class = type(class) == "string" and class or nil, level = level,
+        role = role or (old and old.data.role) or nil,
+        note = note ~= nil and Raid.Trim(note) or (old and old.data.note) or "",
+        status = status,
+    }
+    return Raid.Save("signup", id, data, old and old.v)
+end
+
+---------------------------------------------------------------------------
+-- The signup bar at the bottom of Áttekintés
+---------------------------------------------------------------------------
+local UI = ns.RaidUI
+if not UI then return end
+local W = UI.Widgets
+local GREEN = { 0.18, 0.46, 0.28 }
+
+-- greyed out and not clickable (an edit box also stops taking the mouse, in case its client cannot disable it)
+local function SetUsable(w, on)
+    if on and w.Enable then w:Enable() elseif not on and w.Disable then w:Disable() end
+    if w.GetObjectType and w:GetObjectType() == "EditBox" and w.EnableMouse then w:EnableMouse(on) end
+    w:SetAlpha(on and 1 or 0.45)
+end
+
+local function BuildBar(bar)
+    bar.state = ns.Font(bar, "bold", 12, C.sub)
+    bar.state:SetPoint("TOPLEFT", 14, -10)
+    bar.state:SetPoint("RIGHT", -14, 0)
+
+    local role = W.Button(bar, "", 140, 26, "KodoTimesRaidSignupRole")
+    role:SetPoint("TOPLEFT", 12, -30)
+    bar.roleButton = role
+    local menu = CreateFrame("Frame", "KodoTimesRaidSignupRoleMenu", bar)
+    menu:SetSize(140, 3 * 28 + 8)
+    menu:SetPoint("BOTTOMLEFT", role, "TOPLEFT", 0, 2)
+    menu:SetFrameLevel((bar:GetFrameLevel() or 1) + 30)
+    menu:EnableMouse(true)
+    ns.Glass(menu, { radius = 8, alpha = 0.96, shadow = false })
+    for i, r in ipairs(S.ROLES) do
+        local b = W.Button(menu, L.roles[r], 132, 26, "KodoTimesRaidSignupRole_" .. r)
+        b:SetPoint("TOP", 0, -4 - (i - 1) * 28)
+        b:SetScript("OnClick", function()
+            menu:Hide()
+            bar:SelectRole(r)
+        end)
+    end
+    menu:Hide()
+    bar.roleMenu = menu
+    role:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
+
+    local noteLabel = ns.Font(bar, "label", 13, C.goldSoft)
+    noteLabel:SetPoint("LEFT", role, "RIGHT", 12, 0)
+    noteLabel:SetText(L.note)
+    local note = W.Edit(bar, "KodoTimesRaidSignupNote", 200, 26)
+    note:SetPoint("LEFT", noteLabel, "RIGHT", 8, 0)
+    note:SetPoint("RIGHT", bar, "RIGHT", -12, 0)
+    note:SetMaxBytes(S.NOTE_MAX)
+    bar.note = note
+
+    local function Send(status)
+        bar.roleMenu:Hide()
+        local rec, errs = S.Submit(bar.eventId, status, bar.role, note:GetText() or "")
+        if not rec then
+            local msg
+            for _, m in pairs(errs or {}) do msg = m end
+            bar.error = msg
+            bar.state:SetText(msg or "")
+            bar.state:SetTextColor(unpack(C.kill))
+            return
+        end
+        bar.error = nil
+        UI.Refresh()
+    end
+    local specs = {
+        { "attend", L.attend, 120, "Attending", GREEN }, { "tentative", L.tentative, 80, "Tentative" },
+        { "decline", L.decline, 100, "Declined" }, { "withdraw", L.withdraw, 120, "Withdrawn", C.ink },
+    }
+    bar.buttons = {}
+    local prev
+    for _, s in ipairs(specs) do
+        local b = W.Button(bar, s[2], s[3], 30, "KodoTimesRaidSignup_" .. s[1], s[5])
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 8, 0) else b:SetPoint("TOPLEFT", 12, -64) end
+        b:SetScript("OnClick", function() Send(s[4]) end)
+        bar.buttons[s[4]] = b
+        prev = b
+    end
+
+    function bar:SelectRole(r)
+        self.role = ROLE_SET[r or ""] and r or nil
+        self.roleButton:SetLabel(format(L.role, self.role and L.roles[self.role] or "–"))
+    end
+end
+
+local function ShowBar(bar, ev)
+    local mine = S.Mine(ev.id)
+    -- the form starts from our signup; refreshes in between (records from the guild) keep what is being typed
+    local stamp = ev.id .. "@" .. (mine and mine.v or 0)
+    if bar.stamp ~= stamp then
+        bar.stamp, bar.eventId, bar.error = stamp, ev.id, nil
+        bar:SelectRole(mine and mine.data.role or bar.role or "DPS")
+        bar.note:SetText(mine and mine.data.note or "")
+        bar.roleMenu:Hide()
+    end
+    local why = S.ClosedReason(ev)
+    local open = why == nil
+    SetUsable(bar.roleButton, open)
+    SetUsable(bar.note, open)
+    if not open then bar.note:ClearFocus(); bar.roleMenu:Hide() end
+    for status, b in pairs(bar.buttons) do
+        local usable = open
+        if status == "Withdrawn" then usable = open and mine ~= nil and mine.data.status ~= "Withdrawn" end
+        SetUsable(b, usable)
+    end
+    if why then
+        bar.state:SetText(why)
+        bar.state:SetTextColor(unpack(C.kill))
+    elseif bar.error then
+        bar.state:SetText(bar.error)
+        bar.state:SetTextColor(unpack(C.kill))
+    elseif mine then
+        bar.state:SetText(format(L.mine, L.status[mine.data.status] or "?", L.roles[mine.data.role] or "?"))
+        bar.state:SetTextColor(unpack(C.green))
+    else
+        bar.state:SetText(L.notYet)
+        bar.state:SetTextColor(unpack(C.sub))
+    end
+end
+
+UI.SetOverviewBar({ height = 104, build = BuildBar, show = ShowBar })
+
+---------------------------------------------------------------------------
+-- Jelentkezők tab
+---------------------------------------------------------------------------
+local ROWS, ROW_H = 12, 22
+local STATUS_COLOR = { Attending = C.green, Tentative = C.loot, Declined = C.kill, Withdrawn = C.muted }
+local COLS = { { "name", 12, 150 }, { "level", 168, 40 }, { "role", 214, 80 }, { "status", 300, 90 }, { "note", 396 } }
+
+local function BuildTab(panel)
+    local top = W.Panel(panel, L.summary)
+    top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT"); top:SetHeight(72)
+    top.cells = {}
+    local keys = { { "tank", L.roles.TANK }, { "healer", L.roles.HEALER }, { "dps", L.roles.DPS }, { "total", L.total } }
+    for i, k in ipairs(keys) do
+        local cell = ns.Font(top, "bold", 14, C.text)
+        cell:SetPoint("TOPLEFT", 14 + (i - 1) * 130, -38)
+        cell.label = k[2]
+        top.cells[k[1]] = cell
+    end
+    top.maybe = ns.Font(top, "body", 12, C.muted, "RIGHT")
+    top.maybe:SetPoint("TOPRIGHT", -14, -12)
+    panel.summary = top
+
+    local list = W.Panel(panel)
+    list:SetPoint("TOPLEFT", top, "BOTTOMLEFT", 0, -10)
+    list:SetPoint("BOTTOMRIGHT")
+    list.head = {}
+    for _, col in ipairs(COLS) do
+        local h = ns.Font(list, "label", 12, C.goldSoft)
+        h:SetPoint("TOPLEFT", col[2], -10)
+        h:SetText(L.cols[col[1]])
+        list.head[col[1]] = h
+    end
+    list.rows = {}
+    for i = 1, ROWS do
+        local row = CreateFrame("Frame", nil, list)
+        row:SetHeight(ROW_H)
+        row:SetPoint("TOPLEFT", 0, -30 - (i - 1) * ROW_H)
+        row:SetPoint("TOPRIGHT", 0, -30 - (i - 1) * ROW_H)
+        for _, col in ipairs(COLS) do
+            local fs = ns.Font(row, col[1] == "name" and "bold" or "body", 13, C.text)
+            fs:SetPoint("LEFT", col[2], 0)
+            if col[3] then fs:SetWidth(col[3] - 6) else fs:SetPoint("RIGHT", -12, 0) end
+            row[col[1]] = fs
+        end
+        row:Hide()
+        list.rows[i] = row
+    end
+    list.empty = ns.Font(list, "body", 13, C.muted)
+    list.empty:SetPoint("TOPLEFT", 14, -36)
+    list.empty:SetText(L.empty)
+    list.more = ns.Font(list, "body", 11, C.muted, "RIGHT")
+    list.more:SetPoint("BOTTOMRIGHT", -12, 8)
+    list.offset = 0
+    list:EnableMouseWheel(true)
+    list:SetScript("OnMouseWheel", function(self, delta)
+        self.offset = self.offset - (delta > 0 and 3 or -3)
+        self:Draw()
+    end)
+    function list:Draw()
+        local items = self.items or {}
+        self.offset = math.max(0, math.min(self.offset, #items - ROWS))
+        for i, row in ipairs(self.rows) do
+            local rec = items[self.offset + i]
+            if rec then
+                local d = rec.data
+                row.name:SetText(W.Plain(d.player))
+                row.name:SetTextColor(ns.ClassColor(d.class))
+                row.level:SetText(d.level and tostring(d.level) or "")
+                row.role:SetText(L.roles[d.role] or "?")
+                row.status:SetText(L.status[d.status] or "?")
+                row.status:SetTextColor(unpack(STATUS_COLOR[d.status] or C.sub))
+                row.note:SetText(W.Plain(d.note or ""))
+                row:Show()
+            else
+                row:Hide()
+            end
+        end
+        self.empty:SetShown(#items == 0)
+        self.more:SetText(#items > ROWS and format(L.more, self.offset + 1, self.offset + ROWS, #items) or "")
+    end
+    panel.list = list
+end
+
+local function ShowTab(panel, ev)
+    local sum = S.RoleSummary(ev)
+    local cells = panel.summary.cells
+    for _, k in ipairs({ "tank", "healer", "dps" }) do
+        local r = sum[k]
+        cells[k]:SetText(format("%s  %d / %d", cells[k].label, r.have, r.want))
+        cells[k]:SetTextColor(unpack(r.want > 0 and r.have >= r.want and C.green or C.text))
+    end
+    cells.total:SetText(format("%s  %d / %d", cells.total.label, sum.have, sum.size))
+    panel.summary.maybe:SetText(sum.tentative > 0 and format(L.maybe, sum.tentative) or "")
+    local list = panel.list
+    if list.eventId ~= ev.id then list.eventId, list.offset = ev.id, 0 end
+    list.items = S.ForEvent(ev.id)
+    list:Draw()
+end
+
+UI.RegisterTab("event", { id = "signups", label = format(L.tab, 0), order = 20,
+    title = function(ev) return format(L.tab, S.Count(ev.id)) end, build = BuildTab, show = ShowTab })
