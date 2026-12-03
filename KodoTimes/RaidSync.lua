@@ -289,8 +289,17 @@ local function OnReq(rest)
     end
 end
 
+-- a record we asked for has arrived, taken or not: it is no longer missing (a rejected one would
+-- otherwise be asked for again and again until the sync gave up as noSource)
+local function Settle(rtype, id)
+    local key = ns.Raid.Key(rtype, id)
+    if wants[key] then
+        wants[key] = nil
+        if state == "syncing" and not next(wants) then Done() end
+    end
+end
+
 local function Accept(rec)
-    local key = ns.Raid.Key(rec.type, rec.id)
     local ok = ns.Raid.Authorize(rec)
     if ok == nil then
         -- the roster is not loaded yet: decided on the next GUILD_ROSTER_UPDATE
@@ -300,18 +309,22 @@ local function Accept(rec)
     else
         Sync.stats.dropped = Sync.stats.dropped + 1   -- its author may not write this (a member's event, say)
     end
-    if wants[key] then
-        wants[key] = nil
-        if state == "syncing" and not next(wants) then Done() end
-    end
+    Settle(rec.type, rec.id)
 end
 
 local function OnRec(rest)
     local rec = ns.Raid.DecodeRecord(rest)
-    if not rec then Sync.stats.dropped = Sync.stats.dropped + 1; return end
+    if not rec then
+        Sync.stats.dropped = Sync.stats.dropped + 1
+        -- unreadable (a later version's data, say), yet its key may be one we asked for
+        local rtype, id = rest:match("^([^~]+)~([^~]+)~")
+        if rtype then Settle(ns.Raid.Unesc(rtype), ns.Raid.Unesc(id)) end
+        return
+    end
     local spec = ns.Raid.Type(rec.type)
     if not rec.deleted and spec and spec.validate and spec.validate(rec.data) then
         Sync.stats.dropped = Sync.stats.dropped + 1   -- not a valid record of its type
+        Settle(rec.type, rec.id)
         return
     end
     Accept(rec)

@@ -309,6 +309,43 @@ check(friend.ns.RaidSync.Status().lastSync > first, 'a second successful sync di
 friend.g.SlashCmdList.KODOTIMES('raid')
 check(friend.g.KodoTimesRaidFrame.syncText.__text == 'Szinkron: naprakész'
       and friend.g.KodoTimesRaidFrame.lastSyncText.__text.startswith('Utolsó sikeres szinkron: '), 'the window does not show the sync')
+# the source holds an event this client rejects (a status of a later release): it is dropped, the sync still ends
+# as synced with lastSync, and no REQ is repeated for it
+friend.online = False   # alone is the only source
+later_rel = alone.save(name='Lezárt')
+net.run(2)
+alone.lua.eval('''function(id) local r = NS.Raid.Records()["event:" .. id]; r.v = r.v + 1; r.base = r.v - 1
+    r.data.status = "Closed" end''')(later_rel.id)
+newer_cl = Client('Uj', 4, 23)
+net.clients.append(newer_cl)
+newer_cl.ns.RaidSync.Resync()
+net.run(15)
+st = newer_cl.ns.RaidSync.Status()
+check(st.state == 'synced' and st.lastSync is not None and st.pending == 0 and names(newer_cl) == ['Egyedül'],
+      f'with a record it rejects the sync ended as {st.state}, lastSync {st.lastSync}, pending {st.pending}, '
+      f'events {names(newer_cl)}')
+reqs = [p for p in newer_cl.payloads() if p.startswith('Q~')]
+check(len(reqs) == 1, f'{len(reqs)} REQ(s) for a sync with one rejected record, expected 1')
+net.run(60)
+check(newer_cl.ns.RaidSync.Status().state == 'synced', 'the sync fell back to noSource after a rejected record')
+# the same with a record whose data this client cannot even read (a later release's value encoding, made here by
+# wrapping the source's EncodeRecord): its key, still readable, settles the request
+alone.lua.eval('''function(id) local r = NS.Raid.Records()["event:" .. id]; r.v = r.v + 1; r.base = r.v - 1
+    r.data.status = "SignupsOpen"
+    local enc = NS.Raid.EncodeRecord
+    NS.Raid.EncodeRecord = function(rec)
+        local s = enc(rec)
+        if rec.id == id then s = s:gsub("~[^~]*$", "~zLater") end
+        return s
+    end end''')(later_rel.id)
+check(alone.ns.Raid.EncodeRecord(alone.ns.Raid.Get('event', later_rel.id)).endswith('~zLater')
+      and newer_cl.ns.Raid.DecodeRecord(alone.ns.Raid.EncodeRecord(alone.ns.Raid.Get('event', later_rel.id))) is None,
+      'the test record is still readable')
+newer_cl.ns.RaidSync.Resync()
+net.run(15)
+st = newer_cl.ns.RaidSync.Status()
+check(st.state == 'synced' and st.pending == 0 and names(newer_cl) == ['Egyedül'],
+      f'with an unreadable record the sync ended as {st.state}, pending {st.pending}, events {names(newer_cl)}')
 
 # ---------------------------------------------------------------------------------------------------------------
 # two officers save from the same base at the same time: the same winner on both, the loser kept as the conflict
