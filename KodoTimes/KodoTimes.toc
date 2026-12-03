@@ -3,7 +3,7 @@
 ## Notes: Funny pop-up news about your friends: level ups, deaths, profession milestones, blue/epic crafts.
 ## Notes-huHU: Vicces felugró hírek a haverokról (szintlépés, halál, szakma, craft) + ki hol van a térképen.
 ## Author: Zoltán Gosztonyi
-## Version: 0.10.8
+## Version: 0.11.0
 ## SavedVariables: KodoTimesDB
 ## SavedVariablesPerCharacter: KodoTimesChar
 ## OptionalDeps: MotevePals
@@ -11,6 +11,10 @@
 # MotevePals) must load first, so KodoTimes sees it and stays dormant. Nothing is read from it; harmless if missing.
 
 Theme.lua
+RaidCatalog.lua
+RaidData.lua
+RaidSync.lua
+RaidUI.lua
 Lines.lua
 Pals.lua
 Map.lua

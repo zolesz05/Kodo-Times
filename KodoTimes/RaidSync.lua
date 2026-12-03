@@ -1,0 +1,386 @@
+-- Kodo Times - Raid Management sync over the guild (0.11.0)
+--
+-- Prefix KODORAID, GUILD addon messages only: never a whisper, party, raid or chat line. Unlike the news
+-- (MOTEVEPAL), it does not depend on /kodo guild or on being in a raid / battleground: the raid plans always sync.
+--
+-- Every message: <proto>~<msgid>~<i>~<n>~<chunk>. A longer message is cut into n chunks (each whole message at most
+-- 255 bytes, never inside a UTF-8 character) and put together again on the other side. A message from another
+-- protocol version is dropped. The joined payload is one of
+--   H~<nonce>                         HELLO: I came online, who has the raid data?
+--   I~<nonce>~<token>~<key,v,digest;...>  INDEX: what I hold (one answer per HELLO: the others see it and stay quiet)
+--   Q~<token>~<key;key;...>           REQ: the INDEX's sender (token) sends these records
+--   R~<record>                        REC: one record (RaidData's encoding), on every save and on request
+-- Sending goes through a token bucket and waits while in combat; a failed send is tried again.
+local ADDON_NAME, ns = ...
+local format, random = string.format, math.random
+
+local PREFIX, PROTO = "KODORAID", "1"
+local MAX_BYTES = 255
+local BUCKET_MAX, BUCKET_RATE = 8, 1      -- at most 8 at once, then 1 message a second
+local NO_SOURCE_AFTER = 10                -- seconds without an INDEX after our HELLO: no source online
+local REQ_RETRY_AFTER, REQ_TRIES = 10, 3  -- a REQ not fully answered is sent again, at most 3 times in all
+local SEND_TRIES, SEND_RETRY_AFTER = 3, 2 -- a message the client refused: tried again 2 s later, 3 times in all
+local PARTIAL_TTL, SEEN_TTL = 60, 300
+local HELD_MAX = 200
+
+local Sync = { PREFIX = PREFIX, PROTO = PROTO, MAX_BYTES = MAX_BYTES, BUCKET_MAX = BUCKET_MAX, BUCKET_RATE = BUCKET_RATE,
+    NO_SOURCE_AFTER = NO_SOURCE_AFTER, stats = { dropped = 0, held = 0, sent = 0 } }
+ns.RaidSync = Sync
+
+local token                       -- this session's id: our own messages come back to us over GUILD
+local counter = 0
+local queue, queued = {}, {}      -- messages waiting for the bucket; queued: REC payloads already waiting
+local tokens, lastRefill = BUCKET_MAX, nil
+local pumpAt                      -- when the next pump is scheduled
+local state = "idle"              -- idle | syncing | synced | noSource | noGuild
+local hello                       -- our last HELLO: { nonce, answered, source }
+local wants, reqTries, gen = {}, 0, 0
+local partial, seen, replyFor, held = {}, {}, {}, {}
+local lastPrune = 0
+
+local function Token()
+    if not token then
+        local seed = tostring(UnitName and UnitName("player")) .. tostring(GetTime()) .. tostring(random(0, 0x7FFFFFFF))
+        token = ns.Raid.Hash(seed):sub(1, 6)
+    end
+    return token
+end
+local function NextId()
+    counter = counter + 1
+    return Token() .. format("%x", counter)
+end
+
+local function InCombat()
+    return (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) or false
+end
+
+local function Changed()
+    if ns.RaidUI and ns.RaidUI.Refresh then pcall(ns.RaidUI.Refresh) end
+end
+
+---------------------------------------------------------------------------
+-- Sending
+---------------------------------------------------------------------------
+-- one finished message out to the guild; true when it left (or when there is no guild to send to)
+local function RawSend(text)
+    if not IsInGuild or not IsInGuild() then return true end
+    local send = C_ChatInfo and C_ChatInfo.SendAddonMessage or SendAddonMessage
+    if not send then return false end
+    local ok, res = pcall(send, PREFIX, text, "GUILD")
+    return ok and (res == nil or res == true or res == 0)
+end
+
+local Pump
+local function Schedule(delay)
+    local at = GetTime() + math.max(delay, 0.05)
+    if pumpAt and pumpAt <= at then return end
+    pumpAt = at
+    C_Timer.After(at - GetTime(), function()
+        if pumpAt ~= at then return end
+        pumpAt = nil
+        Pump()
+    end)
+end
+
+function Pump()
+    if #queue == 0 or InCombat() then return end   -- combat: PLAYER_REGEN_ENABLED pumps again
+    local t = GetTime()
+    if lastRefill then tokens = math.min(BUCKET_MAX, tokens + (t - lastRefill) * BUCKET_RATE) end
+    lastRefill = t
+    while #queue > 0 and tokens >= 1 do
+        local item = queue[1]
+        tokens = tokens - 1
+        if RawSend(item.text) then
+            table.remove(queue, 1)
+            Sync.stats.sent = Sync.stats.sent + 1
+            if item.last and item.done then item.done() end
+            if item.last and item.key then queued[item.key] = nil end
+        else
+            item.tries = (item.tries or 0) + 1
+            if item.tries >= SEND_TRIES then
+                -- give up on the whole message: its other chunks would be useless
+                local id = item.id
+                while queue[1] and queue[1].id == id do
+                    if queue[1].key then queued[queue[1].key] = nil end
+                    table.remove(queue, 1)
+                end
+            else
+                Schedule(SEND_RETRY_AFTER)
+                return
+            end
+        end
+        if InCombat() then return end
+    end
+    if #queue > 0 then Schedule((1 - tokens) / BUCKET_RATE) end
+end
+
+-- cut a payload into whole messages of at most MAX_BYTES, never inside a UTF-8 character
+function Sync.Envelope(payload, msgid)
+    local digits = 1
+    while true do
+        local room = MAX_BYTES - (#PROTO + 1 + #msgid + 1 + digits + 1 + digits + 1)
+        local parts, pos, len = {}, 1, #payload
+        while pos <= len do
+            local stop = math.min(pos + room - 1, len)
+            while stop < len and stop > pos do
+                local b = payload:byte(stop + 1)
+                if b >= 0x80 and b < 0xC0 then stop = stop - 1 else break end
+            end
+            parts[#parts + 1] = payload:sub(pos, stop)
+            pos = stop + 1
+        end
+        if #parts == 0 then parts[1] = "" end
+        if #tostring(#parts) <= digits then
+            local out = {}
+            for i, p in ipairs(parts) do out[i] = table.concat({ PROTO, msgid, i, #parts, p }, "~") end
+            return out
+        end
+        digits = #tostring(#parts)
+    end
+end
+
+-- a raid sync message to the guild (queued, chunked, rate limited); done() runs once its last chunk has left
+function ns.RaidSend(payload, done, key)
+    local id = NextId()
+    local msgs = Sync.Envelope(payload, id)
+    for i, text in ipairs(msgs) do
+        queue[#queue + 1] = { text = text, id = id, last = i == #msgs, done = done, key = key }
+    end
+    Pump()
+end
+
+-- one record to every guild member running the addon (every save, and the answer to a REQ)
+function Sync.Broadcast(rec)
+    if not rec then return end
+    local key = ns.Raid.Key(rec.type, rec.id) .. "@" .. ns.Raid.Digest(rec)
+    if queued[key] then return end   -- the very same version is already waiting
+    queued[key] = true
+    ns.RaidSend("R~" .. ns.Raid.EncodeRecord(rec), nil, key)
+end
+
+---------------------------------------------------------------------------
+-- Sync state
+---------------------------------------------------------------------------
+local function Bucket() return ns.Raid.Ready() and ns.Raid.Bucket() or nil end
+
+local function Done()
+    state = "synced"
+    local b = Bucket()
+    if b then b.lastSync = ns.Raid.Now() end
+    Changed()
+end
+
+-- state: idle | syncing | synced | noSource | noGuild; lastSync: server time of the last successful sync
+function Sync.Status()
+    local b = Bucket()
+    local pending = 0
+    for _ in pairs(wants) do pending = pending + 1 end
+    return { state = (ns.Raid.Ready() and not b) and "noGuild" or state, lastSync = b and b.lastSync or nil,
+        pending = pending, queued = #queue }
+end
+
+local function SendReq(source, my)
+    local keys = {}
+    for key in pairs(wants) do keys[#keys + 1] = ns.Raid.Esc(key) end
+    if #keys == 0 then return end
+    table.sort(keys)
+    reqTries = reqTries + 1
+    ns.RaidSend("Q~" .. source .. "~" .. table.concat(keys, ";"), function()
+        C_Timer.After(REQ_RETRY_AFTER, function()
+            if gen ~= my or not next(wants) then return end
+            if reqTries < REQ_TRIES then SendReq(source, my)
+            else
+                wants = {}
+                state = "noSource"
+                Changed()
+            end
+        end)
+    end)
+end
+
+-- ask the guild for the raid data (at login, and with the Újraszinkronizálás button)
+function Sync.Resync()
+    if not ns.Raid.Ready() then return false end
+    if not Bucket() then state = "noGuild"; Changed(); return false end
+    gen = gen + 1
+    local my = gen
+    wants, reqTries = {}, 0
+    hello = { nonce = NextId(), answered = false }
+    state = "syncing"
+    Changed()
+    local h = hello
+    ns.RaidSend("H~" .. h.nonce, function()
+        -- counted from when the HELLO really left (combat may hold it back)
+        C_Timer.After(NO_SOURCE_AFTER, function()
+            if gen == my and not h.answered then
+                state = "noSource"
+                Changed()
+            end
+        end)
+    end)
+    return true
+end
+
+---------------------------------------------------------------------------
+-- Receiving
+---------------------------------------------------------------------------
+local function SendIndex(nonce)
+    local entries = {}
+    for key, rec in pairs(ns.Raid.Records()) do
+        entries[#entries + 1] = ns.Raid.Esc(key) .. "," .. rec.v .. "," .. ns.Raid.Digest(rec)
+    end
+    table.sort(entries)
+    ns.RaidSend("I~" .. nonce .. "~" .. Token() .. "~" .. table.concat(entries, ";"))
+end
+
+local function OnHello(nonce)
+    if not nonce or nonce == "" or not Bucket() then return end
+    -- only a client that has something to give (or has synced) answers; the first answer silences the others
+    if not next(ns.Raid.Records()) and state ~= "synced" then return end
+    replyFor[nonce] = true
+    C_Timer.After(1 + random() * 3, function()
+        if not replyFor[nonce] then return end
+        replyFor[nonce] = nil
+        SendIndex(nonce)
+    end)
+end
+
+local function OnIndex(rest)
+    local nonce, source, list = rest:match("^([^~]*)~([^~]*)~(.*)$")
+    if not nonce then return end
+    replyFor[nonce] = nil                       -- somebody answered that HELLO: no need for ours
+    if not hello or nonce ~= hello.nonce or source == "" then return end
+    local first = not hello.answered
+    hello.answered = true
+    local records, remote = ns.Raid.Records(), {}
+    for entry in list:gmatch("[^;]+") do
+        local k, v, d = entry:match("^([^,]+),(%d+),(%x+)$")
+        if k then remote[ns.Raid.Unesc(k)] = { v = tonumber(v), d = d } end
+    end
+    local added = false
+    for key, r in pairs(remote) do
+        local mine = records[key]
+        local same = mine and (ns.Raid.Digest(mine) == r.d or (mine.conflict and ns.Raid.Digest(mine.conflict) == r.d))
+        if not wants[key] and (not mine or r.v > mine.v or (r.v == mine.v and not same)) then
+            wants[key] = true
+            added = true
+        end
+    end
+    -- what the source lacks or holds older (an officer who edited offline): send it to the guild
+    for key, rec in pairs(records) do
+        local r = remote[key]
+        if not r or rec.v > r.v or (rec.v == r.v and ns.Raid.Digest(rec) ~= r.d) then Sync.Broadcast(rec) end
+    end
+    if added then
+        if first then reqTries = 0 end
+        SendReq(source, gen)
+    elseif not next(wants) then
+        Done()
+    end
+end
+
+local function OnReq(rest)
+    local target, list = rest:match("^([^~]*)~(.*)$")
+    if not target or target ~= Token() then return end
+    local records = ns.Raid.Records()
+    for k in list:gmatch("[^;]+") do
+        local rec = records[ns.Raid.Unesc(k)]
+        if rec then Sync.Broadcast(rec) end
+    end
+end
+
+local function Accept(rec)
+    local key = ns.Raid.Key(rec.type, rec.id)
+    local ok = ns.Raid.Authorize(rec)
+    if ok == nil then
+        -- the roster is not loaded yet: decided on the next GUILD_ROSTER_UPDATE
+        if #held < HELD_MAX then held[#held + 1] = rec; Sync.stats.held = Sync.stats.held + 1 end
+    elseif ok then
+        ns.Raid.Merge(rec)
+    else
+        Sync.stats.dropped = Sync.stats.dropped + 1   -- its author may not write this (a member's event, say)
+    end
+    if wants[key] then
+        wants[key] = nil
+        if state == "syncing" and not next(wants) then Done() end
+    end
+end
+
+local function OnRec(rest)
+    local rec = ns.Raid.DecodeRecord(rest)
+    if not rec then Sync.stats.dropped = Sync.stats.dropped + 1; return end
+    local spec = ns.Raid.Type(rec.type)
+    if not rec.deleted and spec and spec.validate and spec.validate(rec.data) then
+        Sync.stats.dropped = Sync.stats.dropped + 1   -- not a valid record of its type
+        return
+    end
+    Accept(rec)
+end
+
+local function Prune(now)
+    if now - lastPrune < 30 then return end
+    lastPrune = now
+    for k, p in pairs(partial) do if now - p.t > PARTIAL_TTL then partial[k] = nil end end
+    for k, t in pairs(seen) do if now - t > SEEN_TTL then seen[k] = nil end end
+end
+
+local HANDLERS = { H = OnHello, I = OnIndex, Q = OnReq, R = OnRec }
+local secret = issecretvalue or function() return false end
+
+-- CHAT_MSG_ADDON with our prefix (forwarded by Pals.lua)
+function Sync.OnMessage(prefix, msg, chan, sender)
+    if prefix ~= PREFIX or chan ~= "GUILD" or not ns.Raid.Ready() then return end
+    if type(msg) ~= "string" or type(sender) ~= "string" or secret(msg) or secret(sender) then return end
+    local proto, msgid, i, n, chunk = msg:match("^([^~]*)~([^~]+)~(%d+)~(%d+)~(.*)$")
+    if proto ~= PROTO then Sync.stats.dropped = Sync.stats.dropped + 1; return end   -- other version or garbage
+    if msgid:sub(1, #Token()) == Token() then return end                          -- our own, echoed back
+    i, n = tonumber(i), tonumber(n)
+    if i < 1 or i > n or n > 500 then return end
+    local now = GetTime()
+    Prune(now)
+    local key = sender .. "\001" .. msgid
+    if seen[key] then return end
+    local payload
+    if n == 1 then
+        payload = chunk
+    else
+        local p = partial[key]
+        if not p then p = { n = n, parts = {}, got = 0, t = now }; partial[key] = p end
+        if p.n ~= n then return end
+        if not p.parts[i] then p.parts[i] = chunk; p.got = p.got + 1 end
+        if p.got < n then return end
+        partial[key] = nil
+        payload = table.concat(p.parts)
+    end
+    seen[key] = now
+    local kind, rest = payload:match("^(%u)~(.*)$")
+    local handler = kind and HANDLERS[kind]
+    if handler then handler(rest) end
+end
+
+---------------------------------------------------------------------------
+-- Events
+---------------------------------------------------------------------------
+local function RequestRoster()
+    if C_GuildInfo and C_GuildInfo.GuildRoster then pcall(C_GuildInfo.GuildRoster)
+    elseif GuildRoster then pcall(GuildRoster) end
+end
+
+local ev = CreateFrame("Frame")
+for _, e in ipairs({ "PLAYER_LOGIN", "GUILD_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED" }) do pcall(ev.RegisterEvent, ev, e) end
+ev:SetScript("OnEvent", function(_, e)
+    if not ns.Raid.Ready() then return end   -- dormant next to an old install, or not loaded yet
+    if e == "PLAYER_LOGIN" then
+        RequestRoster()
+        -- full sync once the guild and its roster are known; later changes come one REC at a time
+        C_Timer.After(10, function() Sync.Resync() end)
+    elseif e == "GUILD_ROSTER_UPDATE" then
+        if #held > 0 and ns.Raid.RosterReady() then
+            local list = held
+            held = {}
+            for _, rec in ipairs(list) do Accept(rec) end
+        end
+    elseif e == "PLAYER_REGEN_ENABLED" then
+        C_Timer.After(1, Pump)
+    end
+end)

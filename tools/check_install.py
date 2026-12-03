@@ -89,7 +89,9 @@ for key, want in [('Title', '|cff7fd8ffKodo|r |cffa88bffTimes|r'), ('Version', V
                   ('SavedVariables', 'KodoTimesDB'), ('SavedVariablesPerCharacter', 'KodoTimesChar'),
                   ('OptionalDeps', 'MotevePals')]:
     check(fields.get(key) == want, f'KodoTimes.toc {key} is {fields.get(key)!r}, expected {want!r}')
-check(addon_files == ['Theme.lua', 'Lines.lua', 'Pals.lua', 'Map.lua', 'Options.lua'], f'KodoTimes.toc lists {addon_files}')
+# the Raid Management files (0.11.0) come right after Theme.lua: they use its helpers, Pals.lua uses them
+check(addon_files == ['Theme.lua', 'RaidCatalog.lua', 'RaidData.lua', 'RaidSync.lua', 'RaidUI.lua', 'Lines.lua', 'Pals.lua',
+                      'Map.lua', 'Options.lua'], f'KodoTimes.toc lists {addon_files}')
 check(not (ADDON / 'MotevePals.toc').exists(), 'KodoTimes/ still has the old TOC')
 toc_text = (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8')
 check(re.search(r'^#[^#].*duplicate guard', toc_text, re.MULTILINE) is not None,
@@ -140,8 +142,9 @@ OLD_DB = {'volume': 35, 'point': 'BOTTOMRIGHT', 'relPoint': 'BOTTOMRIGHT', 'x': 
           'posVersion': 2, 'welcomed': True, 'crew': 'MPhaverok', 'chat': False,
           'knownPals': {'Miss': {'d': 'Miss Mcimbtyw', 't': 100}}, 'presetPrev': {'weed': {'grassDensity': '3'}}}
 OLD_CHAR = {'welcomed': True, 'noCrew': True, 'skills': {'Blacksmithing': 150, 'Mining': 120}}
-# what a new profile holds: DEFAULTS (toast scale 0.9) plus posVersion
-FRESH_DB = {'enabled': True, 'mapNames': False, 'quietRaidPvp': True, 'selfToast': False, 'chat': True, 'sound': True, 'volume': 100,
+# what a new profile holds: DEFAULTS (toast scale 0.9) plus posVersion, and the empty Raid Management store (0.11.0)
+FRESH_DB = {'raid': {'schema': 1, 'ui': {}, 'guilds': {}},
+            'enabled': True, 'mapNames': False, 'quietRaidPvp': True, 'selfToast': False, 'chat': True, 'sound': True, 'volume': 100,
             'time': 6.5, 'share': True, 'map': True, 'guild': True,
             'showLevel': True, 'showDeath': True, 'showSkill': True, 'showCraftBlue': True, 'showCraftEpic': True, 'showEpicLoot': True,
             'point': 'LEFT', 'relPoint': 'LEFT', 'x': 18, 'y': -46, 'scale': 0.9, 'posVersion': 2}
@@ -182,7 +185,8 @@ check(g.KodoTimesToast.__scale == 0.9, f'fresh install: the toast is drawn at {g
 
 # prefix and slash commands: MOTEVEPAL is registered, sent and received; /kodo, /mpal and /pals are KODOTIMES
 lua, g, ns = fresh(new_db={'chat': True})
-check(list(g.registered.values()) == ['MOTEVEPAL'], f'registered prefixes {list(g.registered.values())}, expected MOTEVEPAL')
+check(list(g.registered.values()) == ['MOTEVEPAL', 'KODORAID'],
+      f'registered prefixes {list(g.registered.values())}, expected MOTEVEPAL and KODORAID (Raid Management)')
 # guild only (0.10.8): without a guild /kodo ping <name> sends nothing; in one it is a GUILD PING naming Tester2
 g.SlashCmdList.KODOTIMES('ping Tester2')
 check(len(g.sent) == 0, f'/kodo ping Tester2 without a guild sent {[(s.prefix, s.chan, s.target) for s in g.sent.values()]}')

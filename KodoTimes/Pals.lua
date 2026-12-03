@@ -956,6 +956,13 @@ ev:SetScript("OnEvent", function(_, e, a1, a2, a3, a4)
         T:SetPoint(db.point, UIParent, db.relPoint, db.x, db.y)
         if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(PREFIX)
         elseif RegisterAddonMessagePrefix then RegisterAddonMessagePrefix(PREFIX) end
+        -- Raid Management (0.11.0): KodoTimesDB.raid, its own prefix (KODORAID) and the minimap button
+        if ns.Raid and ns.RaidSync then
+            ns.Raid.Init(db)
+            if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(ns.RaidSync.PREFIX)
+            elseif RegisterAddonMessagePrefix then RegisterAddonMessagePrefix(ns.RaidSync.PREFIX) end
+            if ns.RaidUI then pcall(ns.RaidUI.Init) end
+        end
         return
     end
     if dormant and e == "PLAYER_LOGIN" then C_Timer.After(8, WarnDuplicate) end
@@ -983,7 +990,8 @@ ev:SetScript("OnEvent", function(_, e, a1, a2, a3, a4)
     elseif e == "CHAT_MSG_LOOT" then
         pcall(OnLoot, a1)
     elseif e == "CHAT_MSG_ADDON" then
-        pcall(OnAddonMessage, a1, a2, a3, a4)
+        if ns.RaidSync and a1 == ns.RaidSync.PREFIX then pcall(ns.RaidSync.OnMessage, a1, a2, a3, a4)
+        else pcall(OnAddonMessage, a1, a2, a3, a4) end
     end
 end)
 
@@ -1070,7 +1078,10 @@ SlashCmdList.KODOTIMES = function(input)
         else
             Print(format("hangerő: %d%%  (az addon saját hangjai). Állítás: /kodo volume <0-100>", ns.Volume()))
         end
-    elseif cmd == "raidhir" or cmd == "raid" then
+    elseif cmd == "raid" then
+        -- 0.11.0: the Raid Management window (the news switch is /kodo raidhir only)
+        if ns.RaidUI then ns.RaidUI.Toggle() end
+    elseif cmd == "raidhir" then
         db.quietRaidPvp = not db.quietRaidPvp
         Print("raidben / BG-n / arénában: " .. (db.quietRaidPvp and "nem küld hírt" or "ott is küld hírt"))
     -- intentionally undocumented (no button, not in the help): only for testing on purpose
@@ -1133,6 +1144,7 @@ SlashCmdList.KODOTIMES = function(input)
         print("   /kodo ping [név]      kapcsolat-teszt a guildben (névvel csak ő válaszol)  ·  /kodo debug")
         print("   /kodo map | share     haverok a térképen ki/be  ·  a saját helyed megosztása ki/be")
         print("   /kodo nevek           nevek kiírva a térképen (alap: ki, csak egér rá)")
+        print("   /kodo raid            Raid Management ablak: raidesemények (a minimap gomb is nyitja)")
         print("   /kodo raidhir         raidben / BG-n is menjenek a hírek (alap: nem)")
         print("   /kodo sound | chat | self | guild   ki/be  (az addon csak a guilden át küld)")
         print("   /kodo on | off")

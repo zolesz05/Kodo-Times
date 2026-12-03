@@ -1,0 +1,1022 @@
+-- Kodo Times - the Raid Management window (/kodo raid and the minimap button), 0.11.0
+-- Hungarian only, drawn only with Theme.lua's pieces (ns.Font, ns.Glass, ns.Pill, ns.Slice, ns.Tex): no Blizzard
+-- template, font object or popup. The window and the minimap button remember where they are (KodoTimesDB.raid.ui).
+--
+-- Left: the new-event button (officers), the upcoming raids and the sync state. Right: an event's page (header with
+-- status and deadline, the officer actions, tabs) or the event form. Later slices add tabs and header buttons through
+-- ns.RaidUI.RegisterTab and ns.RaidUI.RegisterAction; Roster, Buffok, Taktikák and Infó / Taktika are greyed out
+-- with a "Hamarosan" tooltip until then.
+local ADDON_NAME, ns = ...
+local C = ns.C
+local format, floor = string.format, math.floor
+
+local UI = {}
+ns.RaidUI = UI
+
+local L = {
+    title = "Kodo Times", subtitle = "Guild raidszervező",
+    newEvent = "+  Új raid esemény", upcoming = "Közelgő raidek",
+    empty = "Nincs közelgő raid.", emptyOfficer = "Az Új raid esemény gombbal hirdethetsz egyet.",
+    emptyMember = "Ha egy officer meghirdet egyet, itt jelenik meg.",
+    noGuild = "Nem vagy guildben: a raidek a guilden át érkeznek.",
+    pick = "Válassz egy raidet a bal oldali listából.",
+    more = "+ még %d esemény",
+    resync = "Újraszinkronizálás",
+    state = { idle = "Szinkron: még nem indult", syncing = "Szinkronizálás folyamatban…", synced = "Szinkron: naprakész",
+              noSource = "Nincs elérhető adatforrás (senki nincs online az addonnal)", noGuild = "Szinkron: nincs guild" },
+    lastSync = "Utolsó sikeres szinkron: %s", never = "Utolsó sikeres szinkron: még nem volt",
+    soon = "Hamarosan",
+    deadline = "Határidő: %s", players = "%d fő", bosses = "%d boss",
+    rosterState = "Roster állapot", headcount = "létszám", shortDesc = "Rövid leírás", noDesc = "Nincs leírás.",
+    raidInfo = "Raid infó",
+    roles = { tank = "Tank", healer = "Gyógyító", melee = "Közelharci", ranged = "Távolsági" },
+    conflict = "Ütközés",
+    conflictTip = "Két officer egyszerre módosította ezt az eseményt.",
+    conflictKept = "Megtartott változat: %s (%s)", conflictLost = "Elvetett változat: %s (%s)",
+    conflictDeleted = "törlés", conflictHint = "Ellenőrizd, és ha kell, szerkeszd újra.",
+    formNew = "Új raid esemény", formEdit = "Esemény szerkesztése",
+    fName = "Név", fRaid = "Raid", fSize = "Méret", fStart = "Kezdés", fDeadline = "Határidő",
+    fTargets = "Role-célok", fDesc = "Rövid leírás", dateHint = "ÉÉÉÉ.HH.NN ÓÓ:PP", total = "összesen: %d / %d fő",
+    saveDraft = "Mentés vázlatként", publish = "Publikálás", saveChanges = "Mentés", cancel = "Mégse",
+    badDate = "Hibás dátum: ÉÉÉÉ.HH.NN ÓÓ:PP formában add meg.",
+    confirmDelete = "Biztosan törlöd ezt az eseményt?\n%s", yes = "Törlés", no = "Mégse",
+    minimapTip = "Kodo Times – Raidek", minimapHint = "Kattintás: ablak ki / be  ·  húzás: mozgatás",
+    close = "Bezárás",
+}
+UI.L = L
+
+local Trim = ns.Raid.Trim
+
+local DAYS = { "V", "H", "K", "Sze", "Cs", "P", "Szo" }
+local MONTHS = { "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec." }
+local W, H, MIN_W, MIN_H, MAX_W, MAX_H = 920, 600, 760, 520, 1600, 1100
+local SIDE_W, HEAD_H = 250, 70
+local ROWS = 9
+
+-- "Sze, dec. 9. 20:00"
+function UI.FormatWhen(ts)
+    ts = tonumber(ts)
+    if not ts then return "?" end
+    local t = date("*t", ts)
+    return format("%s, %s %d. %02d:%02d", DAYS[t.wday], MONTHS[t.month], t.day, t.hour, t.min)
+end
+-- "2026.12.09 20:00" <-> server time (the player's own clock and time zone)
+function UI.FormatInput(ts)
+    return ts and date("%Y.%m.%d %H:%M", ts) or ""
+end
+function UI.ParseInput(s)
+    local y, mo, d, h, mi = Trim(s):match("^(%d%d%d%d)[%.%-/](%d%d?)[%.%-/](%d%d?)%.?%s+(%d%d?):(%d%d)$")
+    y, mo, d, h, mi = tonumber(y), tonumber(mo), tonumber(d), tonumber(h), tonumber(mi)
+    if not y or mo < 1 or mo > 12 or d < 1 or d > 31 or h > 23 or mi > 59 then return nil end
+    local ts = time({ year = y, month = mo, day = d, hour = h, min = mi, sec = 0 })
+    local back = ts and date("*t", ts)
+    if not back or back.day ~= d or back.month ~= mo then return nil end   -- 02.31 and the like
+    return ts
+end
+-- shown as typed: a "|" would start a WoW escape sequence in a font string
+local function Plain(s) return (tostring(s or ""):gsub("|", "||")) end
+
+local function IsOfficer() return ns.Raid.CanOfficer() end
+
+---------------------------------------------------------------------------
+-- Widgets (Theme.lua pieces only)
+---------------------------------------------------------------------------
+local function Tip(owner, lines)
+    ns.Tooltip:SetOwner(owner, "ANCHOR_TOP")
+    ns.Tooltip:SetText(lines[1], C.gold[1], C.gold[2], C.gold[3])
+    for i = 2, #lines do ns.Tooltip:AddLine(lines[i], C.text[1], C.text[2], C.text[3], true) end
+    ns.ShowTooltip()
+end
+local function HideTip() ns.Tooltip:Hide() end
+
+local function Button(parent, text, w, h, name, tint)
+    local b = CreateFrame("Button", name, parent)
+    b:SetSize(w, h)
+    b.glass = ns.Glass(b, { radius = 8, alpha = tint and 0.85 or 0.6, shadow = false, tint = tint })
+    b.label = ns.Font(b, "bold", 13, C.text, "CENTER")
+    b.label:SetPoint("CENTER", 0, 0)
+    b.label:SetText(text)
+    b:SetScript("OnEnter", function(self)
+        self.glass.line:SetColor(C.gold, 0.8)
+        if self.tip then Tip(self, self.tip) end
+    end)
+    b:SetScript("OnLeave", function(self)
+        self.glass.line:SetColor(self.edge or C.edge, self.edgeA or 0.28)
+        if self.tip then HideTip() end
+    end)
+    function b:SetLabel(s) self.label:SetText(s) end
+    function b:SetActive(on)
+        self.edge, self.edgeA = on and C.gold or C.edge, on and 0.85 or 0.28
+        self.glass.line:SetColor(self.edge, self.edgeA)
+        self.glass.fill:SetColor(on and C.ink or (tint or C.glass), on and 0.95 or (tint and 0.85 or 0.6))
+        self.label:SetTextColor(unpack(on and C.goldPale or C.text))
+    end
+    return b
+end
+
+-- greyed out, does nothing, says "Hamarosan" on hover
+local function Soon(b)
+    b:Disable()
+    b:SetAlpha(0.45)
+    b.soon = true
+    b.tip = { L.soon }
+    if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
+    b:SetScript("OnClick", nil)
+    return b
+end
+
+local function Panel(parent, title)
+    local p = CreateFrame("Frame", nil, parent)
+    p.glass = ns.Glass(p, { radius = 10, alpha = 0.55, shadow = false })
+    if title then
+        p.title = ns.Font(p, "title", 15, C.gold)
+        p.title:SetPoint("TOPLEFT", 12, -10)
+        p.title:SetText(title)
+    end
+    return p
+end
+
+local function Edit(parent, name, w, h, multi)
+    local e = CreateFrame("EditBox", name, parent)
+    e:SetSize(w, h)
+    e:SetAutoFocus(false)
+    ns.SetFontSafe(e, ns.FONT_BODY, 13)
+    e:SetTextColor(C.text[1], C.text[2], C.text[3])
+    e:SetTextInsets(8, 8, 4, 4)
+    if multi then e:SetMultiLine(true) end
+    e.glass = ns.Glass(e, { radius = 6, alpha = 0.5, shadow = false })
+    e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    if not multi then e:SetScript("OnEnterPressed", function(self) self:ClearFocus() end) end
+    return e
+end
+
+local function Icon(parent, size, path)
+    local t = ns.Tex(parent, "ARTWORK")
+    t:SetSize(size, size)
+    t:SetTexture(path)
+    t:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    return t
+end
+
+---------------------------------------------------------------------------
+-- Extension points
+---------------------------------------------------------------------------
+-- tabs: where = "main" (next to Raidek) or "event" (an event's page, next to Áttekintés)
+-- spec = { id, label, order, soon = true (greyed out), build(panel), show(panel, rec) }
+local tabs = { main = {}, event = {} }
+-- actions: buttons in an event's header. spec = { id, label, order, officer = true, onClick(rec), shown(rec) }
+local actions = {}
+local frame        -- the window, built on first open
+local Layout       -- (re)creates tab and action buttons once the window exists
+
+function UI.RegisterTab(where, spec)
+    assert(tabs[where], "RegisterTab: where is main or event")
+    assert(type(spec) == "table" and spec.id and spec.label, "RegisterTab: id and label needed")
+    local list = tabs[where]
+    for i, t in ipairs(list) do if t.id == spec.id then table.remove(list, i) break end end
+    list[#list + 1] = spec
+    table.sort(list, function(a, b) return (a.order or 50) < (b.order or 50) end)
+    if frame then Layout() end
+end
+
+function UI.RegisterAction(spec)
+    assert(type(spec) == "table" and spec.id and spec.label and spec.onClick, "RegisterAction: id, label, onClick needed")
+    for i, a in ipairs(actions) do if a.id == spec.id then table.remove(actions, i) break end end
+    actions[#actions + 1] = spec
+    table.sort(actions, function(a, b) return (a.order or 50) < (b.order or 50) end)
+    if frame then Layout() end
+end
+
+---------------------------------------------------------------------------
+-- Window position and size
+---------------------------------------------------------------------------
+local function Saved() return ns.Raid.UI() or {} end
+
+local function Clamp(v, lo, hi) v = tonumber(v) or lo; return math.max(lo, math.min(hi, v)) end
+
+local function SavePos()
+    if not frame then return end
+    local ui = ns.Raid.UI()
+    if not ui then return end
+    local point, _, relPoint, x, y = frame:GetPoint(1)
+    if point then ui.point, ui.relPoint, ui.x, ui.y = point, relPoint or point, floor((x or 0) + 0.5), floor((y or 0) + 0.5) end
+    ui.w, ui.h = floor(frame:GetWidth() + 0.5), floor(frame:GetHeight() + 0.5)
+end
+
+local function RestorePos()
+    local ui = Saved()
+    frame:SetSize(Clamp(ui.w or W, MIN_W, MAX_W), Clamp(ui.h or H, MIN_H, MAX_H))
+    frame:ClearAllPoints()
+    frame:SetPoint(ui.point or "CENTER", UIParent, ui.relPoint or ui.point or "CENTER", tonumber(ui.x) or 0, tonumber(ui.y) or 0)
+end
+
+---------------------------------------------------------------------------
+-- Build
+---------------------------------------------------------------------------
+local view = { selected = nil, eventTab = "overview", mainTab = "raids", form = nil }
+local Refresh, ShowForm, ShowDetail, ShowEmpty
+
+local function BuildHeader(f)
+    local head = CreateFrame("Frame", nil, f)
+    head:SetPoint("TOPLEFT", 0, 0); head:SetPoint("TOPRIGHT", 0, 0); head:SetHeight(HEAD_H)
+    head:EnableMouse(true)
+    head:RegisterForDrag("LeftButton")
+    head:SetScript("OnDragStart", function() f:StartMoving() end)
+    head:SetScript("OnDragStop", function() f:StopMovingOrSizing(); SavePos() end)
+    f.head = head
+    local title = ns.Font(head, "title", 26, C.gold)
+    title:SetPoint("TOPLEFT", 22, -12)
+    title:SetText(L.title)
+    local sub = ns.Font(head, "label", 13, C.goldSoft)
+    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 2, -2)
+    sub:SetText(L.subtitle)
+    f.titleText, f.subtitleText = title, sub
+
+    local close = Button(head, "X", 30, 30, "KodoTimesRaidClose")
+    close:SetPoint("TOPRIGHT", -12, -12)
+    close.tip = { L.close }
+    close:SetScript("OnClick", function() f:Hide() end)
+    f.mainTabBar = CreateFrame("Frame", nil, head)
+    f.mainTabBar:SetPoint("TOPRIGHT", close, "TOPLEFT", -14, 2)
+    f.mainTabBar:SetSize(10, 40)
+    f.mainTabButtons, f.mainPanels = {}, {}
+end
+
+local function BuildSidebar(f)
+    local side = Panel(f)
+    side:SetPoint("TOPLEFT", 14, -HEAD_H - 8)
+    side:SetPoint("BOTTOMLEFT", 14, 14)
+    side:SetWidth(SIDE_W)
+    f.side = side
+
+    local new = Button(side, L.newEvent, SIDE_W - 24, 34, "KodoTimesRaidNew", C.ink)
+    new:SetPoint("TOP", 0, -12)
+    new:SetScript("OnClick", function() ShowForm(nil) end)
+    f.newButton = new
+
+    local up = ns.Font(side, "title", 16, C.goldPale)
+    up:SetPoint("TOPLEFT", 14, -58)
+    up:SetText(L.upcoming)
+    f.upcomingText = up
+
+    f.rows = {}
+    for i = 1, ROWS do
+        local r = CreateFrame("Button", "KodoTimesRaidRow" .. i, side)
+        r:SetHeight(50)
+        r:SetPoint("TOPLEFT", 10, -82 - (i - 1) * 54)
+        r:SetPoint("TOPRIGHT", -10, -82 - (i - 1) * 54)
+        r.glass = ns.Glass(r, { radius = 8, alpha = 0.5, shadow = false })
+        r.icon = Icon(r, 38, nil)
+        r.icon:SetPoint("LEFT", 6, 0)
+        r.name = ns.Font(r, "bold", 14, C.text)
+        r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, -1)
+        r.name:SetPoint("RIGHT", -8, 0)
+        r.when = ns.Font(r, "body", 12, C.sub)
+        r.when:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 8, 1)
+        r.size = ns.Font(r, "body", 12, C.sub, "RIGHT")
+        r.size:SetPoint("BOTTOMRIGHT", -8, 7)
+        r.flag = ns.Font(r, "bold", 14, C.kill, "RIGHT")
+        r.flag:SetPoint("TOPRIGHT", -8, -6)
+        r:SetScript("OnClick", function(self)
+            view.selected, view.form = self.key, nil
+            Refresh()
+        end)
+        r:Hide()
+        f.rows[i] = r
+    end
+    local more = ns.Font(side, "body", 12, C.muted)
+    more:SetPoint("TOPLEFT", 16, -86 - ROWS * 54)
+    f.moreText = more
+    local empty = ns.Font(side, "body", 13, C.muted)
+    empty:SetPoint("TOPLEFT", 16, -88)
+    empty:SetPoint("RIGHT", -14, 0)
+    empty:SetWordWrap(true)
+    f.emptyText = empty
+
+    local resync = Button(side, L.resync, SIDE_W - 24, 28, "KodoTimesRaidResync")
+    resync:SetPoint("BOTTOM", 0, 12)
+    resync:SetScript("OnClick", function() ns.RaidSync.Resync() end)
+    f.resyncButton = resync
+    local last = ns.Font(side, "body", 11, C.muted)
+    last:SetPoint("BOTTOMLEFT", resync, "TOPLEFT", 2, 6)
+    last:SetPoint("RIGHT", -12, 0)
+    f.lastSyncText = last
+    local st = ns.Font(side, "bold", 12, C.sub)
+    st:SetPoint("BOTTOMLEFT", last, "TOPLEFT", 0, 4)
+    st:SetPoint("RIGHT", -12, 0)
+    st:SetWordWrap(true)
+    f.syncText = st
+end
+
+-- the content area: an empty note, an event's page or the form
+local function BuildContent(f)
+    local c = CreateFrame("Frame", nil, f)
+    c:SetPoint("TOPLEFT", f.side, "TOPRIGHT", 14, 0)
+    c:SetPoint("BOTTOMRIGHT", -14, 14)
+    f.content = c
+
+    local empty = Panel(c)
+    empty:SetAllPoints(c)
+    empty.text = ns.Font(empty, "body", 15, C.muted, "CENTER")
+    empty.text:SetPoint("CENTER")
+    f.emptyView = empty
+
+    -- event page
+    local d = CreateFrame("Frame", nil, c)
+    d:SetAllPoints(c)
+    f.detail = d
+    local hd = Panel(d)
+    hd:SetPoint("TOPLEFT"); hd:SetPoint("TOPRIGHT"); hd:SetHeight(96)
+    hd.icon = Icon(hd, 72, nil)
+    hd.icon:SetPoint("LEFT", 12, 0)
+    hd.name = ns.Font(hd, "title", 24, C.text)
+    hd.name:SetPoint("TOPLEFT", hd.icon, "TOPRIGHT", 14, -4)
+    hd.when = ns.Font(hd, "body", 14, C.sub)
+    hd.when:SetPoint("BOTTOMLEFT", hd.icon, "BOTTOMRIGHT", 14, 6)
+    hd.status = ns.Pill(hd, 13)
+    hd.status:SetPoint("TOPLEFT", hd.name, "TOPRIGHT", 14, 0)
+    hd.deadline = ns.Font(hd, "body", 12, C.muted)
+    hd.deadline:SetPoint("TOPLEFT", hd.status, "BOTTOMLEFT", 2, -6)
+    hd.conflict = ns.Pill(hd, 12)
+    hd.conflict:SetPoint("LEFT", hd.status, "RIGHT", 8, 0)
+    hd.conflict:EnableMouse(true)
+    hd.conflict:SetScript("OnEnter", function(self) if self.tip then Tip(self, self.tip) end end)
+    hd.conflict:SetScript("OnLeave", HideTip)
+    hd.actionBar = CreateFrame("Frame", nil, hd)
+    hd.actionBar:SetPoint("TOPRIGHT", -12, -12)
+    hd.actionBar:SetSize(10, 30)
+    f.actionButtons = {}
+    f.header = hd
+
+    local bar = CreateFrame("Frame", nil, d)
+    bar:SetPoint("TOPLEFT", hd, "BOTTOMLEFT", 0, -10)
+    bar:SetPoint("TOPRIGHT", hd, "BOTTOMRIGHT", 0, -10)
+    bar:SetHeight(30)
+    f.eventTabBar, f.eventTabButtons, f.eventPanels = bar, {}, {}
+    local body = CreateFrame("Frame", nil, d)
+    body:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -10)
+    body:SetPoint("BOTTOMRIGHT", 0, 0)
+    f.eventBody = body
+
+    -- delete confirmation, inside the window
+    local cf = CreateFrame("Frame", "KodoTimesRaidConfirm", f)
+    cf:SetSize(380, 150)
+    cf:SetPoint("CENTER")
+    cf:SetFrameLevel((f:GetFrameLevel() or 1) + 40)
+    cf:EnableMouse(true)
+    ns.Glass(cf, { radius = 12, alpha = 0.96 })
+    cf.text = ns.Font(cf, "bold", 14, C.text, "CENTER")
+    cf.text:SetPoint("TOP", 0, -22)
+    cf.text:SetWidth(340)
+    cf.text:SetWordWrap(true)
+    cf.yes = Button(cf, L.yes, 140, 30, "KodoTimesRaidConfirmYes", C.kill)
+    cf.yes:SetPoint("BOTTOMRIGHT", cf, "BOTTOM", -8, 18)
+    cf.no = Button(cf, L.no, 140, 30, "KodoTimesRaidConfirmNo")
+    cf.no:SetPoint("BOTTOMLEFT", cf, "BOTTOM", 8, 18)
+    cf.no:SetScript("OnClick", function() cf:Hide() end)
+    cf:Hide()
+    f.confirm = cf
+end
+
+---------------------------------------------------------------------------
+-- The event form
+---------------------------------------------------------------------------
+local function Label(parent, text, anchor, x, y)
+    local fs = ns.Font(parent, "label", 13, C.goldSoft)
+    fs:SetPoint("TOPLEFT", anchor, "TOPLEFT", x, y)
+    fs:SetText(text)
+    return fs
+end
+local function ErrText(parent, holder)
+    local e = ns.Font(parent, "body", 11, C.kill)
+    e:SetPoint("TOPLEFT", holder, "BOTTOMLEFT", 2, -2)
+    e:SetText("")
+    return e
+end
+
+local function BuildForm(f)
+    local p = Panel(f.content)
+    p:SetAllPoints(f.content)
+    f.form = p
+    p.heading = ns.Font(p, "title", 20, C.gold)
+    p.heading:SetPoint("TOPLEFT", 16, -14)
+    local LX, FX = 16, 150   -- label column, field column
+    local fields = {}
+    p.fields = fields
+
+    local function Row(key, label, y, holder)
+        Label(p, label, p, LX, y - 6)
+        holder:SetPoint("TOPLEFT", p, "TOPLEFT", FX, y)
+        holder.err = ErrText(p, holder)
+        holder.key = key
+        fields[key] = holder
+        return holder
+    end
+
+    Row("name", L.fName, -50, Edit(p, "KodoTimesRaidFormName", 300, 26)):SetMaxLetters(60)
+
+    -- raid: one button per catalogue raid, in a marked group
+    local raidBox = CreateFrame("Frame", "KodoTimesRaidFormRaid", p)
+    raidBox:SetSize(3 * 150 + 8, 34)
+    raidBox.glass = ns.Glass(raidBox, { radius = 8, alpha = 0.2, shadow = false })
+    raidBox.buttons = {}
+    for i, r in ipairs(ns.RaidCatalog.List()) do
+        local b = Button(raidBox, r.name, 146, 28, "KodoTimesRaidFormRaid_" .. r.id)
+        b:SetPoint("LEFT", 4 + (i - 1) * 150, 0)
+        b.icon = Icon(b, 20, r.icon)
+        b.icon:SetPoint("LEFT", 6, 0)
+        b.label:ClearAllPoints()
+        b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+        b.raid = r
+        b:SetScript("OnClick", function(self) p:SelectRaid(self.raid.id, true) end)
+        raidBox.buttons[r.id] = b
+    end
+    Row("raid", L.fRaid, -96, raidBox)
+
+    local sizeBox = CreateFrame("Frame", "KodoTimesRaidFormSize", p)
+    sizeBox:SetSize(3 * 84 + 8, 34)
+    sizeBox.glass = ns.Glass(sizeBox, { radius = 8, alpha = 0.2, shadow = false })
+    sizeBox.buttons = {}
+    for i, size in ipairs(ns.RaidCatalog.SIZES) do
+        local b = Button(sizeBox, format(L.players, size), 80, 28, "KodoTimesRaidFormSize_" .. size)
+        b:SetPoint("LEFT", 4 + (i - 1) * 84, 0)
+        b:SetScript("OnClick", function() p:SelectSize(size) end)
+        sizeBox.buttons[size] = b
+    end
+    Row("size", L.fSize, -146, sizeBox)
+
+    Row("start", L.fStart, -196, Edit(p, "KodoTimesRaidFormStart", 150, 26))
+    local dl = Edit(p, "KodoTimesRaidFormDeadline", 150, 26)
+    Label(p, L.fDeadline, fields.start, 170, -6)
+    dl:SetPoint("TOPLEFT", fields.start, "TOPLEFT", 250, 0)
+    dl.err = ErrText(p, dl)
+    dl.key = "deadline"
+    fields.deadline = dl
+    local hint = ns.Font(p, "body", 11, C.muted)
+    hint:SetPoint("TOPLEFT", dl, "TOPRIGHT", 10, -7)
+    hint:SetText(L.dateHint)
+
+    local tb = CreateFrame("Frame", "KodoTimesRaidFormTargets", p)
+    tb:SetSize(4 * 112, 30)
+    tb.glass = ns.Glass(tb, { radius = 8, alpha = 0.2, shadow = false })
+    tb.boxes = {}
+    for i, role in ipairs(ns.RaidCatalog.ROLES) do
+        local lab = ns.Font(tb, "body", 12, C.sub)
+        lab:SetPoint("LEFT", 6 + (i - 1) * 112, 0)
+        lab:SetText(L.roles[role])
+        local e = Edit(tb, "KodoTimesRaidFormTarget_" .. role, 38, 24)
+        e:SetPoint("LEFT", lab, "RIGHT", 4, 0)
+        e:SetMaxLetters(2)
+        e:SetScript("OnTextChanged", function() p:UpdateTotal() end)
+        tb.boxes[role] = e
+    end
+    Row("targets", L.fTargets, -246, tb)
+    tb.total = ns.Font(p, "body", 12, C.muted)
+    tb.total:SetPoint("LEFT", tb, "RIGHT", 10, 0)
+
+    local desc = Edit(p, "KodoTimesRaidFormDesc", 460, 84, true)
+    desc:SetMaxBytes(ns.Raid.DESC_MAX)
+    Row("desc", L.fDesc, -296, desc)
+
+    p.general = ns.Font(p, "bold", 12, C.kill)
+    p.general:SetPoint("TOPLEFT", p, "TOPLEFT", FX, -404)
+    p.draft = Button(p, L.saveDraft, 170, 32, "KodoTimesRaidFormDraft")
+    p.draft:SetPoint("TOPLEFT", p, "TOPLEFT", FX, -424)
+    p.draft:SetScript("OnClick", function() p:Submit("Draft") end)
+    p.publish = Button(p, L.publish, 150, 32, "KodoTimesRaidFormPublish", C.dungeon)
+    p.publish:SetPoint("LEFT", p.draft, "RIGHT", 10, 0)
+    p.publish:SetScript("OnClick", function() p:Submit("SignupsOpen") end)
+    p.cancel = Button(p, L.cancel, 110, 32, "KodoTimesRaidFormCancel")
+    p.cancel:SetPoint("LEFT", p.publish, "RIGHT", 10, 0)
+    p.cancel:SetScript("OnClick", function()
+        view.form = nil
+        Refresh()
+    end)
+
+    function p:Mark(key, msg)
+        local h = fields[key]
+        if not h then return end
+        h.invalid = msg or nil
+        h.err:SetText(msg or "")
+        h.glass.line:SetColor(msg and C.kill or C.edge, msg and 0.95 or 0.28)
+    end
+    function p:ClearMarks()
+        for key in pairs(fields) do self:Mark(key, nil) end
+        self.general:SetText("")
+    end
+    function p:SelectSize(size, keepTargets)
+        self.size = size
+        for s, b in pairs(sizeBox.buttons) do b:SetActive(s == size) end
+        if not keepTargets then
+            local t = ns.RaidCatalog.DefaultTargets(size) or {}
+            for role, e in pairs(tb.boxes) do e:SetText(tostring(t[role] or 0)) end
+        end
+        self:UpdateTotal()
+    end
+    function p:SelectRaid(id, withSize)
+        self.raid = id
+        for rid, b in pairs(raidBox.buttons) do b:SetActive(rid == id) end
+        local r = ns.RaidCatalog.Get(id)
+        if withSize and r then self:SelectSize(r.size) end
+    end
+    function p:UpdateTotal()
+        local sum = 0
+        for _, e in pairs(tb.boxes) do sum = sum + (tonumber(e:GetText()) or 0) end
+        tb.total:SetText(format(L.total, sum, tonumber(self.size) or 0))
+    end
+    -- what the form holds, as event data (start / deadline nil when they do not parse)
+    function p:Collect()
+        local t = {}
+        for role, e in pairs(tb.boxes) do
+            local txt = Trim(e:GetText())
+            t[role] = txt == "" and 0 or tonumber(txt) or -1
+        end
+        return {
+            name = Trim(fields.name:GetText()), raid = self.raid, size = self.size,
+            start = UI.ParseInput(fields.start:GetText()), deadline = UI.ParseInput(fields.deadline:GetText()),
+            targets = t, desc = desc:GetText() or "", status = self.status,
+        }
+    end
+    function p:Submit(status)
+        self:ClearMarks()
+        local data = self:Collect()
+        data.status = status
+        if self.rec and status == "Draft" and self.rec.data.status ~= "Draft" then data.status = self.rec.data.status end
+        local errs = ns.Raid.ValidateEvent(data) or {}
+        if not data.start and Trim(fields.start:GetText()) ~= "" then errs.start = L.badDate end
+        if not data.deadline and Trim(fields.deadline:GetText()) ~= "" then errs.deadline = L.badDate end
+        if next(errs) then
+            for key, msg in pairs(errs) do
+                if fields[key] then self:Mark(key, msg) else self.general:SetText(msg) end
+            end
+            return false
+        end
+        local rec, saveErrs = ns.Raid.Save("event", self.rec and self.rec.id, data, self.rec and self.rec.v)
+        if not rec then
+            for key, msg in pairs(saveErrs or {}) do
+                if fields[key] then self:Mark(key, msg) else self.general:SetText(msg) end
+            end
+            return false
+        end
+        view.selected, view.form = ns.Raid.Key("event", rec.id), nil
+        Refresh()
+        return true
+    end
+    -- fill the form: rec = nil for a new event
+    function p:Open(rec)
+        self.rec = rec
+        self:ClearMarks()
+        local d = rec and rec.data or {}
+        self.heading:SetText(rec and L.formEdit or L.formNew)
+        fields.name:SetText(d.name or "")
+        local now = ns.Raid.Now()
+        local start = tonumber(d.start)
+        if not start then   -- tomorrow 20:00
+            local t = date("*t", now + 86400)
+            start = time({ year = t.year, month = t.month, day = t.day, hour = 20, min = 0, sec = 0 })
+        end
+        fields.start:SetText(UI.FormatInput(start))
+        fields.deadline:SetText(UI.FormatInput(tonumber(d.deadline) or (start - 3600)))
+        desc:SetText(d.desc or "")
+        self.raid = nil
+        for _, b in pairs(raidBox.buttons) do b:SetActive(false) end
+        if d.raid then self:SelectRaid(d.raid, false) end
+        self.size = nil
+        for _, b in pairs(sizeBox.buttons) do b:SetActive(false) end
+        if d.size then
+            self:SelectSize(d.size, true)
+            for role, e in pairs(tb.boxes) do e:SetText(tostring((d.targets or {})[role] or 0)) end
+        else
+            for _, e in pairs(tb.boxes) do e:SetText("") end
+        end
+        self:UpdateTotal()
+        local published = rec and rec.data.status ~= "Draft"
+        self.draft:SetShown(not published)
+        self.publish:SetLabel(published and L.saveChanges or L.publish)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Overview tab
+---------------------------------------------------------------------------
+-- how many have signed up per role: the signups slice fills this in; nobody yet
+function UI.SignupCounts(rec) return {} end
+
+local function BuildOverview(panel)
+    local roster = Panel(panel, L.rosterState)
+    roster:SetPoint("TOPLEFT"); roster:SetPoint("TOPRIGHT"); roster:SetHeight(112)
+    roster.cells = {}
+    for i, role in ipairs(ns.RaidCatalog.ROLES) do
+        local cell = CreateFrame("Frame", nil, roster)
+        cell:SetSize(104, 52)
+        cell:SetPoint("TOPLEFT", 12 + (i - 1) * 110, -40)
+        ns.Glass(cell, { radius = 8, alpha = 0.45, shadow = false })
+        cell.name = ns.Font(cell, "bold", 13, C.text)
+        cell.name:SetPoint("TOPLEFT", 10, -8)
+        cell.name:SetText(L.roles[role])
+        cell.count = ns.Font(cell, "body", 14, C.sub)
+        cell.count:SetPoint("BOTTOMLEFT", 10, 8)
+        roster.cells[role] = cell
+    end
+    roster.total = ns.Font(roster, "title", 24, C.text, "CENTER")
+    roster.total:SetPoint("TOPRIGHT", -24, -38)
+    roster.totalLabel = ns.Font(roster, "body", 12, C.sub, "CENTER")
+    roster.totalLabel:SetPoint("TOP", roster.total, "BOTTOM", 0, -2)
+    roster.totalLabel:SetText(L.headcount)
+    roster.barBg = ns.Tex(roster, "ARTWORK", C.navy, 0.9)
+    roster.barBg:SetSize(120, 6)
+    roster.barBg:SetPoint("TOPRIGHT", -16, -86)
+    roster.bar = ns.Tex(roster, "OVERLAY", C.green, 0.9)
+    roster.bar:SetPoint("LEFT", roster.barBg, "LEFT")
+    roster.bar:SetHeight(6)
+    panel.roster = roster
+
+    local desc = Panel(panel, L.shortDesc)
+    desc:SetPoint("TOPLEFT", roster, "BOTTOMLEFT", 0, -10)
+    desc:SetPoint("BOTTOMRIGHT", panel, "BOTTOM", -6, 0)
+    desc.text = ns.Font(desc, "body", 13, C.text)
+    desc.text:SetPoint("TOPLEFT", 12, -36)
+    desc.text:SetPoint("BOTTOMRIGHT", -12, 10)
+    desc.text:SetWordWrap(true)
+    desc.text:SetJustifyV("TOP")
+    panel.desc = desc
+
+    local info = Panel(panel, L.raidInfo)
+    info:SetPoint("TOPLEFT", roster, "BOTTOM", 6, -10)
+    info:SetPoint("TOPRIGHT", roster, "BOTTOMRIGHT", 0, -10)
+    info:SetHeight(112)
+    info.zone = ns.Font(info, "body", 13, C.text)
+    info.zone:SetPoint("TOPLEFT", 14, -40)
+    info.size = ns.Font(info, "body", 13, C.text)
+    info.size:SetPoint("TOPLEFT", info.zone, "BOTTOMLEFT", 0, -8)
+    info.bosses = ns.Font(info, "body", 13, C.text)
+    info.bosses:SetPoint("LEFT", info.size, "RIGHT", 24, 0)
+    panel.info = info
+end
+
+local function ShowOverview(panel, rec)
+    local d = rec.data
+    local counts = UI.SignupCounts(rec) or {}
+    local have, size = 0, tonumber(d.size) or 0
+    for _, role in ipairs(ns.RaidCatalog.ROLES) do
+        local n, want = tonumber(counts[role]) or 0, tonumber((d.targets or {})[role]) or 0
+        have = have + n
+        local cell = panel.roster.cells[role]
+        cell.count:SetText(format("%d / %d", n, want))
+        cell.count:SetTextColor(unpack(want > 0 and n >= want and C.green or C.sub))
+    end
+    panel.roster.total:SetText(format("%d / %d", have, size))
+    panel.roster.bar:SetWidth(math.max(1, 120 * math.min(1, size > 0 and have / size or 0)))
+    local text = Trim(d.desc)
+    panel.desc.text:SetText(text ~= "" and Plain(text) or L.noDesc)
+    local r = ns.RaidCatalog.Get(d.raid) or {}
+    panel.info.zone:SetText(r.zone or "?")
+    panel.info.size:SetText(format(L.players, size))
+    panel.info.bosses:SetText(format(L.bosses, r.bosses or 0))
+end
+
+---------------------------------------------------------------------------
+-- Tabs and actions on screen
+---------------------------------------------------------------------------
+local function TabButton(parent, spec, name, w, h)
+    local b = Button(parent, spec.label, w, h, name)
+    b.spec = spec
+    if spec.soon then Soon(b) end
+    return b
+end
+
+function Layout()
+    local f = frame
+    -- main tabs, right-aligned in the header: Raidek first
+    local x = 0
+    for i = #tabs.main, 1, -1 do
+        local spec = tabs.main[i]
+        local b = f.mainTabButtons[spec.id]
+        if not b then
+            b = TabButton(f.mainTabBar, spec, "KodoTimesRaidMainTab_" .. spec.id, 118, 40)
+            if not spec.soon then b:SetScript("OnClick", function() view.mainTab = spec.id; Refresh() end) end
+            f.mainTabButtons[spec.id] = b
+        end
+        b:ClearAllPoints()
+        b:SetPoint("TOPRIGHT", f.mainTabBar, "TOPRIGHT", -x, 0)
+        x = x + 124
+    end
+    -- event tabs
+    x = 0
+    for _, spec in ipairs(tabs.event) do
+        local b = f.eventTabButtons[spec.id]
+        if not b then
+            b = TabButton(f.eventTabBar, spec, "KodoTimesRaidEventTab_" .. spec.id, 132, 30)
+            if not spec.soon then b:SetScript("OnClick", function() view.eventTab = spec.id; Refresh() end) end
+            f.eventTabButtons[spec.id] = b
+        end
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", f.eventTabBar, "TOPLEFT", x, 0)
+        x = x + 138
+    end
+    -- header actions, right-aligned
+    for _, spec in ipairs(actions) do
+        if not f.actionButtons[spec.id] then
+            local b = Button(f.header.actionBar, spec.label, 120, 30, "KodoTimesRaidAction_" .. spec.id, spec.tint)
+            b.spec = spec
+            b:SetScript("OnClick", function(self) if self.rec then spec.onClick(self.rec) end end)
+            f.actionButtons[spec.id] = b
+        end
+    end
+end
+
+local function ShowEventTab(rec)
+    local f = frame
+    local active = view.eventTab
+    local spec
+    for _, s in ipairs(tabs.event) do if s.id == active and not s.soon then spec = s end end
+    if not spec then active, spec = "overview", nil
+        for _, s in ipairs(tabs.event) do if s.id == "overview" then spec = s end end
+    end
+    for id, b in pairs(f.eventTabButtons) do b:SetActive(id == active and not b.soon) end
+    for id, panel in pairs(f.eventPanels) do panel:SetShown(id == active) end
+    if not spec then return end
+    local panel = f.eventPanels[spec.id]
+    if not panel then
+        panel = CreateFrame("Frame", nil, f.eventBody)
+        panel:SetAllPoints(f.eventBody)
+        if spec.build then spec.build(panel) end
+        f.eventPanels[spec.id] = panel
+    end
+    panel:Show()
+    if spec.show then spec.show(panel, rec) end
+end
+
+---------------------------------------------------------------------------
+-- Views
+---------------------------------------------------------------------------
+local function ShowView(which)
+    frame.emptyView:SetShown(which == "empty")
+    frame.detail:SetShown(which == "detail")
+    frame.form:SetShown(which == "form")
+end
+
+function ShowEmpty(text)
+    ShowView("empty")
+    frame.emptyView.text:SetText(text)
+end
+
+function ShowForm(rec)
+    if not IsOfficer() then return end
+    view.form = { rec = rec }
+    ShowView("form")
+    frame.form:Open(rec)
+end
+
+local STATUS_COLOR = { Draft = C.muted, SignupsOpen = C.green }
+
+function ShowDetail(rec)
+    local f = frame
+    ShowView("detail")
+    local d, hd = rec.data, f.header
+    local r = ns.RaidCatalog.Get(d.raid) or {}
+    hd.icon:SetTexture(r.icon)
+    hd.name:SetText(Plain(d.name))
+    hd.when:SetText(UI.FormatWhen(d.start) .. "     " .. format(L.players, tonumber(d.size) or 0))
+    local sc = STATUS_COLOR[d.status] or C.sub
+    hd.status:Set(ns.Raid.STATUS[d.status] or tostring(d.status), sc, sc, 0.18, sc, 0.6)
+    hd.status.statusKey = d.status
+    hd.deadline:SetText(format(L.deadline, UI.FormatWhen(d.deadline)))
+    if rec.conflict then
+        local lost = rec.conflict
+        local lostWhat = lost.deleted and L.conflictDeleted or Plain(lost.data and lost.data.name or "?")
+        hd.conflict:Set(L.conflict, C.kill, C.kill, 0.2, C.kill, 0.7)
+        hd.conflict.tip = { L.conflict, L.conflictTip,
+            format(L.conflictKept, Plain(rec.author), UI.FormatWhen(rec.ts)),
+            format(L.conflictLost, Plain(lost.author), UI.FormatWhen(lost.ts)) .. ": " .. lostWhat, L.conflictHint }
+        hd.conflict:Show()
+    else
+        hd.conflict.tip = nil
+        hd.conflict:Hide()
+    end
+    -- actions: officer ones only for officers
+    local officer, x = IsOfficer(), 0
+    for i = #actions, 1, -1 do
+        local spec = actions[i]
+        local b = f.actionButtons[spec.id]
+        local shown = (not spec.officer or officer) and (not spec.shown or spec.shown(rec))
+        b.rec = rec
+        b:SetShown(shown and true or false)
+        if shown then
+            b:ClearAllPoints()
+            b:SetPoint("TOPRIGHT", hd.actionBar, "TOPRIGHT", -x, 0)
+            x = x + 128
+        end
+    end
+    ShowEventTab(rec)
+end
+
+local function SyncLine()
+    local st = ns.RaidSync.Status()
+    frame.syncText:SetText(L.state[st.state] or L.state.idle)
+    frame.syncText:SetTextColor(unpack(st.state == "noSource" and C.loot or st.state == "synced" and C.green or C.sub))
+    frame.lastSyncText:SetText(st.lastSync and format(L.lastSync, UI.FormatWhen(st.lastSync)) or L.never)
+    frame.syncState = st.state
+end
+
+-- the raids still to come (and those started in the last 6 hours)
+local function Upcoming()
+    local now, list = ns.Raid.Now(), {}
+    for _, rec in ipairs(ns.Raid.List("event")) do
+        if (tonumber(rec.data.start) or 0) >= now - 6 * 3600 then list[#list + 1] = rec end
+    end
+    return list
+end
+
+function Refresh()
+    local f = frame
+    if not f or not f:IsShown() then return end
+    local officer, inGuild = IsOfficer(), ns.Raid.Bucket() ~= nil
+    f.newButton:SetShown(officer and inGuild)
+    for id, b in pairs(f.mainTabButtons) do b:SetActive(id == view.mainTab and not b.soon) end
+    SyncLine()
+    -- another main tab (a later slice's): its own panel instead of the raid list and page
+    local mainSpec
+    for _, s in ipairs(tabs.main) do if s.id == view.mainTab and s.id ~= "raids" and not s.soon then mainSpec = s end end
+    f.side:SetShown(not mainSpec)
+    f.content:SetShown(not mainSpec)
+    for id, panel in pairs(f.mainPanels) do panel:SetShown(mainSpec and id == mainSpec.id or false) end
+    if mainSpec then
+        local panel = f.mainPanels[mainSpec.id]
+        if not panel then
+            panel = CreateFrame("Frame", nil, f)
+            panel:SetPoint("TOPLEFT", 14, -HEAD_H - 8)
+            panel:SetPoint("BOTTOMRIGHT", -14, 14)
+            if mainSpec.build then mainSpec.build(panel) end
+            f.mainPanels[mainSpec.id] = panel
+        end
+        panel:Show()
+        if mainSpec.show then mainSpec.show(panel) end
+        return
+    end
+
+    local list = inGuild and Upcoming() or {}
+    local selectedRec
+    for i, row in ipairs(f.rows) do
+        local rec = list[i]
+        if rec then
+            local d = rec.data
+            local r = ns.RaidCatalog.Get(d.raid) or {}
+            row.key = ns.Raid.Key("event", rec.id)
+            row.icon:SetTexture(r.icon)
+            row.name:SetText(Plain(d.name))
+            row.when:SetText(UI.FormatWhen(d.start))
+            row.size:SetText(format(L.players, tonumber(d.size) or 0))
+            row.flag:SetText(rec.conflict and "!" or (d.status == "Draft" and "•" or ""))
+            local sel = row.key == view.selected
+            row.glass.line:SetColor(sel and C.gold or C.edge, sel and 0.9 or 0.28)
+            row:Show()
+        else
+            row.key = nil
+            row:Hide()
+        end
+    end
+    for _, rec in ipairs(list) do
+        if ns.Raid.Key("event", rec.id) == view.selected then selectedRec = rec end
+    end
+    f.moreText:SetText(#list > ROWS and format(L.more, #list - ROWS) or "")
+    f.emptyText:SetText(#list == 0 and (not inGuild and L.noGuild or (L.empty .. "\n" .. (officer and L.emptyOfficer or L.emptyMember))) or "")
+    f.listed = list
+
+    if view.form and officer and inGuild then
+        ShowView("form")
+    elseif selectedRec then
+        view.form = nil
+        ShowDetail(selectedRec)
+    else
+        view.form = nil
+        ShowEmpty(not inGuild and L.noGuild or #list > 0 and L.pick or L.empty)
+    end
+    if f.confirm:IsShown() and not selectedRec then f.confirm:Hide() end
+end
+UI.Refresh = function() if frame then Refresh() end end
+
+local function Build()
+    local f = CreateFrame("Frame", "KodoTimesRaidFrame", UIParent)
+    frame = f
+    f:SetFrameStrata("HIGH")
+    f:SetToplevel(true)
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:SetResizable(true)
+    if f.SetResizeBounds then f:SetResizeBounds(MIN_W, MIN_H, MAX_W, MAX_H)
+    elseif f.SetMinResize then f:SetMinResize(MIN_W, MIN_H); f:SetMaxResize(MAX_W, MAX_H) end
+    f:EnableMouse(true)
+    ns.Glass(f, { radius = 16, alpha = 0.94, edge = 0.4 })
+    f.slice = ns.Slice(f, "glow", 0.5, "BACKGROUND", -6):Fit(f, 40, 0)
+    f.slice:SetColor(C.violet, 0.06)
+    RestorePos()
+
+    BuildHeader(f)
+    BuildSidebar(f)
+    BuildContent(f)
+    BuildForm(f)
+
+    -- resize from the bottom-right corner; size and place are saved when let go
+    local grip = CreateFrame("Button", "KodoTimesRaidResize", f)
+    grip:SetSize(18, 18)
+    grip:SetPoint("BOTTOMRIGHT", -4, 4)
+    grip.tex = ns.Tex(grip, "OVERLAY", C.edge, 0.35)
+    grip.tex:SetAllPoints()
+    grip:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
+    grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); SavePos() end)
+    f.grip = grip
+
+    f:SetScript("OnShow", function() Refresh() end)
+    f:SetScript("OnHide", function() f:StopMovingOrSizing(); f.confirm:Hide() end)
+    if UISpecialFrames then table.insert(UISpecialFrames, "KodoTimesRaidFrame") end   -- Esc closes it
+    f:Hide()
+    Layout()
+end
+
+-- /kodo raid and the minimap button
+function UI.Toggle()
+    if not ns.Raid.Ready() then return end
+    if not frame then Build() end
+    if frame:IsShown() then frame:Hide() else frame:Show() end
+end
+function UI.Frame() return frame end
+
+---------------------------------------------------------------------------
+-- Built-in tabs and actions
+---------------------------------------------------------------------------
+UI.RegisterTab("main", { id = "raids", label = "Raidek", order = 10 })
+UI.RegisterTab("main", { id = "roster", label = "Roster", order = 20, soon = true })
+UI.RegisterTab("main", { id = "tactics", label = "Taktikák", order = 30, soon = true })
+UI.RegisterTab("event", { id = "overview", label = "Áttekintés", order = 10, build = BuildOverview, show = ShowOverview })
+UI.RegisterTab("event", { id = "roster", label = "Roster", order = 30, soon = true })
+UI.RegisterTab("event", { id = "buffs", label = "Buffok", order = 40, soon = true })
+UI.RegisterTab("event", { id = "info", label = "Infó / Taktika", order = 50, soon = true })
+
+UI.RegisterAction({ id = "edit", label = "Szerkesztés", order = 10, officer = true,
+    onClick = function(rec) ShowForm(rec) end })
+UI.RegisterAction({ id = "delete", label = "Törlés", order = 20, officer = true, tint = C.ink,
+    onClick = function(rec)
+        local cf = frame.confirm
+        cf.text:SetText(format(L.confirmDelete, Plain(rec.data.name)))
+        cf.yes:SetScript("OnClick", function()
+            cf:Hide()
+            ns.Raid.Delete("event", rec.id, rec.v)
+            view.selected = nil
+            Refresh()
+        end)
+        cf:Show()
+    end })
+
+ns.Raid.OnChange(function() UI.Refresh() end)
+
+---------------------------------------------------------------------------
+-- Minimap button
+---------------------------------------------------------------------------
+local mini
+local function PlaceMini()
+    local ui = Saved()
+    local a = math.rad(tonumber(ui.minimapAngle) or 200)
+    local parent = mini:GetParent()
+    local r = ((parent and parent.GetWidth and tonumber(parent:GetWidth()) or 140) / 2) + 10
+    mini:ClearAllPoints()
+    mini:SetPoint("CENTER", parent, "CENTER", math.cos(a) * r, math.sin(a) * r)
+end
+
+local function DragMini()
+    local parent = mini:GetParent()
+    local mx, my = parent:GetCenter()
+    local scale = parent:GetEffectiveScale() or 1
+    local cx, cy = GetCursorPosition()
+    cx, cy = cx / scale, cy / scale
+    local ui = ns.Raid.UI()
+    if ui and mx and my then
+        ui.minimapAngle = floor(math.deg(math.atan2(cy - my, cx - mx)) % 360 + 0.5)
+        PlaceMini()
+    end
+end
+
+-- after ADDON_LOADED (Pals.lua): the minimap button at its saved angle
+function UI.Init()
+    if mini or not ns.Raid.Ready() then return end
+    mini = CreateFrame("Button", "KodoTimesRaidMinimapButton", Minimap or UIParent)
+    mini:SetSize(32, 32)
+    mini:SetFrameStrata("MEDIUM")
+    mini:SetFrameLevel(8)
+    mini.bg = ns.Circle(mini, "BACKGROUND")
+    mini.bg:SetAllPoints()
+    mini.bg:SetVertexColor(C.glass[1], C.glass[2], C.glass[3], 0.9)
+    mini.icon = Icon(mini, 20, "Interface\\Icons\\Ability_Mount_Kodo_01")
+    mini.icon:SetPoint("CENTER")
+    mini.ring = ns.Img(mini, "circlering", "OVERLAY", nil, C.gold, 0.9)
+    mini.ring:SetAllPoints()
+    mini:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    mini:RegisterForDrag("LeftButton")
+    mini:SetScript("OnClick", function() UI.Toggle() end)
+    mini:SetScript("OnDragStart", function(self) self:SetScript("OnUpdate", DragMini) end)
+    mini:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil); DragMini() end)
+    mini:SetScript("OnEnter", function(self) Tip(self, { L.minimapTip, L.minimapHint }) end)
+    mini:SetScript("OnLeave", HideTip)
+    PlaceMini()
+    UI.minimap = mini
+end
