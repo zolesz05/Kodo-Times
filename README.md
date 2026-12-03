@@ -86,7 +86,7 @@ A világtérképen a társakat kis, kasztszínű pontok jelzik. Rámutatáskor n
 
 ## Raid Management (raidszervezés)
 
-A 0.11.0 óta a Kodo Times-ban magyar nyelvű raidszervező ablak is van. A `/kodo raid` paranccsal vagy a minimap gombbal (kodo-ikon) nyitható és zárható. Az ablak a fejlécénél fogva mozgatható, a jobb alsó sarkánál átméretezhető. A helye, a mérete és a minimap gomb helye megmarad.
+A 0.11.0 óta a Kodo Times-ban magyar nyelvű raidszervező ablak is van. A `/kodo raid` paranccsal vagy a minimap gombbal (kodo-ikon) nyitható és zárható. Az ablak a fejlécénél fogva mozgatható, a jobb alsó sarkánál átméretezhető. A helye, a mérete és a minimap gomb helye megmarad. A 0.11.3 óta az ablak a látványterv Horda-stílusát követi: sötét üveg, bronz keretek és panelcímek, vörös fény, vörös fő gombok és aktív fülek; a fejlécben *Kodo Times*, alatta *Guild Raid Manager*.
 
 - **Raidek fül:** bal oldalt a **Közelgő raidek** és a **Korábbi raidek** (a lemondott, a befejezett és a kezdésük után 6 órával még meg nem jelölt események) lenyitható listája, egyszerre az egyik nyitva. Alattuk a szinkron állapota, az utolsó sikeres szinkron ideje és az **Újraszinkronizálás** gomb. Jobb oldalt a kiválasztott esemény adatlapja: státusz (*Vázlat*, *Jelentkezés nyitva*, *Jelentkezés lezárva*, *Lemondva* vagy *Befejezve*), határidő, valamint az **Áttekintés** a role-célokkal, a rövid leírással és a raid adataival.
 - **Eseményt csak officer hoz létre, szerkeszt és töröl.** Amíg nincs rangbeállítás, ez csak a Guild Master (rank 0). Másnál nem jelenik meg az *Új raid esemény*, a *Szerkesztés* és a *Törlés* gomb, és a tőle érkező eseményt, módosítást vagy törlést a többi kliens eldobja.

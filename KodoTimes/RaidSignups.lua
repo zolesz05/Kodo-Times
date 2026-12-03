@@ -193,7 +193,7 @@ local function BuildBar(bar)
     menu:SetPoint("BOTTOMLEFT", role, "TOPLEFT", 0, 2)
     menu:SetFrameLevel((bar:GetFrameLevel() or 1) + 30)
     menu:EnableMouse(true)
-    ns.Glass(menu, { radius = 8, alpha = 0.96, shadow = false })
+    menu.glass = W.Glass(menu, { radius = 8, alpha = 0.96, shadow = false })
     for i, r in ipairs(S.ROLES) do
         local b = W.Button(menu, L.roles[r], 132, 26, "KodoTimesRaidSignupRole_" .. r)
         b:SetPoint("TOP", 0, -4 - (i - 1) * 28)
@@ -231,7 +231,7 @@ local function BuildBar(bar)
     end
     local specs = {
         { "attend", L.attend, 120, "Attending", GREEN }, { "tentative", L.tentative, 80, "Tentative" },
-        { "decline", L.decline, 100, "Declined" }, { "withdraw", L.withdraw, 120, "Withdrawn", C.ink },
+        { "decline", L.decline, 100, "Declined" }, { "withdraw", L.withdraw, 120, "Withdrawn", C.hordeDeep },
     }
     bar.buttons = {}
     local prev

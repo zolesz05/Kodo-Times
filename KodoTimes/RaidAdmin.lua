@@ -224,7 +224,7 @@ UI.RegisterAction({ id = "close", label = L.close, tip = L.closeTip, order = 30,
 UI.RegisterAction({ id = "reopen", label = L.reopen, tip = L.reopenTip, order = 31, row = 2, width = 104, officer = true,
     shown = function(rec) return Admin.CanStep(rec, "SignupsOpen") end, onClick = Step("SignupsOpen") })
 UI.RegisterAction({ id = "cancel", label = L.cancel, tip = L.cancelTip, order = 32, row = 2, width = 104, officer = true,
-    tint = C.ink, shown = function(rec) return Admin.CanStep(rec, "Cancelled") end,
+    tint = C.hordeDeep, shown = function(rec) return Admin.CanStep(rec, "Cancelled") end,
     onClick = function(rec)
         UI.Confirm(format(L.confirmCancel, W.Plain(rec.data.name)), L.cancel, function()
             Admin.SetStatus(rec.id, "Cancelled", rec.v)
@@ -253,7 +253,7 @@ local function BuildSettings(panel)
         row.box = CreateFrame("Frame", nil, row)
         row.box:SetSize(20, 20)
         row.box:SetPoint("LEFT", 0, 0)
-        row.box.glass = ns.Glass(row.box, { radius = 5, alpha = 0.6, shadow = false })
+        row.box.glass = W.Glass(row.box, { radius = 5, alpha = 0.6, shadow = false })
         row.mark = ns.Tex(row.box, "OVERLAY", C.gold, 0.95)
         row.mark:SetPoint("TOPLEFT", 5, -5)
         row.mark:SetPoint("BOTTOMRIGHT", -5, 5)
@@ -310,7 +310,7 @@ local function ShowSettings(panel)
             local editable = gm and r.index ~= 0
             if editable then row:Enable() else row:Disable() end
             row:SetAlpha(editable and 1 or 0.6)
-            row.box.glass.line:SetColor(row.checked and C.gold or C.edge, row.checked and 0.85 or 0.4)
+            row.box.glass.line:SetColor(row.checked and C.gold or C.bronze, row.checked and 0.85 or 0.4)
             row:Show()
         else
             row.rank, row.checked = nil, nil
