@@ -3,7 +3,8 @@
 The catalogue and its default role targets, KodoTimesDB.raid (schema 1, per realm and guild), event validation and the
 marked form fields, who is an officer (rank 0 until a config names more ranks) and that a member's event, edit or
 tombstone from the guild is dropped, /kodo raid vs /kodo raidhir, the minimap button, the saved window place and size
-after a /reload, the greyed-out "Hamarosan" tabs, that the window is Hungarian and drawn with Theme.lua only.
+after a /reload, that the window is Hungarian and drawn with Theme.lua only. 0.12.0: Roster, Buffok, Taktikák and
+Infó / Taktika are no longer greyed out with "Hamarosan" (they were until 0.11.4).
 0.11.3: the expected end and the invite time (form defaults, marks, save, edit, Raid infó, RaidSync encoding) and that
 events saved without them still validate, list and sync.
 0.11.4: the Horde style: dark glass, bronze edges and titles, Horde red glow, primary buttons and active tabs, no violet,
@@ -420,24 +421,41 @@ check(g.KodoTimesRaidFrame.GetWidth(g.KodoTimesRaidFrame) == 1600 and g.KodoTime
       'a saved size out of bounds was not clamped')
 
 # ---------------------------------------------------------------------------------------------------------------
-# Roster, Buffok, Taktikák, Infó / Taktika: greyed out, do nothing, "Hamarosan" on hover
+# Roster, Buffok, Taktikák, Infó / Taktika: no longer "Hamarosan" (0.12.0: RaidRoster.lua, RaidBuffs.lua,
+# RaidTactics.lua): enabled, no Hamarosan tooltip, and a click opens them (what they show: tools/check_raid_roster.py,
+# check_raid_buffs.py, check_raid_tactics.py)
 lua, g, ns = client(saved=saved)
 g.SlashCmdList.KODOTIMES('raid')
 g.Click(g.KodoTimesRaidRow1)
-for name, label in [('KodoTimesRaidMainTab_roster', 'Roster'), ('KodoTimesRaidMainTab_tactics', 'Taktikák'),
-                    ('KodoTimesRaidEventTab_roster', 'Roster'), ('KodoTimesRaidEventTab_buffs', 'Buffok'),
-                    ('KodoTimesRaidEventTab_info', 'Infó / Taktika')]:
+f = g.KodoTimesRaidFrame
+for name, label, where, tab in [('KodoTimesRaidEventTab_roster', 'Roster (0/20)', 'eventPanels', 'roster'),
+                                ('KodoTimesRaidEventTab_buffs', 'Buffok', 'eventPanels', 'buffs'),
+                                ('KodoTimesRaidEventTab_info', 'Infó / Taktika', 'eventPanels', 'info'),
+                                ('KodoTimesRaidMainTab_roster', 'Roster', 'mainPanels', 'roster'),
+                                ('KodoTimesRaidMainTab_tactics', 'Taktikák', 'mainPanels', 'tactics')]:
     b = g[name]
-    check(b is not None and b.label.__text == label, f'{name} is missing or not labelled {label}')
+    check(b is not None, f'{name} is missing')
     if b is None:
         continue
-    check(b.__enabled is False and b.__alpha < 1, f'{label} ({name}) is not greyed out and disabled')
-    check(b.__scripts.OnClick is None, f'{label} ({name}) has an OnClick')
+    if where == 'eventPanels':
+        g.Click(g.KodoTimesRaidMainTab_raids)
+    check(b.__enabled is not False and b.__alpha == 1 and not b.soon, f'{label} ({name}) is still greyed out')
+    check(b.__scripts.OnClick is not None, f'{label} ({name}) has no OnClick')
     g.tooltip.lines = lua.table()
     g.Run(b, 'OnEnter')
-    check(list(g.tooltip.lines.values()) == ['Hamarosan'], f'{label} ({name}) tooltip is {list(g.tooltip.lines.values())}')
+    check('Hamarosan' not in list(g.tooltip.lines.values()), f'{label} ({name}) still says Hamarosan')
     g.Click(b)
-check(g.KodoTimesRaidFrame.detail.__shown and g.KodoTimesRaidFrame.side.__shown, 'a greyed-out tab changed the view')
+    check(b.label.__text == label, f'{name} is labelled {b.label.__text!r}, not {label!r}')
+    panel = f[where][tab]
+    check(panel is not None and panel.__shown, f'clicking {label} ({name}) did not open it')
+    fill = b.glass.fill[1].__vertex
+    check(fill is not None and [round(x * 255) for x in fill.values()] == [round(ns.C.horde[i] * 255) for i in (1, 2, 3)],
+          f'{label} is not the active tab')
+    if where == 'mainPanels':
+        check(not f.side.__shown and not f.content.__shown, f'{label} left the raid list and page on screen')
+g.Click(g.KodoTimesRaidMainTab_raids)
+g.Click(g.KodoTimesRaidEventTab_overview)
+check(f.detail.__shown and f.side.__shown and f.eventPanels.overview.__shown, 'back on Raidek / Áttekintés the page is not shown')
 check(g.KodoTimesRaidEventTab_overview.__enabled and g.KodoTimesRaidMainTab_raids.__enabled, 'Áttekintés or Raidek is disabled')
 
 # the overview: role targets, the short description (a "|" shown as typed), raid info
@@ -691,6 +709,17 @@ if len(HORDE) == 5:
     g.Click(g.KodoTimesRaidRow1)
     g.Click(g.KodoTimesRaidSignupRole)
     g.Click(g.KodoTimesRaidEventTab_signups)
+    # 0.12.0: the roster editor (a player picked and put in a team), Buffok, Infó / Taktika and the two main tabs
+    g.Click(g.KodoTimesRaidEventTab_roster)
+    g.KodoTimesRaidRosterName.SetText(g.KodoTimesRaidRosterName, 'Tag')
+    g.Click(g.KodoTimesRaidRosterAdd)
+    g.Click(g.KodoTimesRaidRosterTeam_1)
+    g.Click(g.KodoTimesRaidEventTab_buffs)
+    g.Click(g.KodoTimesRaidEventTab_info)
+    g.Click(g.KodoTimesRaidMainTab_roster)
+    g.Click(g.KodoTimesRaidMainTab_tactics)
+    g.Click(g.KodoTimesRaidTacticsRaid_onyxia)
+    g.Click(g.KodoTimesRaidMainTab_raids)
     g.Click(g.KodoTimesRaidEventTab_overview)
     for button in (g.KodoTimesRaidRow1, g.KodoTimesRaidNew):
         g.Run(button, 'OnEnter')
@@ -753,7 +782,7 @@ if len(HORDE) == 5:
 
 # and in the source: no arcane-glass colour named in the raid window's files
 NOT_HORDE_SRC = re.compile(r'\bC\.(' + '|'.join(NOT_HORDE) + r')\b')
-for name in ('RaidUI.lua', 'RaidSignups.lua', 'RaidAdmin.lua'):
+for name in ('RaidUI.lua', 'RaidSignups.lua', 'RaidAdmin.lua', 'RaidRoster.lua', 'RaidBuffs.lua', 'RaidTactics.lua'):
     code = '\n'.join(line.split('--')[0] for line in (ADDON / name).read_text(encoding='utf-8').splitlines())
     used = sorted({m.group(0) for m in NOT_HORDE_SRC.finditer(code)})
     check(not used, f'{name} uses {used}')
@@ -766,7 +795,7 @@ if failures:
 print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); KodoTimesDB.raid schema 1 per realm/guild, '
       'kept after reload; bad events not saved, fields marked; only rank 0 (or a configured rank) is an officer, '
       "a member's event/edit/tombstone dropped; /kodo raid toggles the window, /kodo raidhir the news; minimap "
-      'button, window place and size saved and restored; Roster/Buffok/Taktikák/Infó greyed out with Hamarosan; '
+      'button, window place and size saved and restored; Roster/Buffok/Taktikák/Infó active, no Hamarosan; '
       'Hungarian (header Kodo Times / Guild Raid Manager), Theme.lua only; end / invite pre-filled (start + 3 h, '
       'start - 15 min), marked when bad, saved, edited, shown in Raid infó, round-tripped and received; events without '
       'them still valid, listed and synced; Horde style: red glow, bronze edges and titles, red primary buttons and '

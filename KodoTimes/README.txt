@@ -1,4 +1,4 @@
-Kodo Times 0.11.4 - WoW Forever (Interface 16001)
+Kodo Times 0.12.0 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -32,6 +32,7 @@ MIRŐL SZÓL
   (Szintlépés - a kerek és a 60-as szint is -, Halál - a legendás halálhír is -, Szakma, Kék craft, Epic craft,
   Epic loot). Ez csak a nálad megjelenő híreket szűri (felugró ablak, chatsor, hang): a haverok a te ilyen híreidet
   ugyanúgy megkapják. A kikapcsolt időben jött hírek visszakapcsolás után sem jönnek elő; a /kodo test mindig mindet mutatja.
+  Ugyanitt a "Raid-beosztás" (0.12.0): a saját raidbeosztásod híre (lásd RAID MANAGEMENT, Beosztás hír).
   A szövegek a Lines.lua fájlban vannak: bátran írjátok át / bővítsétek.
 
 CLASS-LEGENDÁK
@@ -68,8 +69,9 @@ RAID MANAGEMENT (0.11.0)
   - Raidek: bal oldalt a Közelgő raidek és a Korábbi raidek lenyitható listája (egyszerre az egyik van nyitva; a
     korábbiak a lemondott, a befejezett és a kezdésük után 6 órával még meg nem jelölt események), alatta a szinkron állapota, az utolsó sikeres szinkron ideje és
     az Újraszinkronizálás gomb. Jobb oldalt a kiválasztott esemény: státusz (Vázlat / Jelentkezés nyitva / Jelentkezés
-    lezárva / Lemondva / Befejezve), határidő, Áttekintés (Roster állapot: a jelentkezők a role-célokhoz képest,
-    létszám, rövid leírás, raid infó, alul a jelentkezősáv) és Jelentkezők (N).
+    lezárva / Lemondva / Befejezve), határidő, Áttekintés (Roster állapot: a roster csapatai, roster nélkül a
+    jelentkezők a role-célokhoz képest, létszám; Raid buff lefedettség, raid infó a Taktika megnyitása és Bossok (N)
+    gombbal, rövid leírás, alul a jelentkezősáv), Jelentkezők (N), Roster (x/méret), Buffok és Infó / Taktika.
   - Eseményt csak officer hoz létre, szerkeszt és töröl. Amíg nincs rangbeállítás, ez csak a Guild Master (rank 0).
   - Beállítások fül: a guild rangjai jelölőnégyzettel. A Guild Master bejelöli, mely rangok officerek (a változás
     azonnal eljut minden guildtaghoz, és minden kliens csak a Guild Mastertől fogadja el); másnak csak olvasható.
@@ -100,7 +102,25 @@ RAID MANAGEMENT (0.11.0)
   - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma. Felül a role-összesítő (Tank, Gyógyító, DPS a
     célokhoz képest, a DPS cél = közelharci + távolsági; a "Jön" és a "Talán" számít, a "Nem jön" és a visszavont
     nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető).
-  - A Roster, Buffok, Taktikák és Infó / Taktika még szürke ("Hamarosan").
+  - Roster (0.12.0): az esemény Roster (x/méret) fülén az officer összeállítja a csapatokat (méret / 5 csapat, egyenként
+    legfeljebb 5 fő) és a tartalékot. Bal oldalt a még be nem osztott Jön / Talán jelentkezők; a Név mezőbe írva és
+    Felvétel gombbal bármelyik guildtag felvehető, jelentkezés nélkül is (a nem guildtag nem). A kijelölt játékos
+    szerepe (Tank / Gyógyító / DPS) és csapata (1-8, Tartalék) gombbal állítható, Eltávolítás kiveszi; a változás csak
+    a Mentés gombbal megy el a guildnek (Elvetés: vissza a mentetthez). Másnak a fül csak olvasható. A tag szerzőjű
+    rostert minden kliens eldobja, a vázlat rosterét csak az officerek látják. A roster csak tájékoztató: a játékbeli
+    raidcsoportot nem állítja, és a jelentkezést sem módosítja.
+  - Beosztás hír (0.12.0): ha egy közelgő, publikált raidnél bekerülsz egy csapatba, csapatot váltasz, tartalékba
+    kerülsz vagy kikerülsz, "RAIDBEOSZTÁS" felugró hír jön (változatonként egyszer; múltbeli raidnél, vázlatnál, a
+    Kodo Times kikapcsolva vagy a "Raid-beosztás" kapcsoló kikapcsolva nem). A Közelgő raidek során "Beosztva" (vagy
+    "Tartalék") jelvény, a jelentkezősávban "Beosztva: 2. csapat · Tank" vagy "Tartalék" felirat.
+  - Roster fő fül: a kiválasztott (kiválasztás nélkül a következő publikált) raid csapatai és tartaléka, csak olvasható.
+  - Buffok (0.12.0): a Buffok fül és az Áttekintés "Raid buff lefedettség" blokkja a roster csapataiból, roster nélkül
+    a Jön és Talán jelentkezőkből mutatja, mely raidbuffok vannak meg (Megvan), melyek talentfüggők (Valószínű; a
+    Leader of the Pack csak DPS-szerepű druidától) és melyek hiányoznak (Hiányzik). A totemek és a blessingek a saját
+    frakciódnál, a másikéi csak akkor látszanak, ha van, aki adja.
+  - Taktika (0.12.0): az Infó / Taktika fül és a Taktikák fő fül. Onyxia's Lair: a három fázis szerepenkénti
+    teendőkkel, a Szükséges lista és saját rajzolású vázlat a teremről ("Classic alapján, WoW Forever-ben eltérhet").
+    A Barrow Deeps és a Hyjal Summit taktikája és bossnevei még üresek: "Még nincs taktika".
   - Az adatok guildenként és realmenként külön mentődnek (KodoTimesDB.raid).
 
 KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
@@ -112,7 +132,7 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        Role-célok piros, nem mentődik. A határidőt a kezdés utánra tenni: a Határidő piros. Javítás után Mentés
        vázlatként: a listában megjelenik, "Vázlat" pirula.
     4. Szerkesztés -> Publikálás: "Jelentkezés nyitva". Törlés -> Mégse: marad; Törlés -> Törlés: eltűnik.
-    5. A Roster, Buffok, Taktikák és Infó / Taktika gomb szürke, egér rá: "Hamarosan", kattintásra nem történik semmi.
+    5. A Roster, Buffok, Taktikák és Infó / Taktika gomb használható (0.12.0 óta nem "Hamarosan").
     6. A guild chatben semmi nem jelenik meg a szinkron miatt.
   Member (nem GM guildtag, egy másik gépen / karakterrel):
     1. Nincs Új raid esemény gomb, és az eseményen nincs Szerkesztés / Törlés.
@@ -160,6 +180,21 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        "Guild Raid Manager". Az aktív fül (Raidek, Áttekintés) vörös, az Új raid esemény és a Publikálás gomb vörös, a
        panelcímek (Roster állapot, Rövid leírás, Raid infó, Officer-rangok) bronz színűek. Sehol nincs lila vagy kék fény.
     2. /kodo test, a térkép és a beállítópanel (Beállítások > AddOns > Kodo Times) színei nem változtak.
+  Roster, beosztás hír, buffok, taktika (0.12.0; frissítés után a klienst teljesen újra kell indítani):
+    1. GM: egy publikált esemény Roster fülén a Member jelentkezése bal oldalt; rákattintva, majd 2: a 2. csapatban
+       van. A Név mezőbe egy jelentkezés nélküli guildtag neve, Felvétel: a Tartalékba kerül; egy kitalált név: "...
+       nem guildtag." Egy csapatba a 6. főt rakva: "Egy csapatban legfeljebb 5 fő lehet." Mentés: a fül címe
+       Roster (x/méret), az Áttekintés Roster állapota a csapatokat számolja.
+    2. Member: pár mp-en belül "RAIDBEOSZTÁS" felugró hír; a Közelgő raidek során "Beosztva" jelvény, a
+       jelentkezősávban "Beosztva: 2. csapat · <szerep>". A Roster fülön nincs szerkesztőgomb. A GM átrakja a 3.
+       csapatba, majd a tartalékba, majd kiveszi: mindegyikről egy hír, a jelvény "Tartalék", majd eltűnik.
+    3. Buffok fül és az Áttekintés "Raid buff lefedettség" blokkja: a beosztottak (roster nélkül a Jön / Talán
+       jelentkezők) classai szerint Megvan / Valószínű / Hiányzik.
+    4. Onyxia's Lair esemény: Bossok (1) és Taktika megnyitása az Infó / Taktika fülre visz: a vázlatkép betöltődik
+       (nem zöld vagy üres négyzet), alatta a Szükséges lista, jobbra a három fázis (egérgörgővel görgethető).
+       Barrow Deeps és Hyjal Summit: "Még nincs taktika".
+    5. Az ablakot a legkisebbre (760x520) húzva az Áttekintés blokkjai nem lógnak egymásba vagy ki az ablakból
+       (ami nem fér el, levágódik).
 
 TUDNIVALÓK
   - Dungeonban / raidben harc közben a játék korlátozhatja az addon-üzeneteket; ilyenkor a hír
@@ -323,3 +358,14 @@ TUDNIVALÓK
 0.11.4: A Raid Management ablak a látványterv Horda-stílusában: sötét üveg, bronz keretek és panelcímek, vörös fény,
         vörös Új raid esemény és Publikálás gomb és aktív fülek (lila, cián és sötétkék helyett); a fejlécben "Kodo
         Times", alatta "Guild Raid Manager". A felugró hírek, a térkép és a beállítópanel színei nem változtak.
+0.12.0: Raid Management: roster, beosztás hír, buffok és Onyxia-taktika; a Roster, Buffok, Taktikák és Infó / Taktika
+        már nem "Hamarosan". Új textúra (Textures\onyxia_map.tga) van benne: frissítés után a klienst teljesen újra kell
+        indítani, a /reload nem elég (különben a vázlatkép nem töltődik be). Az officer az esemény Roster (x/méret)
+        fülén csapatokba (méret / 5, egyenként 5 fő) és tartalékba osztja a jelentkezőket vagy bármelyik guildtagot, és
+        egy Mentés gombbal küldi el a guildnek; a beosztott játékos "RAIDBEOSZTÁS" felugró hírt kap (bekerülés,
+        csapatváltás, tartalék, kikerülés; a Beállításokban "Raid-beosztás" kapcsolóval), a Közelgő raidek során
+        "Beosztva" jelvényt, a jelentkezősávban "Beosztva: 2. csapat · Tank" feliratot lát. Az Áttekintés Roster
+        állapota a rosterből számol, ha van. Új Roster fő fül (csak olvasható csapatrács), Buffok fül és "Raid buff
+        lefedettség" blokk (Megvan / Valószínű / Hiányzik), Infó / Taktika és Taktikák fül az Onyxia's Lair három
+        fázisával, a Szükséges listával és saját vázlatképpel ("Classic alapján, WoW Forever-ben eltérhet"); a Barrow
+        Deeps és a Hyjal Summit taktikája még üres. Az ablak alapmérete 920x700 (eddig 920x600).

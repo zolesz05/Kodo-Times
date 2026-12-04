@@ -15,6 +15,7 @@ local DEFAULTS = {
     guild = true,
     -- which news show up here (the sending is not filtered: the pals get all of yours)
     showLevel = true, showDeath = true, showSkill = true, showCraftBlue = true, showCraftEpic = true, showEpicLoot = true,
+    showRaid = true,   -- 0.12.0: the raid roster news (RaidRoster.lua)
     point = "LEFT", relPoint = "LEFT", x = 18, y = -46, scale = 0.9,    -- left edge, above the chat
 }
 local db, char
@@ -24,6 +25,7 @@ local SHOW_KEY = {
     levelup = "showLevel", levelround = "showLevel", level60 = "showLevel",
     death = "showDeath", deathlegend = "showDeath",
     skill = "showSkill", craftblue = "showCraftBlue", craftepic = "showCraftEpic", epicloot = "showEpicLoot",
+    raidroster = "showRaid",
 }
 -- true when this kind of news may show up here; an unknown kind (or no db yet) always may
 function ns.WantsKind(kind)
@@ -114,6 +116,8 @@ local function Fill(line, f, forChat)
         elseif k == "i" then return ItemText(f.itemID, f.itemName, f.quality)
         elseif k == "g" then return f.legend and f.legend.name or "?"
         elseif k == "t" then return f.legend and f.legend.title or "?"
+        elseif k == "e" then return f.event or "?"   -- 0.12.0, raid roster news: the event's name
+        elseif k == "c" then return f.team or "?"    -- and the place: "2. csapat" or "tartalék"
         end
         return "%" .. k
     end))
@@ -136,6 +140,8 @@ local STYLE = {
     craftblue   = { gem = true, tex = "toast_craftblue",  v = 0.6953,  c = { 0.35, 0.65, 1.00 }, med = "KÉK" },
     craftepic   = { gem = true, tex = "toast_craftepic",  v = 0.6953, c = { 0.80, 0.45, 1.00 }, med = "EPIC" },
     epicloot    = { gem = true, tex = "toast_epicloot",   v = 0.6953,  c = { 0.80, 0.45, 1.00 }, med = "LOOT" },
+    -- 0.12.0: put on, moved in or taken off a raid's roster (RaidRoster.lua); the raid's icon in the ring
+    raidroster  = { tex = "toast_level60",    v = 0.6992, c = { 1.00, 0.52, 0.30 }, med = "RAID" },
 }
 -- banner texture path for the player's faction: Alliance characters get the Alliance-flag copy
 -- (Textures\toast_<type>_alliance.tga, same layout), everyone else the Horde-flag original
@@ -156,6 +162,7 @@ local ICON = {
     craftblue   = "Interface\\Icons\\Trade_BlackSmithing",
     craftepic   = "Interface\\Icons\\Trade_BlackSmithing",
     epicloot    = "Interface\\Icons\\INV_Misc_Bag_10",
+    raidroster  = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
 }
 -- profession icons (fallback when the spellbook has no texture for it)
 local PROF_ICON = {
@@ -187,6 +194,7 @@ local SOUND = {   -- one simple sound each
     craftblue   = { { K("IG_QUEST_LIST_COMPLETE", 878), 0 } },
     craftepic   = { { K("IG_QUEST_LIST_COMPLETE", 878), 0 } },
     epicloot    = { { K("IG_QUEST_LIST_COMPLETE", 878), 0 } },
+    raidroster  = { { K("READY_CHECK", 8960), 0 } },
 }
 SOUND.deathlegend = SOUND.death
 
@@ -467,7 +475,7 @@ local function Next()
     local dead = item.kind == "death" or item.kind == "deathlegend"
     local isItem = item.kind == "craftblue" or item.kind == "craftepic" or item.kind == "epicloot"
     local tex = ICON[item.kind]
-    if (isItem or item.kind == "skill") and item.icon then tex = item.icon end
+    if (isItem or item.kind == "skill" or item.kind == "raidroster") and item.icon then tex = item.icon end
     T.portrait:SetTexture(tex or "Interface\\Icons\\INV_Misc_QuestionMark")
     T.portrait:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     T.portrait:SetDesaturated(false)
@@ -511,7 +519,9 @@ local function Legend(class)
     return own or ns.LEGENDS[class]
 end
 
-local function Toast(kind, fields, icon)
+-- lineKind: the ns.LINES list to pick the line from when it is not the kind's own (the raid roster news: one banner,
+-- a list per change)
+local function Toast(kind, fields, icon, lineKind)
     -- a death of a class with a legend: about every second time the legend comments
     if kind == "death" then
         local lg = Legend(fields.class)
@@ -520,7 +530,7 @@ local function Toast(kind, fields, icon)
             kind = "deathlegend"
         end
     end
-    local line = Pick(kind, fields.level)
+    local line = Pick(lineKind or kind, fields.level)
     local text, chatText = Fill(line, fields), Fill(line, fields, true)
     if (kind == "death" or kind == "deathlegend") and fields.killer and fields.killer ~= "" then
         local killer = "  |cffff8866Tettes: " .. fields.killer .. "|r"
@@ -529,6 +539,12 @@ local function Toast(kind, fields, icon)
     queue[#queue + 1] = { kind = kind, text = text, icon = icon, fields = fields }
     if db.chat then print("|cffa88bff[Kodo Times]|r " .. chatText) end
     if not showing then Next() end
+end
+-- for the raid files (loaded before this one, so only at run time): a news pop-up of this client. Does nothing while
+-- dormant or before ADDON_LOADED; the caller checks db.enabled and ns.WantsKind.
+function ns.Toast(kind, fields, icon, lineKind)
+    if not db then return end
+    Toast(kind, fields or {}, icon, lineKind)
 end
 
 ---------------------------------------------------------------------------
@@ -655,6 +671,7 @@ end
 ns.SendAll = SendAll
 ns.Print = Print
 function ns.DB() return db end
+function ns.Char() return char end   -- KodoTimesChar (nil while dormant / before ADDON_LOADED)
 
 -- 0.10.7: the crew channel is gone, and every character leaves it once. Channel membership belongs to the
 -- character but KodoTimesDB is shared by the account: the old name stays in db.legacyCrew (never removed,

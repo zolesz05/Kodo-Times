@@ -10,10 +10,12 @@ try:
 except UnicodeDecodeError as err:
     sys.exit(f'FAIL: {path.relative_to(root).as_posix()} is not valid UTF-8: {err}')
 
-PLACEHOLDERS = set('nlzsrigt')
+# %e and %c (0.12.0): the raid roster news' event name and place
+PLACEHOLDERS = set('nlzsrigtec')
 COUNTS = {
     'levelup': 31, 'levelround': 5, 'level60': 9, 'death': 36, 'skill': 7,
     'craftblue': 5, 'craftepic': 5, 'epicloot': 6, 'deathlegend': 8,
+    'raidroster': 3, 'raidrostermove': 3, 'raidrosterbench': 3, 'raidrosterout': 3,
 }
 EXPECTED = {
     'levelup': [

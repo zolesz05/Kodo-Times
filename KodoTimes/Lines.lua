@@ -169,9 +169,36 @@ ns.LINES.deathlegend = {
     "%g, %t büszke lenne rád, %n. Ha nem halnál meg ilyen szánalmasan.",
 }
 
+-- 0.12.0: the raid roster news (RaidRoster.lua), one list per change. %e: the event's name, %c: the place
+-- ("2. csapat" or "tartalék"). Put in a team (from nowhere or from the reserve):
+ns.LINES.raidroster = {
+    "%n bekerült a rosterbe: %e, %c. Ezúttal ne halj meg az első pullnál.",
+    "Beosztás: %n ott lesz a(z) %e raiden (%c). A repairre valót már most tedd félre.",
+    "%n hivatalosan is raider: %e, %c. A család értesítve, a vacsora elmarad.",
+}
+-- moved to another team
+ns.LINES.raidrostermove = {
+    "%n átkerült: %e, mostantól %c. Az előző csapat nem sír utána.",
+    "Átigazolás! %n új helye a(z) %e raiden: %c.",
+    "%n csapatot váltott (%e): %c. Hátha itt kevesebbet áll a tűzben.",
+}
+-- put in the reserve
+ns.LINES.raidrosterbench = {
+    "%n a kispadon: %e, %c. Fogd a popcornt és a flaskot.",
+    "%n tartalék lett (%e). Maradj online, hátha valaki megdöglik.",
+    "Tartalék: %n, %e. Ne menj messzire, az officerek szeretik a meglepetést.",
+}
+-- taken off the roster
+ns.LINES.raidrosterout = {
+    "%n kikerült a(z) %e rosteréből. Most legalább lesz idő zuhanyozni.",
+    "%n már nincs beosztva: %e. Az officerek nem indokolták, de mindenki sejti.",
+    "%n lekerült a(z) %e beosztásából. Farmolj addig egy kis önbecsülést.",
+}
+
 -- small headline above the line
 ns.TITLES = {
     levelup = "DING!", levelround = "DONG!", level60 = "LEGENDA SZÜLETETT",
     death = "RIP BALFASZ", deathlegend = "RIP BALFASZ", skill = "SZAKMAI SIKER",
     craftblue = "FRISS CRAFT", craftepic = "EPIKUS ALKOTÁS", epicloot = "EPIC LOOT",
+    raidroster = "RAIDBEOSZTÁS",
 }
