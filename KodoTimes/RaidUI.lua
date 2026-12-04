@@ -6,8 +6,11 @@
 -- time) and the sync state. Right: an event's page (header with status and deadline, the officer actions, tabs) or the
 -- event form. Later slices add tabs and header buttons through ns.RaidUI.RegisterTab and ns.RaidUI.RegisterAction, a
 -- strip at the bottom of Áttekintés through ns.RaidUI.SetOverviewBar (RaidSignups.lua: the signup bar), and say which
--- events are past through ns.RaidUI.IsPast / ns.RaidUI.PastEvents (RaidAdmin.lua); Roster, Buffok, Taktikák and
--- Infó / Taktika are greyed out with a "Hamarosan" tooltip until then.
+-- events are past through ns.RaidUI.IsPast / ns.RaidUI.PastEvents (RaidAdmin.lua). 0.12.0: Áttekintés counts the
+-- roster through ns.RaidUI.SetRosterSummary and the list rows get a badge through ns.RaidUI.RowBadge (RaidRoster.lua),
+-- the files of Buffok and Taktika fill Áttekintés' blocks through ns.RaidUI.AddOverviewHook (RaidBuffs.lua,
+-- RaidTactics.lua). A tab registered with soon = true is greyed out with a "Hamarosan" tooltip; the built-in Roster,
+-- Buffok, Taktikák and Infó / Taktika are such placeholders until those files replace them.
 -- Style: Horde (the design), not Theme.lua's arcane glass: dark warm glass (C.hordeGlass), bronze edges and titles
 -- (C.bronze), Horde red (C.horde) for the glow, the primary buttons and the active tabs. No violet, cyan or navy here.
 local ADDON_NAME, ns = ...
@@ -33,7 +36,7 @@ local L = {
     soon = "Hamarosan",
     deadline = "Határidő: %s", players = "%d fő", bosses = "%d boss",
     rosterState = "Roster állapot", headcount = "létszám", shortDesc = "Rövid leírás", noDesc = "Nincs leírás.",
-    raidInfo = "Raid infó",
+    raidInfo = "Raid infó", buffCoverage = "Raid buff lefedettség",
     roles = { tank = "Tank", healer = "Gyógyító", melee = "Közelharci", ranged = "Távolsági", dps = "DPS" },
     conflict = "Ütközés",
     conflictTip = "Két officer egyszerre módosította ezt az eseményt.",
@@ -56,7 +59,8 @@ local Trim = ns.Raid.Trim
 
 local DAYS = { "V", "H", "K", "Sze", "Cs", "P", "Szo" }
 local MONTHS = { "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec." }
-local W, H, MIN_W, MIN_H, MAX_W, MAX_H = 920, 600, 760, 520, 1600, 1100
+-- 0.12.0: 700 high by default (was 600), so Áttekintés has room for the buff block next to Raid infó and the description
+local W, H, MIN_W, MIN_H, MAX_W, MAX_H = 920, 700, 760, 520, 1600, 1100
 local SIDE_W, HEAD_H = 250, 70
 local ROWS = 9
 
@@ -195,6 +199,8 @@ local tabs = { main = {}, event = {} }
 --   row = 1 (next to the title, default) or 2 (the line below), width (default 120), tip = { lines } }
 local actions = {}
 local overviewBar  -- the strip at the bottom of Áttekintés: { height, build(bar), show(bar, rec) }
+local overviewHooks = {}  -- more on Áttekintés: { build(panel), show(panel, rec) }, after its own blocks
+local rosterSummary       -- fn(rec) -> the Roster állapot counts from a roster, or nil (then the signups count)
 local frame        -- the window, built on first open
 local Layout       -- (re)creates tab and action buttons once the window exists
 
@@ -221,6 +227,22 @@ function UI.SetOverviewBar(spec)
     assert(type(spec) == "table" and tonumber(spec.height) and spec.build, "SetOverviewBar: height and build needed")
     overviewBar = spec
 end
+-- the strip set so far (a later file may wrap it and set it again)
+function UI.OverviewBar() return overviewBar end
+
+-- also set at load time: build(panel) runs once after Áttekintés' blocks are built (panel.buffs, panel.info,
+-- panel.desc ...), show(panel, rec) every time it shows an event
+function UI.AddOverviewHook(spec)
+    assert(type(spec) == "table" and (spec.build or spec.show), "AddOverviewHook: build or show needed")
+    overviewHooks[#overviewHooks + 1] = spec
+end
+
+-- fn(rec) -> { tank = { have, want }, healer = ..., dps = ..., have } counted from the event's roster, or nil when it
+-- has none (Roster állapot then counts the signups, as before)
+function UI.SetRosterSummary(fn) rosterSummary = fn end
+
+-- the badge of an event in the list: nil, or text and colour (RaidRoster.lua: Beosztva / Tartalék)
+function UI.RowBadge(rec) return nil end
 
 ---------------------------------------------------------------------------
 -- Window position and size
@@ -325,6 +347,10 @@ local function BuildSidebar(f)
         r.size:SetPoint("BOTTOMRIGHT", -8, 7)
         r.flag = ns.Font(r, "bold", 14, C.kill, "RIGHT")
         r.flag:SetPoint("TOPRIGHT", -8, -6)
+        -- Beosztva / Tartalék (UI.RowBadge): top right, left of the flag; the name then ends left of it
+        r.badge = ns.Pill(r, 10)
+        r.badge:SetPoint("TOPRIGHT", r.flag, "TOPLEFT", -4, 1)
+        r.badge:Hide()
         r:SetScript("OnClick", function(self)
             view.selected, view.form = self.key, nil
             Refresh()
@@ -717,16 +743,14 @@ local function BuildOverview(panel)
         panel.bar = bar
     end
 
-    local desc = Panel(panel, L.shortDesc)
-    desc:SetPoint("TOPLEFT", roster, "BOTTOMLEFT", 0, -10)
-    if panel.bar then desc:SetPoint("BOTTOMRIGHT", panel.bar, "TOP", -6, 10)
-    else desc:SetPoint("BOTTOMRIGHT", panel, "BOTTOM", -6, 0) end
-    desc.text = ns.Font(desc, "body", 13, C.text)
-    desc.text:SetPoint("TOPLEFT", 12, -36)
-    desc.text:SetPoint("BOTTOMRIGHT", -12, 10)
-    desc.text:SetWordWrap(true)
-    desc.text:SetJustifyV("TOP")
-    panel.desc = desc
+    -- 0.12.0: left the Raid buff lefedettség block (filled by RaidBuffs.lua), right Raid infó and under it the
+    -- Rövid leírás. A block too small for its content (a small window) cuts it off instead of spilling over.
+    local buffs = Panel(panel, L.buffCoverage)
+    buffs:SetPoint("TOPLEFT", roster, "BOTTOMLEFT", 0, -10)
+    if panel.bar then buffs:SetPoint("BOTTOMRIGHT", panel.bar, "TOP", -6, 10)
+    else buffs:SetPoint("BOTTOMRIGHT", panel, "BOTTOM", -6, 0) end
+    if buffs.SetClipsChildren then buffs:SetClipsChildren(true) end
+    panel.buffs = buffs
 
     local info = Panel(panel, L.raidInfo)
     info:SetPoint("TOPLEFT", roster, "BOTTOM", 6, -10)
@@ -743,13 +767,32 @@ local function BuildOverview(panel)
     info.invite:SetPoint("TOPLEFT", info.size, "BOTTOMLEFT", 0, -8)
     info.ends = ns.Font(info, "body", 13, C.text)
     info.ends:SetPoint("LEFT", info.invite, "RIGHT", 24, 0)
+    if info.SetClipsChildren then info:SetClipsChildren(true) end
     panel.info = info
+
+    local desc = Panel(panel, L.shortDesc)
+    desc:SetPoint("TOPLEFT", info, "BOTTOMLEFT", 0, -10)
+    if panel.bar then desc:SetPoint("BOTTOMRIGHT", panel.bar, "TOPRIGHT", 0, 10)
+    else desc:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 0) end
+    desc.text = ns.Font(desc, "body", 13, C.text)
+    desc.text:SetPoint("TOPLEFT", 12, -36)
+    desc.text:SetPoint("BOTTOMRIGHT", -12, 10)
+    desc.text:SetWordWrap(true)
+    desc.text:SetJustifyV("TOP")
+    if desc.SetClipsChildren then desc:SetClipsChildren(true) end
+    panel.desc = desc
+
+    for _, hook in ipairs(overviewHooks) do
+        if hook.build then hook.build(panel) end
+    end
 end
 
 local function ShowOverview(panel, rec)
     local d = rec.data
-    -- counted from the signups (RaidSignups.lua): Attending and Tentative, per role against its target
-    local sum = ns.RaidSignups and ns.RaidSignups.RoleSummary(rec) or {}
+    -- counted from the roster's teams when the event has a roster (RaidRoster.lua), else from the signups
+    -- (RaidSignups.lua): Attending and Tentative, per role against its target
+    local sum = rosterSummary and rosterSummary(rec)
+    if not sum then sum = ns.RaidSignups and ns.RaidSignups.RoleSummary(rec) or {} end
     local have, size = tonumber(sum.have) or 0, tonumber(d.size) or 0
     for _, role in ipairs(SUMMARY_ROLES) do
         local r = sum[role] or {}
@@ -770,6 +813,9 @@ local function ShowOverview(panel, rec)
     panel.info.invite:SetText(invite and format(L.infoInvite, UI.FormatTime(invite, d.start)) or "")
     panel.info.ends:SetText(finish and format(L.infoEnd, UI.FormatTime(finish, d.start)) or "")
     if panel.bar and overviewBar.show then overviewBar.show(panel.bar, rec) end
+    for _, hook in ipairs(overviewHooks) do
+        if hook.show then hook.show(panel, rec) end
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -1006,11 +1052,24 @@ function Refresh()
             row.when:SetText(UI.FormatWhen(d.start))
             row.size:SetText(format(L.players, tonumber(d.size) or 0))
             row.flag:SetText(rec.conflict and "!" or (d.status == "Draft" and "•" or ""))
+            local badge, badgeColor = UI.RowBadge(rec)
+            row.name:ClearAllPoints()
+            row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, -1)
+            if badge then
+                badgeColor = badgeColor or C.gold
+                row.badge:Set(badge, badgeColor, badgeColor, 0.16, badgeColor, 0.6)
+                row.badge:Show()
+                row.name:SetPoint("RIGHT", row.badge, "LEFT", -4, 0)
+            else
+                row.badge:Hide()
+                row.name:SetPoint("RIGHT", -8, 0)
+            end
+            row.badgeText = badge
             local sel = row.key == view.selected
             row.glass.line:SetColor(sel and C.gold or C.bronze, sel and 0.9 or 0.28)
             row:Show()
         else
-            row.key = nil
+            row.key, row.badgeText = nil, nil
             row:Hide()
         end
     end
@@ -1096,6 +1155,21 @@ function UI.Toggle()
     if frame:IsShown() then frame:Hide() else frame:Show() end
 end
 function UI.Frame() return frame end
+
+-- the event whose page is open (or was, under another main tab), when this player may still see it
+function UI.SelectedEvent()
+    if not view.selected or not ns.Raid.Bucket() then return nil end
+    for _, rec in ipairs(ns.Raid.List("event")) do
+        if ns.Raid.Key("event", rec.id) == view.selected then return rec end
+    end
+    return nil
+end
+
+-- open a tab of the selected event's page (Raidek main tab): "Taktika megnyitása", "Bossok (N)"
+function UI.ShowEventTab(id)
+    view.eventTab, view.mainTab, view.form = id, "raids", nil
+    if frame then Refresh() end
+end
 
 ---------------------------------------------------------------------------
 -- Built-in tabs and actions

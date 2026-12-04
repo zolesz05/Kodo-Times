@@ -35,6 +35,9 @@ local OPTIONS = {
       tip = "Epic tárgyak craftolása.\nCsak azt szabályozza, mi jelenik meg nálad: a haverok a te epic craftjaidat ugyanúgy megkapják." },
     { key = "showEpicLoot",  text = "Epic loot",
       tip = "Epic tárgyak lootolása.\nCsak azt szabályozza, mi jelenik meg nálad: a haverok a te epic lootjaidat ugyanúgy megkapják." },
+    -- 0.12.0: your own place on a raid's roster (RaidRoster.lua); nothing is sent for it
+    { key = "showRaid",      text = "Raid-beosztás",
+      tip = "Hír, ha egy officer beoszt egy raid csapatába, átrak egy másikba, tartalékba tesz vagy kivesz a rosterből.\nCsak nálad jelenik meg." },
 }
 
 -- graphics presets: on = these CVars, off = the game's defaults
