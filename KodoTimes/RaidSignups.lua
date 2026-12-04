@@ -182,7 +182,7 @@ local function SetUsable(w, on)
     w:SetAlpha(on and 1 or 0.45)
 end
 
--- 0.11.5, as in the design: a big green Jelentkezem, the role picker (its icon, a down arrow) and Visszavonom in the
+-- 0.12.1, as in the design: a big green Jelentkezem, the role picker (its icon, a down arrow) and Visszavonom in the
 -- first line; Talán, Nem jövök and the note smaller and quieter in the second
 local function BuildBar(bar)
     bar.state = ns.Font(bar, "bold", 12, C.sub)

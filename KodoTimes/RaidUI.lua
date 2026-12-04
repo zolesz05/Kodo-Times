@@ -6,12 +6,15 @@
 -- time) and the sync state. Right: an event's page (header with status and deadline, the officer actions, tabs) or the
 -- event form. Later slices add tabs and header buttons through ns.RaidUI.RegisterTab and ns.RaidUI.RegisterAction, a
 -- strip at the bottom of Áttekintés through ns.RaidUI.SetOverviewBar (RaidSignups.lua: the signup bar), and say which
--- events are past through ns.RaidUI.IsPast / ns.RaidUI.PastEvents (RaidAdmin.lua); Roster, Buffok, Taktikák and
--- Infó / Taktika are greyed out with a "Hamarosan" tooltip until then.
+-- events are past through ns.RaidUI.IsPast / ns.RaidUI.PastEvents (RaidAdmin.lua). 0.12.0: Áttekintés counts the
+-- roster through ns.RaidUI.SetRosterSummary and the list rows get a badge through ns.RaidUI.RowBadge (RaidRoster.lua),
+-- the files of Buffok and Taktika fill Áttekintés' blocks through ns.RaidUI.AddOverviewHook (RaidBuffs.lua,
+-- RaidTactics.lua). A tab registered with soon = true is greyed out with a "Hamarosan" tooltip; the built-in Roster,
+-- Buffok, Taktikák and Infó / Taktika are such placeholders until those files replace them.
 -- Style: Horde (the design), not Theme.lua's arcane glass: dark warm glass (C.hordeGlass), bronze edges and titles
 -- (C.bronze), Horde red (C.horde) for the glow, the primary buttons and the active main tabs; the active event tab
 -- (Áttekintés ...) is gold (C.gold, C.goldPale edge), as in the design. No violet, cyan or navy here.
--- 0.11.5: icons as in the design (header portrait and banners, main tabs, the event's header, Roster állapot, Raid
+-- 0.12.1: icons as in the design (header portrait and banners, main tabs, the event's header, Roster állapot, Raid
 -- infó, the list headers' arrows, the signup bar), all of them game client textures named in UI.ICONS: nothing bundled.
 local ADDON_NAME, ns = ...
 local C = ns.C
@@ -36,8 +39,8 @@ local L = {
     soon = "Hamarosan",
     deadline = "Határidő: %s", players = "%d fő", bosses = "%d boss",
     rosterState = "Roster állapot", headcount = "létszám", shortDesc = "Rövid leírás", noDesc = "Nincs leírás.",
-    raidInfo = "Raid infó", needed = "Szükséges", neededText = "Flaskok, bájitalok, étel",
-    openTactic = "Taktika megnyitása", bossList = "Bossok (%d)",
+    raidInfo = "Raid infó", buffCoverage = "Raid buff lefedettség",
+    needed = "Szükséges", neededText = "Flaskok, bájitalok, étel",
     roles = { tank = "Tank", healer = "Gyógyító", melee = "Közelharci", ranged = "Távolsági", dps = "DPS" },
     conflict = "Ütközés",
     conflictTip = "Két officer egyszerre módosította ezt az eseményt.",
@@ -60,9 +63,11 @@ local Trim = ns.Raid.Trim
 
 local DAYS = { "V", "H", "K", "Sze", "Cs", "P", "Szo" }
 local MONTHS = { "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec." }
--- 0.11.5: 920 x 700 by default, 880 x 640 at least (was 920 x 600, 760 x 520): the taller header (icon tabs) and Raid
--- infó (its icon line, Szükséges, the Taktika and Bossok buttons) do not fit Áttekintés with its signup bar below that
-local W, H, MIN_W, MIN_H, MAX_W, MAX_H = 920, 700, 880, 640, 1600, 1100
+-- 0.12.0: 700 high by default (was 600), so Áttekintés has room for the buff block next to Raid infó and the description.
+-- 0.12.1: 920 x 740 by default, 880 x 680 at least (was 760 x 520): the taller header (icon tabs) and Raid infó (its
+-- icon line, Szükséges, the Taktika and Bossok buttons) leave the Rövid leírás no room in a smaller window, and Raid
+-- infó's icon line does not fit a narrower one
+local W, H, MIN_W, MIN_H, MAX_W, MAX_H = 920, 740, 880, 680, 1600, 1100
 local SIDE_W, HEAD_H = 250, 82
 local ROWS = 9
 
@@ -239,9 +244,18 @@ local function Edit(parent, name, w, h, multi)
     return e
 end
 
+-- Soon for a button that may become usable again (Áttekintés' Taktika megnyitása while Infó / Taktika is a placeholder)
+local function SetSoon(b, soon)
+    b.soon = soon and true or nil
+    if soon then b:Disable() else b:Enable() end
+    b:SetAlpha(soon and 0.45 or 1)
+    b.tip = soon and { L.soon } or nil
+    if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
+end
+
 -- the same pieces for the files that extend the window (Button and RegisterTab / RegisterAction take a UI.ICONS icon)
-UI.Widgets = { Glass = Glass, Button = Button, Soon = Soon, Panel = Panel, Edit = Edit, Icon = Icon, SetIcon = SetIcon,
-               Tip = Tip, HideTip = HideTip, Plain = Plain }
+UI.Widgets = { Glass = Glass, Button = Button, Soon = Soon, SetSoon = SetSoon, Panel = Panel, Edit = Edit, Icon = Icon,
+               SetIcon = SetIcon, Tip = Tip, HideTip = HideTip, Plain = Plain }
 
 ---------------------------------------------------------------------------
 -- Extension points
@@ -254,6 +268,8 @@ local tabs = { main = {}, event = {} }
 --   row = 1 (next to the title, default) or 2 (the line below), width (default 120), tip = { lines }, icon }
 local actions = {}
 local overviewBar  -- the strip at the bottom of Áttekintés: { height, build(bar), show(bar, rec) }
+local overviewHooks = {}  -- more on Áttekintés: { build(panel), show(panel, rec) }, after its own blocks
+local rosterSummary       -- fn(rec) -> the Roster állapot counts from a roster, or nil (then the signups count)
 local frame        -- the window, built on first open
 local Layout       -- (re)creates tab and action buttons once the window exists
 
@@ -275,11 +291,33 @@ function UI.RegisterAction(spec)
     if frame then Layout() end
 end
 
+-- true when the tab is registered and filled in, not a "Hamarosan" placeholder
+function UI.TabReady(where, id)
+    for _, t in ipairs(tabs[where] or {}) do if t.id == id then return not t.soon end end
+    return false
+end
+
 -- set before the window is first opened (at load time): Áttekintés is built once
 function UI.SetOverviewBar(spec)
     assert(type(spec) == "table" and tonumber(spec.height) and spec.build, "SetOverviewBar: height and build needed")
     overviewBar = spec
 end
+-- the strip set so far (a later file may wrap it and set it again)
+function UI.OverviewBar() return overviewBar end
+
+-- also set at load time: build(panel) runs once after Áttekintés' blocks are built (panel.buffs, panel.info,
+-- panel.desc ...), show(panel, rec) every time it shows an event
+function UI.AddOverviewHook(spec)
+    assert(type(spec) == "table" and (spec.build or spec.show), "AddOverviewHook: build or show needed")
+    overviewHooks[#overviewHooks + 1] = spec
+end
+
+-- fn(rec) -> { tank = { have, want }, healer = ..., dps = ..., have } counted from the event's roster, or nil when it
+-- has none (Roster állapot then counts the signups, as before)
+function UI.SetRosterSummary(fn) rosterSummary = fn end
+
+-- the badge of an event in the list: nil, or text and colour (RaidRoster.lua: Beosztva / Tartalék)
+function UI.RowBadge(rec) return nil end
 
 ---------------------------------------------------------------------------
 -- Window position and size
@@ -318,7 +356,7 @@ local function BuildHeader(f)
     head:SetScript("OnDragStart", function() f:StartMoving() end)
     head:SetScript("OnDragStop", function() f:StopMovingOrSizing(); SavePos() end)
     f.head = head
-    -- 0.11.5: warm dark red fading into the window's glass, inside the window's rounded corners
+    -- 0.12.1: warm dark red fading into the window's glass, inside the window's rounded corners
     head.bg = ns.Tex(head, "BACKGROUND")
     head.bg:SetPoint("TOPLEFT", 6, -5); head.bg:SetPoint("BOTTOMRIGHT", -6, 0)
     ns.Grad(head.bg, "VERTICAL", C.hordeGlass, 0, C.hordeDeep, 0.85)
@@ -371,7 +409,7 @@ local function BuildSidebar(f)
     side:SetPoint("BOTTOMLEFT", 14, 14)
     side:SetWidth(SIDE_W)
     f.side = side
-    -- a faint Horde crest under the lists (0.11.5)
+    -- a faint Horde crest under the lists (0.12.1)
     side.crest = Icon(side, 150, ICONS.crest, "BORDER")
     side.crest:SetPoint("BOTTOM", 0, 96)
     side.crest:SetVertexColor(C.horde[1], C.horde[2], C.horde[3], 0.1)
@@ -427,6 +465,10 @@ local function BuildSidebar(f)
         r.size:SetPoint("BOTTOMRIGHT", -8, 7)
         r.flag = ns.Font(r, "bold", 14, C.kill, "RIGHT")
         r.flag:SetPoint("TOPRIGHT", -8, -6)
+        -- Beosztva / Tartalék (UI.RowBadge): top right, left of the flag; the name then ends left of it
+        r.badge = ns.Pill(r, 10)
+        r.badge:SetPoint("TOPRIGHT", r.flag, "TOPLEFT", -4, 1)
+        r.badge:Hide()
         r:SetScript("OnClick", function(self)
             view.selected, view.form = self.key, nil
             Refresh()
@@ -477,7 +519,7 @@ local function BuildContent(f)
     hd.icon:SetPoint("LEFT", 12, 0)
     hd.name = ns.Font(hd, "title", 24, C.text)
     hd.name:SetPoint("TOPLEFT", hd.icon, "TOPRIGHT", 14, -4)
-    -- the date next to a calendar icon, the size next to a people icon (0.11.5)
+    -- the date next to a calendar icon, the size next to a people icon (0.12.1)
     hd.whenIcon = Icon(hd, 18, ICONS.calendar)
     hd.whenIcon:SetPoint("BOTTOMLEFT", hd.icon, "BOTTOMRIGHT", 14, 4)
     hd.when = ns.Font(hd, "body", 14, C.sub)
@@ -798,7 +840,7 @@ local function BuildOverview(panel)
         cell:SetSize(124, 52)
         cell:SetPoint("TOPLEFT", 12 + (i - 1) * 130, -40)
         cell.glass = Glass(cell, { radius = 8, alpha = 0.45, shadow = false })
-        -- 0.11.5: the role's icon, and a check mark once the role's target is met (ShowOverview)
+        -- 0.12.1: the role's icon, and a check mark once the role's target is met (ShowOverview)
         cell.icon = Icon(cell, 26, ICONS[role])
         cell.icon:SetPoint("LEFT", 8, 0)
         cell.name = ns.Font(cell, "bold", 13, C.text)
@@ -832,41 +874,39 @@ local function BuildOverview(panel)
         panel.bar = bar
     end
 
-    local desc = Panel(panel, L.shortDesc)
-    desc:SetPoint("TOPLEFT", roster, "BOTTOMLEFT", 0, -10)
-    if panel.bar then desc:SetPoint("BOTTOMRIGHT", panel.bar, "TOP", -6, 10)
-    else desc:SetPoint("BOTTOMRIGHT", panel, "BOTTOM", -6, 0) end
-    desc.text = ns.Font(desc, "body", 13, C.text)
-    desc.text:SetPoint("TOPLEFT", 12, -36)
-    desc.text:SetPoint("BOTTOMRIGHT", -12, 10)
-    desc.text:SetWordWrap(true)
-    desc.text:SetJustifyV("TOP")
-    panel.desc = desc
+    -- 0.12.0: left the Raid buff lefedettség block (filled by RaidBuffs.lua), right Raid infó and under it the
+    -- Rövid leírás. A block too small for its content (a small window) cuts it off instead of spilling over.
+    local buffs = Panel(panel, L.buffCoverage)
+    buffs:SetPoint("TOPLEFT", roster, "BOTTOMLEFT", 0, -10)
+    if panel.bar then buffs:SetPoint("BOTTOMRIGHT", panel.bar, "TOP", -6, 10)
+    else buffs:SetPoint("BOTTOMRIGHT", panel, "BOTTOM", -6, 0) end
+    if buffs.SetClipsChildren then buffs:SetClipsChildren(true) end
+    panel.buffs = buffs
 
     local info = Panel(panel, L.raidInfo)
     info:SetPoint("TOPLEFT", roster, "BOTTOM", 6, -10)
     info:SetPoint("TOPRIGHT", roster, "BOTTOMRIGHT", 0, -10)
-    info:SetHeight(152)
-    -- 0.11.5: zone, size and bosses in one line, each after its icon
+    info:SetHeight(138)
+    -- 0.12.1: zone, size and bosses in one line, each after its icon
     local function Fact(key, anchor, gap)
         local icon = Icon(info, 16, ICONS[key])
-        if anchor then icon:SetPoint("LEFT", anchor, "RIGHT", gap, 0) else icon:SetPoint("TOPLEFT", 14, -38) end
+        if anchor then icon:SetPoint("LEFT", anchor, "RIGHT", gap, 0) else icon:SetPoint("TOPLEFT", 14, -36) end
         local fs = ns.Font(info, "body", 13, C.text)
         fs:SetPoint("LEFT", icon, "RIGHT", 6, 0)
         info[key .. "Icon"] = icon
         return fs
     end
     info.zone = Fact("zone")
-    info.size = Fact("people", info.zone, 16)
-    info.bosses = Fact("bosses", info.size, 16)
+    info.size = Fact("people", info.zone, 12)
+    info.bosses = Fact("bosses", info.size, 12)
     -- 0.11.3: empty for an event saved without them
     info.invite = ns.Font(info, "body", 13, C.text)
-    info.invite:SetPoint("TOPLEFT", 14, -62)
+    info.invite:SetPoint("TOPLEFT", 14, -60)
     info.ends = ns.Font(info, "body", 13, C.text)
     info.ends:SetPoint("LEFT", info.invite, "RIGHT", 24, 0)
     -- what every raid needs (the catalogue has nothing per raid): flasks, potions, food
     info.needed = ns.Font(info, "bold", 13, C.bronze)
-    info.needed:SetPoint("TOPLEFT", 14, -86)
+    info.needed:SetPoint("TOPLEFT", 14, -82)
     info.needed:SetText(L.needed)
     info.neededIcons = {}
     local prev = info.needed
@@ -879,41 +919,33 @@ local function BuildOverview(panel)
     info.neededText:SetPoint("LEFT", prev, "RIGHT", 8, 0)
     info.neededText:SetPoint("RIGHT", -12, 0)
     info.neededText:SetText(L.neededText)
-    -- Taktika megnyitása and Bossok (N): to the Infó / Taktika tab, greyed out ("Hamarosan") while that is
-    info.tactic = Button(info, L.openTactic, 150, 28, "KodoTimesRaidOverviewTactic", nil, ICONS.tactics)
-    info.tactic:SetPoint("TOPLEFT", 12, -112)
-    info.tactic:SetPoint("TOPRIGHT", info, "TOPRIGHT", -126, -112)
-    info.bossList = Button(info, format(L.bossList, 0), 108, 28, "KodoTimesRaidOverviewBosses", nil, ICONS.bosses)
-    info.bossList:SetPoint("TOPRIGHT", -12, -112)
-    for _, b in ipairs({ info.tactic, info.bossList }) do
-        b:SetScript("OnClick", function(self)
-            if not self.soon then
-                view.eventTab = "info"
-                Refresh()
-            end
-        end)
-    end
+    -- the bottom line (y -104 to -128) is left for buttons: RaidTactics.lua's Taktika megnyitása and Bossok (N)
+    if info.SetClipsChildren then info:SetClipsChildren(true) end
     panel.info = info
-end
 
--- the Infó / Taktika tab, when a file filled it in (not the "Hamarosan" placeholder)
-local function InfoTab()
-    for _, s in ipairs(tabs.event) do if s.id == "info" and not s.soon then return s end end
-end
+    local desc = Panel(panel, L.shortDesc)
+    desc:SetPoint("TOPLEFT", info, "BOTTOMLEFT", 0, -10)
+    if panel.bar then desc:SetPoint("BOTTOMRIGHT", panel.bar, "TOPRIGHT", 0, 10)
+    else desc:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 0) end
+    desc.text = ns.Font(desc, "body", 13, C.text)
+    desc.text:SetPoint("TOPLEFT", 12, -36)
+    desc.text:SetPoint("BOTTOMRIGHT", -12, 10)
+    desc.text:SetWordWrap(true)
+    desc.text:SetJustifyV("TOP")
+    if desc.SetClipsChildren then desc:SetClipsChildren(true) end
+    panel.desc = desc
 
--- greyed out with a "Hamarosan" tooltip, or usable again
-local function SetSoon(b, soon)
-    b.soon = soon and true or nil
-    if soon then b:Disable() else b:Enable() end
-    b:SetAlpha(soon and 0.45 or 1)
-    b.tip = soon and { L.soon } or nil
-    if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
+    for _, hook in ipairs(overviewHooks) do
+        if hook.build then hook.build(panel) end
+    end
 end
 
 local function ShowOverview(panel, rec)
     local d = rec.data
-    -- counted from the signups (RaidSignups.lua): Attending and Tentative, per role against its target
-    local sum = ns.RaidSignups and ns.RaidSignups.RoleSummary(rec) or {}
+    -- counted from the roster's teams when the event has a roster (RaidRoster.lua), else from the signups
+    -- (RaidSignups.lua): Attending and Tentative, per role against its target
+    local sum = rosterSummary and rosterSummary(rec)
+    if not sum then sum = ns.RaidSignups and ns.RaidSignups.RoleSummary(rec) or {} end
     local have, size = tonumber(sum.have) or 0, tonumber(d.size) or 0
     for _, role in ipairs(SUMMARY_ROLES) do
         local r = sum[role] or {}
@@ -932,14 +964,13 @@ local function ShowOverview(panel, rec)
     panel.info.zone:SetText(r.zone or "?")
     panel.info.size:SetText(format(L.players, size))
     panel.info.bosses:SetText(format(L.bosses, r.bosses or 0))
-    panel.info.bossList:SetLabel(format(L.bossList, r.bosses or 0))
-    local soon = InfoTab() == nil
-    SetSoon(panel.info.tactic, soon)
-    SetSoon(panel.info.bossList, soon)
     local invite, finish = tonumber(d.invite), tonumber(d["end"])
     panel.info.invite:SetText(invite and format(L.infoInvite, UI.FormatTime(invite, d.start)) or "")
     panel.info.ends:SetText(finish and format(L.infoEnd, UI.FormatTime(finish, d.start)) or "")
     if panel.bar and overviewBar.show then overviewBar.show(panel.bar, rec) end
+    for _, hook in ipairs(overviewHooks) do
+        if hook.show then hook.show(panel, rec) end
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -1180,13 +1211,26 @@ function Refresh()
             row.when:SetText(UI.FormatWhen(d.start))
             row.size:SetText(format(L.players, tonumber(d.size) or 0))
             row.flag:SetText(rec.conflict and "!" or (d.status == "Draft" and "•" or ""))
+            local badge, badgeColor = UI.RowBadge(rec)
+            row.name:ClearAllPoints()
+            row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, -1)
+            if badge then
+                badgeColor = badgeColor or C.gold
+                row.badge:Set(badge, badgeColor, badgeColor, 0.16, badgeColor, 0.6)
+                row.badge:Show()
+                row.name:SetPoint("RIGHT", row.badge, "LEFT", -4, 0)
+            else
+                row.badge:Hide()
+                row.name:SetPoint("RIGHT", -8, 0)
+            end
+            row.badgeText = badge
             local sel = row.key == view.selected
             row.glass.line:SetColor(sel and C.gold or C.bronze, sel and 0.9 or 0.28)
             row.glow:SetShown(sel)
             row.selected = sel
             row:Show()
         else
-            row.key = nil
+            row.key, row.badgeText = nil, nil
             row:Hide()
         end
     end
@@ -1272,6 +1316,21 @@ function UI.Toggle()
     if frame:IsShown() then frame:Hide() else frame:Show() end
 end
 function UI.Frame() return frame end
+
+-- the event whose page is open (or was, under another main tab), when this player may still see it
+function UI.SelectedEvent()
+    if not view.selected or not ns.Raid.Bucket() then return nil end
+    for _, rec in ipairs(ns.Raid.List("event")) do
+        if ns.Raid.Key("event", rec.id) == view.selected then return rec end
+    end
+    return nil
+end
+
+-- open a tab of the selected event's page (Raidek main tab): "Taktika megnyitása", "Bossok (N)"
+function UI.ShowEventTab(id)
+    view.eventTab, view.mainTab, view.form = id, "raids", nil
+    if frame then Refresh() end
+end
 
 ---------------------------------------------------------------------------
 -- Built-in tabs and actions

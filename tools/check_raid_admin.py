@@ -7,9 +7,9 @@ written by anybody but rank 0 is dropped, and the tab is read-only for them. An 
 Újranyitás (SignupsOpen), Lemondás (Cancelled, after a confirmation) and Befejezés (Completed) saved from the version on
 screen and synced, the signup bar (RaidSignups.lua) greyed out while closed and usable again once reopened, a signup
 made while open kept by a client that syncs after Lezárás (one dated later dropped); cancelled and completed events
-under Korábbi raidek, not Közelgő raidek (0.11.5: the headers' arrow up on the open list, down on the folded one); a
+under Korábbi raidek, not Közelgő raidek (0.12.1: the headers' arrow up on the open list, down on the folded one); a
 member's status change is dropped and members see no life buttons. The tab's sync state, last sync and
-Újraszinkronizálás. The TOC and README. 0.11.5: the signup bar as in the design (six controls, a green Jelentkezem with
+Újraszinkronizálás. The TOC and README. 0.12.1: the signup bar as in the design (six controls, a green Jelentkezem with
 a check mark, Visszavonom with a cross, the Szerep button's icon of the picked role).
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_admin.py
@@ -315,7 +315,7 @@ check(tiszt.ns.Raid.CanOfficer() and tiszt.ns.Raid.Get('event', e1.id) is not No
 # the member signs up while it is open (the signup bar of RaidSignups.lua)
 check(tag.page(e1.id), "the member could not open the event's page")
 tag.g.Click(tag.g.KodoTimesRaidEventTab_overview)
-# the bar as in the design (0.11.5): all six controls; a big green Jelentkezem with a check mark, Visszavonom with a
+# the bar as in the design (0.12.1): all six controls; a big green Jelentkezem with a check mark, Visszavonom with a
 # cross, Talán / Nem jövök smaller; the Szerep button shows the picked role's icon and a down arrow
 ICONS = tag.ns.RaidUI.ICONS
 SIX = ('KodoTimesRaidSignup_attend', 'KodoTimesRaidSignup_tentative', 'KodoTimesRaidSignup_decline',
@@ -442,7 +442,7 @@ for c in (gm, tiszt, tag):
           f'{c.name}: RaidUI.Upcoming() still has a past event')
 check(tag.page(e2.id, past=True) and tag.g.KodoTimesRaidFrame.header.status.text.__text == 'Befejezve',
       'a member cannot open a past event from Korábbi raidek')
-# (0.11.5: an arrow texture, up on the open list's header and down on the folded one, instead of a "–" / "+")
+# (0.12.1: an arrow texture, up on the open list's header and down on the folded one, instead of a "–" / "+")
 
 
 def arrows():
@@ -617,5 +617,5 @@ print('PASS: only rank 0 is an officer until the Guild Master ticks a rank on Be
       '(confirmed) and Befejezés move the event from Közelgő to Korábbi raidek everywhere; a member cannot set a status, '
       'theirs is dropped, no life buttons for members; the tab shows the sync state and last sync, Újraszinkronizálás '
       'calls Resync; RaidAdmin.lua in the TOC after RaidUI.lua and RaidSignups.lua, version and README entry; '
-      '0.11.5: the list headers\' arrows follow the open list, the signup bar has its six controls, a green Jelentkezem '
+      '0.12.1: the list headers\' arrows follow the open list, the signup bar has its six controls, a green Jelentkezem '
       'with a check mark, Visszavonom with a cross, the Szerep icon of the picked role')
