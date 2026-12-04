@@ -281,20 +281,25 @@ local function ShowMain(panel)
     panel.view:ShowTactic(panel.raid)
 end
 
-UI.RegisterTab("main", { id = "tactics", label = L.main, order = 30, build = BuildMain, show = ShowMain })
+UI.RegisterTab("main", { id = "tactics", label = L.main, order = 30, icon = UI.ICONS.tactics, build = BuildMain,
+    show = ShowMain })
 
 ---------------------------------------------------------------------------
 -- Áttekintés: "Taktika megnyitása" and "Bossok (N)" in the Raid infó block, both open Infó / Taktika
 ---------------------------------------------------------------------------
+-- 0.12.1: on Raid infó's bottom line with their icons (the line above is RaidUI's zone / size / bosses); both greyed
+-- out with a "Hamarosan" tooltip while Infó / Taktika is a placeholder (a later file registering it with soon = true)
 UI.AddOverviewHook({
     build = function(panel)
         local info = panel.info
-        local open = W.Button(info, L.open, 136, 22, "KodoTimesRaidTacticsOpen")
-        open:SetPoint("TOPRIGHT", -10, -8)
-        open:SetScript("OnClick", function() UI.ShowEventTab("info") end)
-        local bosses = W.Button(info, format(L.bosses, 0), 136, 22, "KodoTimesRaidBosses")
-        bosses:SetPoint("TOPRIGHT", -10, -34)
-        bosses:SetScript("OnClick", function() UI.ShowEventTab("info") end)
+        local function Open(self) if not self.soon then UI.ShowEventTab("info") end end
+        local bosses = W.Button(info, format(L.bosses, 0), 104, 24, "KodoTimesRaidBosses", nil, UI.ICONS.bosses)
+        bosses:SetPoint("BOTTOMRIGHT", -12, 10)
+        bosses:SetScript("OnClick", Open)
+        local open = W.Button(info, L.open, 136, 24, "KodoTimesRaidTacticsOpen", nil, UI.ICONS.tactics)
+        open:SetPoint("BOTTOMLEFT", 12, 10)
+        open:SetPoint("RIGHT", bosses, "LEFT", -6, 0)
+        open:SetScript("OnClick", Open)
         info.tacticsButton, info.bossButton = open, bosses
     end,
     show = function(panel, ev)
@@ -302,9 +307,14 @@ UI.AddOverviewHook({
         local t = T.Get(ev.data.raid)
         local b = panel.info.bossButton
         b:SetLabel(format(L.bosses, tonumber(r.bosses) or 0))
+        local ready = UI.TabReady("event", "info")
+        W.SetSoon(panel.info.tacticsButton, not ready)
+        W.SetSoon(b, not ready)
         -- only a raid whose bosses are written down (Onyxia's Lair for now)
         local active = t ~= nil and t.bosses ~= nil and #t.bosses > 0
-        if active then b:Enable() else b:Disable() end
-        b:SetAlpha(active and 1 or 0.45)
+        if ready and not active then
+            b:Disable()
+            b:SetAlpha(0.45)
+        end
     end,
 })

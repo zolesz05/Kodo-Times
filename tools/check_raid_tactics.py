@@ -225,8 +225,8 @@ for button in ('KodoTimesRaidBosses', 'KodoTimesRaidTacticsOpen'):
     f = tag.window()
     info = f.eventPanels.info
     check(info is not None and info.__shown and not f.eventPanels.overview.__shown, f'{button} did not open Infó / Taktika')
-    fill = tag.g.KodoTimesRaidEventTab_info.glass.fill[1].__vertex
-    check([round(x * 255) for x in fill.values()] == [round(tag.ns.C.horde[i] * 255) for i in (1, 2, 3)],
+    fill = tag.g.KodoTimesRaidEventTab_info.glass.fill[1].__vertex   # (0.12.1: an active event tab is gold)
+    check([round(x * 255) for x in fill.values()] == [round(tag.ns.C.gold[i] * 255) for i in (1, 2, 3)],
           f'after {button} the Infó / Taktika tab is not the active one')
 none, image, texts, needs = view_state(info.view)
 check(not none and image is not None and image.endswith('Textures\\onyxia_map'), f'the Onyxia tab\'s image is {image!r}')

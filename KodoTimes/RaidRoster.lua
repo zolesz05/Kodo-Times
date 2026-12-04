@@ -849,4 +849,5 @@ local function ShowMain(panel)
     panel.grid:Draw(rec and rec.data.members or {}, R.Teams(d.size), ev.id, nil)
 end
 
-UI.RegisterTab("main", { id = "roster", label = L.mainTab, order = 20, build = BuildMain, show = ShowMain })
+UI.RegisterTab("main", { id = "roster", label = L.mainTab, order = 20, icon = UI.ICONS.roster, build = BuildMain,
+    show = ShowMain })

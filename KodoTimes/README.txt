@@ -1,4 +1,4 @@
-Kodo Times 0.12.0 - WoW Forever (Interface 16001)
+Kodo Times 0.12.1 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -65,7 +65,12 @@ RAID MANAGEMENT (0.11.0)
   Magyar nyelvű raidszervező ablak: /kodo raid vagy a minimap gomb (kodo-ikon) nyitja és zárja. Mozgatható (a fejlécénél
   fogva), a jobb alsó sarkánál átméretezhető; a helye, a mérete és a minimap gomb helye megmarad.
   Horda-stílusú (0.11.4): sötét üveg, bronz keretek és címek, vörös fény, vörös fő gombok (Új raid esemény,
-  Publikálás) és aktív fülek; a fejlécben "Kodo Times", alatta "Guild Raid Manager".
+  Publikálás) és aktív fő fülek; a fejlécben "Kodo Times", alatta "Guild Raid Manager".
+  Ikonok a látványterv szerint (0.12.1, mind a játékkliens saját textúrája): a fejlécben kodo-portré és két vörös
+  Horda-zászló, ikonos fő fülek (Raidek, Roster, Taktikák, Beállítások), arany aktív eseményfül, naptár- és
+  emberek-ikon az esemény dátuma és létszáma előtt, ikonos Szerkesztés / Törlés, szerep-ikonok és pipa a Roster
+  állapotban (pipa, ha a szerep célja megvan), egysoros ikonos Raid infó "Szükséges" sorral, Taktika megnyitása és
+  Bossok (N) gomb, nyíl a lista-fejléceken, nagy zöld Jelentkezem. Az ablak legalább 880 x 680 (alapból 920 x 740).
   - Raidek: bal oldalt a Közelgő raidek és a Korábbi raidek lenyitható listája (egyszerre az egyik van nyitva; a
     korábbiak a lemondott, a befejezett és a kezdésük után 6 órával még meg nem jelölt események), alatta a szinkron állapota, az utolsó sikeres szinkron ideje és
     az Újraszinkronizálás gomb. Jobb oldalt a kiválasztott esemény: státusz (Vázlat / Jelentkezés nyitva / Jelentkezés
@@ -177,8 +182,9 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        vége sor), és szerkesztéskor a két mező az alapértékkel töltődik ki.
   Kinézet (0.11.4):
     1. /kodo raid: sötét, vöröses-fekete ablak bronz kerettel és halvány vörös fénnyel; fejlécben "Kodo Times", alatta
-       "Guild Raid Manager". Az aktív fül (Raidek, Áttekintés) vörös, az Új raid esemény és a Publikálás gomb vörös, a
-       panelcímek (Roster állapot, Rövid leírás, Raid infó, Officer-rangok) bronz színűek. Sehol nincs lila vagy kék fény.
+       "Guild Raid Manager". Az aktív fő fül (Raidek) vörös (az aktív eseményfül 0.12.1 óta arany), az Új raid esemény
+       és a Publikálás gomb vörös, a panelcímek (Roster állapot, Rövid leírás, Raid infó, Officer-rangok) bronz színűek.
+       Sehol nincs lila vagy kék fény.
     2. /kodo test, a térkép és a beállítópanel (Beállítások > AddOns > Kodo Times) színei nem változtak.
   Roster, beosztás hír, buffok, taktika (0.12.0; frissítés után a klienst teljesen újra kell indítani):
     1. GM: egy publikált esemény Roster fülén a Member jelentkezése bal oldalt; rákattintva, majd 2: a 2. csapatban
@@ -193,8 +199,22 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
     4. Onyxia's Lair esemény: Bossok (1) és Taktika megnyitása az Infó / Taktika fülre visz: a vázlatkép betöltődik
        (nem zöld vagy üres négyzet), alatta a Szükséges lista, jobbra a három fázis (egérgörgővel görgethető).
        Barrow Deeps és Hyjal Summit: "Még nincs taktika".
-    5. Az ablakot a legkisebbre (760x520) húzva az Áttekintés blokkjai nem lógnak egymásba vagy ki az ablakból
-       (ami nem fér el, levágódik).
+    5. Az ablakot a legkisebbre (0.12.1 óta 880x680) húzva az Áttekintés blokkjai nem lógnak egymásba vagy ki az
+       ablakból (ami nem fér el, levágódik).
+  Ikonok (0.12.1; a látványterv mellé téve):
+    1. /kodo raid: a fejléc bal szélén vörös zászló, mellette a kodo-portré bronz gyűrűben, a "Kodo Times" cím; jobbra a
+       négy fő fül, mindegyiken ikon a felirat fölött, mellettük a második zászló. Sehol nincs zöld "hiányzó
+       textúra" négyzet.
+    2. Egy eseményen: a dátum előtt naptár-, a létszám előtt emberek-ikon; a Szerkesztés és a Törlés gombon ikon; az
+       Áttekintés fül arany, a Raidek fül vörös. A Roster állapot celláiban szerep-ikon; ha egy szerep célja megvan
+       (pl. 1 tankos célnál egy jelentkező tank), mellette pipa.
+    3. Raid infó (Hyjal Summit): egy sorban zóna, létszám és "13 boss" ikonokkal, alatta az invite és a várható vége,
+       a "Szükséges" sor három ikonnal, legalul a Taktika megnyitása (könyv-ikon) és a Bossok (13) (koponya-ikon) gomb.
+    4. A bal oldali listában a nyitott lista fejlécén felfelé, a csukotton lefelé mutató nyíl; a kijelölt raid arany
+       keretet és halvány arany fényt kap; a lista alatt halvány Horda-címer.
+    5. A jelentkezősáv: nagy zöld Jelentkezem pipával, Szerep gomb a szerep ikonjával és lefelé mutató nyíllal (másik
+       szerepet választva az ikon követi), Visszavonom X-szel; alatta kisebben a Talán, a Nem jövök és a Megjegyzés.
+    6. Az ablakot a legkisebbre (880 x 680) húzva sehol nincs átfedés vagy levágott magyar felirat.
 
 TUDNIVALÓK
   - Dungeonban / raidben harc közben a játék korlátozhatja az addon-üzeneteket; ilyenkor a hír
@@ -369,3 +389,10 @@ TUDNIVALÓK
         lefedettség" blokk (Megvan / Valószínű / Hiányzik), Infó / Taktika és Taktikák fül az Onyxia's Lair három
         fázisával, a Szükséges listával és saját vázlatképpel ("Classic alapján, WoW Forever-ben eltérhet"); a Barrow
         Deeps és a Hyjal Summit taktikája még üres. Az ablak alapmérete 920x700 (eddig 920x600).
+0.12.1: A Raid Management ablak ikonjai a látványterv szerint, csak a játékkliens textúráival (új fájl nincs): a
+        fejlécben kodo-portré és két Horda-zászló, ikonos fő fülek (Raidek, Roster, Taktikák, Beállítások), arany
+        aktív eseményfül, naptár- és emberek-ikon az esemény fejlécében, ikonos Szerkesztés és Törlés, szerep-ikonok és
+        pipa a Roster állapotban, egysoros ikonos Raid infó "Szükséges" sorral, alatta ikonos Taktika megnyitása és
+        Bossok (N) gomb, nyíl a lista-fejléceken, arany fény a kijelölt raidon, Horda-címer vízjel. A jelentkezősávban
+        nagy zöld Jelentkezem, ikonos Szerep-választó és Visszavonom, kisebben a Talán, a Nem jövök és a Megjegyzés. Az
+        ablak alapmérete 920 x 740, a legkisebb 880 x 680 (eddig 760 x 520). A működés nem változott.

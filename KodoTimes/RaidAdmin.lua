@@ -328,4 +328,5 @@ local function ShowSettings(panel)
     panel.syncState = st.state
 end
 
-UI.RegisterTab("main", { id = "settings", label = L.settings, order = 40, build = BuildSettings, show = ShowSettings })
+UI.RegisterTab("main", { id = "settings", label = L.settings, order = 40, icon = UI.ICONS.settings,
+    build = BuildSettings, show = ShowSettings })

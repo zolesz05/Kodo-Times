@@ -330,6 +330,10 @@ check(ov.roster.cells.tank.count.__text == '1 / 2' and ov.roster.cells.healer.co
       and ov.roster.cells.dps.count.__text == '1 / 14' and ov.roster.total.__text == '3 / 20',
       'Áttekintés\' Roster állapot does not count the signups: '
       + str([ov.roster.cells[k].count.__text for k in ('tank', 'healer', 'dps')] + [ov.roster.total.__text]))
+# 0.12.1: each cell shows its role's icon; no target is met yet, so no check mark (one met: tools/check_raid_data.py)
+icons = tag.ns.RaidUI.ICONS
+check(all(ov.roster.cells[k].icon.__texture == icons[k] and not ov.roster.cells[k].check.__shown
+          for k in ('tank', 'healer', 'dps')), 'a Roster állapot cell lacks its role icon or shows a check mark below its target')
 tag.g.Click(tab)
 panel = tag.g.KodoTimesRaidFrame.eventPanels.signups
 check(panel is not None and panel.IsShown(panel) and not ov.IsShown(ov), 'the Jelentkezők tab does not open')
