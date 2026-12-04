@@ -30,6 +30,7 @@ local L = {
     empty = "Nincs közelgő raid.", emptyOfficer = "Az Új raid esemény gombbal hirdethetsz egyet.",
     emptyMember = "Ha egy officer meghirdet egyet, itt jelenik meg.",
     noGuild = "Nem vagy guildben: a raidek a guilden át érkeznek.",
+    guildOnly = "A raid tool csak guildtagoknak érhető el: lépj be egy guildbe.",
     pick = "Válassz egy raidet a bal oldali listából.",
     more = "+ még %d esemény",
     resync = "Újraszinkronizálás",
@@ -1309,9 +1310,14 @@ function UI.Confirm(text, yesLabel, onYes)
     cf:Show()
 end
 
--- /kodo raid and the minimap button
+-- /kodo raid and the minimap button. 0.12.2: guild members only; without a guild it says so and opens nothing
 function UI.Toggle()
     if not ns.Raid.Ready() then return end
+    if not IsInGuild() then
+        if frame and frame:IsShown() then frame:Hide() end
+        ns.Print(L.guildOnly)
+        return
+    end
     if not frame then Build() end
     if frame:IsShown() then frame:Hide() else frame:Show() end
 end
@@ -1404,4 +1410,35 @@ function UI.Init()
     mini:SetScript("OnLeave", HideTip)
     PlaceMini()
     UI.minimap = mini
+    -- 0.12.2: shown in a guild only. Created hidden without one; the guild events below show it once there is one
+    mini:SetShown(IsInGuild() and true or false)
+end
+
+-- 0.12.2: the minimap button follows the guild, without a reload. In a guild: shown at once. Out of one: IsInGuild()
+-- can be false for a moment while logging in, so a shown button (and the open window) goes only when a look 2 s
+-- later still finds no guild, and that look also shows a hidden one whose guild loaded without an event. One re-check
+-- at a time (as Map.lua's guild join).
+local guildCheck = { pending = false }
+local function SyncGuild(confirmed)
+    if not mini then return end
+    if IsInGuild() then
+        mini:Show()
+    elseif confirmed then
+        mini:Hide()
+        if frame and frame:IsShown() then frame:Hide() end   -- here, never in Refresh(): it keeps "Nem vagy guildben"
+    elseif not guildCheck.pending then
+        guildCheck.pending = true
+        C_Timer.After(2, function()
+            guildCheck.pending = false
+            SyncGuild(true)
+        end)
+    end
+end
+
+do
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE" }) do
+        pcall(ev.RegisterEvent, ev, e)
+    end
+    ev:SetScript("OnEvent", function() SyncGuild(false) end)
 end

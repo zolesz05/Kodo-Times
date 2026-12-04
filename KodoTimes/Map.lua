@@ -142,6 +142,8 @@ end
 function ns.MapMessage(p, name, chan)
     local kind = p[1]
     if kind ~= "P" and kind ~= "H" and kind ~= "h" then return false end
+    -- 0.12.2: positions and hellos of the guild only; from anywhere else swallowed (no pin, no pal, no answer)
+    if chan ~= "GUILD" then return true end
     -- the name the sender reported (sender names can arrive cut); routing stays on the sender name
     local full = (kind == "P" and p[10]) or ((kind == "H" or kind == "h") and p[3]) or nil
     -- our own messages come back on channels: never show ourselves
