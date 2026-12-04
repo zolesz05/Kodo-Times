@@ -419,7 +419,8 @@ local function BuildGrid(parent, name, onClick)
     if res.SetClipsChildren then res:SetClipsChildren(true) end
     g.reserve = res
 
-    -- teams in rows of up to 4, the reserve under them (as many rows as it needs)
+    -- teams in rows of up to 4, the reserve under them (as many rows as it needs). Everything is anchored to the
+    -- scroll child (never to the grid frame): only frames anchored to it move when the ScrollFrame scrolls.
     function g:Place(teams)
         local cols = math.min(4, teams)
         local w = tonumber(self:GetWidth()) or 0
@@ -430,14 +431,14 @@ local function BuildGrid(parent, name, onClick)
             box:SetShown(t <= teams)
             if t <= teams then
                 local col, row = (t - 1) % cols, floor((t - 1) / cols)
-                box:SetPoint("TOPLEFT", self, "TOPLEFT", col * (bw + 8), -row * (BOX_H + 8))
+                box:SetPoint("TOPLEFT", content, "TOPLEFT", col * (bw + 8), -row * (BOX_H + 8))
                 box:SetWidth(bw)
             end
         end
         local rows = math.ceil(teams / cols)
         res:ClearAllPoints()
-        res:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -rows * (BOX_H + 8))
-        res:SetPoint("TOPRIGHT", self, "TOPRIGHT", 0, -rows * (BOX_H + 8))
+        res:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -rows * (BOX_H + 8))
+        res:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -rows * (BOX_H + 8))
         local sw = math.max(60, (w - 8) / RES_COLS)
         for i, s in ipairs(res.slots) do
             local col, row = (i - 1) % RES_COLS, floor((i - 1) / RES_COLS)

@@ -549,6 +549,15 @@ for i in range(1, 15):
     gm.click(slot)
     check(pb.ed.sel == gm.g[slot].member and pb.ed.sel in want, f'reserve slot {i} selects {pb.ed.sel!r}')
 check(not gm.shown('KodoTimesRaidRosterSlot0_16'), 'an empty reserve row past the last player is shown')
+# the teams and the reserve hang on the scroll child, so scrolling the grid moves them (anchored to the grid they stay put)
+on_content = gm.lua.eval("""function(f, content)
+    if #f.__points == 0 then return false end
+    for _, p in ipairs(f.__points) do if p[2] ~= content then return false end end
+    return true
+end""")
+for what, f in [(f'team {t}', pb.grid.teams[t]) for t in range(1, 9)] + [('the reserve', pb.grid.reserve)]:
+    if f.__shown:
+        check(on_content(f, pb.grid.content), f'{what} of the grid is not anchored to its scroll child')
 check(pb.grid.reserve.count.__text == '14',
       f'the reserve count says {pb.grid.reserve.count.__text!r}')
 tag.open_event(evb.id)
