@@ -171,7 +171,9 @@ end
 local UI = ns.RaidUI
 if not UI then return end
 local W = UI.Widgets
+local ICONS = UI.ICONS
 local GREEN = { 0.18, 0.46, 0.28 }
+S.GREEN = GREEN
 
 -- greyed out and not clickable (an edit box also stops taking the mouse, in case its client cannot disable it)
 local function SetUsable(w, on)
@@ -180,22 +182,28 @@ local function SetUsable(w, on)
     w:SetAlpha(on and 1 or 0.45)
 end
 
+-- 0.11.5, as in the design: a big green Jelentkezem, the role picker (its icon, a down arrow) and Visszavonom in the
+-- first line; Talán, Nem jövök and the note smaller and quieter in the second
 local function BuildBar(bar)
     bar.state = ns.Font(bar, "bold", 12, C.sub)
     bar.state:SetPoint("TOPLEFT", 14, -10)
     bar.state:SetPoint("RIGHT", -14, 0)
 
-    local role = W.Button(bar, "", 140, 26, "KodoTimesRaidSignupRole")
-    role:SetPoint("TOPLEFT", 12, -30)
+    local role = W.Button(bar, "", 176, 30, "KodoTimesRaidSignupRole", nil, ICONS.dps)
+    role.arrow = W.Icon(role, 14, ICONS.arrowDown)
+    role.arrow:SetPoint("RIGHT", -8, 0)
+    role.arrow:SetVertexColor(C.bronze[1], C.bronze[2], C.bronze[3], 1)
+    role.label:ClearAllPoints()
+    role.label:SetPoint("CENTER", 4, 0)   -- the icon stays left of it, the arrow right
     bar.roleButton = role
     local menu = CreateFrame("Frame", "KodoTimesRaidSignupRoleMenu", bar)
-    menu:SetSize(140, 3 * 28 + 8)
+    menu:SetSize(176, 3 * 28 + 8)
     menu:SetPoint("BOTTOMLEFT", role, "TOPLEFT", 0, 2)
     menu:SetFrameLevel((bar:GetFrameLevel() or 1) + 30)
     menu:EnableMouse(true)
     menu.glass = W.Glass(menu, { radius = 8, alpha = 0.96, shadow = false })
     for i, r in ipairs(S.ROLES) do
-        local b = W.Button(menu, L.roles[r], 132, 26, "KodoTimesRaidSignupRole_" .. r)
+        local b = W.Button(menu, L.roles[r], 168, 26, "KodoTimesRaidSignupRole_" .. r, nil, ICONS[SUMMARY_KEY[r]])
         b:SetPoint("TOP", 0, -4 - (i - 1) * 28)
         b:SetScript("OnClick", function()
             menu:Hide()
@@ -206,18 +214,9 @@ local function BuildBar(bar)
     bar.roleMenu = menu
     role:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
 
-    local noteLabel = ns.Font(bar, "label", 13, C.goldSoft)
-    noteLabel:SetPoint("LEFT", role, "RIGHT", 12, 0)
-    noteLabel:SetText(L.note)
-    local note = W.Edit(bar, "KodoTimesRaidSignupNote", 200, 26)
-    note:SetPoint("LEFT", noteLabel, "RIGHT", 8, 0)
-    note:SetPoint("RIGHT", bar, "RIGHT", -12, 0)
-    note:SetMaxBytes(S.NOTE_MAX)
-    bar.note = note
-
     local function Send(status)
         bar.roleMenu:Hide()
-        local rec, errs = S.Submit(bar.eventId, status, bar.role, note:GetText() or "")
+        local rec, errs = S.Submit(bar.eventId, status, bar.role, bar.note:GetText() or "")
         if not rec then
             local msg
             for _, m in pairs(errs or {}) do msg = m end
@@ -229,23 +228,44 @@ local function BuildBar(bar)
         bar.error = nil
         UI.Refresh()
     end
-    local specs = {
-        { "attend", L.attend, 120, "Attending", GREEN }, { "tentative", L.tentative, 80, "Tentative" },
-        { "decline", L.decline, 100, "Declined" }, { "withdraw", L.withdraw, 120, "Withdrawn", C.hordeDeep },
-    }
     bar.buttons = {}
-    local prev
-    for _, s in ipairs(specs) do
-        local b = W.Button(bar, s[2], s[3], 30, "KodoTimesRaidSignup_" .. s[1], s[5])
-        if prev then b:SetPoint("LEFT", prev, "RIGHT", 8, 0) else b:SetPoint("TOPLEFT", 12, -64) end
-        b:SetScript("OnClick", function() Send(s[4]) end)
-        bar.buttons[s[4]] = b
-        prev = b
+    local function SignupButton(id, label, w, h, status, tint, icon)
+        local b = W.Button(bar, label, w, h, "KodoTimesRaidSignup_" .. id, tint, icon)
+        b:SetScript("OnClick", function() Send(status) end)
+        bar.buttons[status] = b
+        return b
+    end
+    local attend = SignupButton("attend", L.attend, 150, 36, "Attending", GREEN, ICONS.check)
+    attend:SetPoint("TOPLEFT", 12, -30)
+    ns.SetFontKind(attend.label, "bold", 15)
+    role:SetPoint("LEFT", attend, "RIGHT", 12, 0)
+    local withdraw = SignupButton("withdraw", L.withdraw, 136, 30, "Withdrawn", C.hordeDeep, ICONS.cross)
+    withdraw:SetPoint("TOPRIGHT", -12, -33)
+    -- the quiet ones: smaller, body font, softer text
+    local tentative = SignupButton("tentative", L.tentative, 70, 24, "Tentative")
+    tentative:SetPoint("TOPLEFT", 12, -72)
+    local decline = SignupButton("decline", L.decline, 96, 24, "Declined")
+    decline:SetPoint("LEFT", tentative, "RIGHT", 8, 0)
+    for _, b in ipairs({ tentative, decline }) do
+        ns.SetFontKind(b.label, "body", 12)
+        b.label:SetTextColor(unpack(C.sub))
     end
 
+    local noteLabel = ns.Font(bar, "body", 12, C.goldSoft)
+    noteLabel:SetPoint("LEFT", decline, "RIGHT", 14, 0)
+    noteLabel:SetText(L.note)
+    local note = W.Edit(bar, "KodoTimesRaidSignupNote", 200, 24)
+    note:SetPoint("LEFT", noteLabel, "RIGHT", 8, 0)
+    note:SetPoint("RIGHT", bar, "RIGHT", -12, 0)
+    note:SetMaxBytes(S.NOTE_MAX)
+    bar.note = note
+
+    -- the label says the role ("Szerep: DPS"), the icon shows it
     function bar:SelectRole(r)
         self.role = ROLE_SET[r or ""] and r or nil
         self.roleButton:SetLabel(format(L.role, self.role and L.roles[self.role] or "–"))
+        W.SetIcon(self.roleButton.icon, ICONS[SUMMARY_KEY[self.role or ""] or "dps"])
+        self.roleButton.icon:SetShown(self.role ~= nil)
     end
 end
 

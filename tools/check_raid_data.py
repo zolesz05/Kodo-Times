@@ -8,6 +8,11 @@ after a /reload, the greyed-out "Hamarosan" tabs, that the window is Hungarian a
 events saved without them still validate, list and sync.
 0.11.4: the Horde style: dark glass, bronze edges and titles, Horde red glow, primary buttons and active tabs, no violet,
 cyan or navy, while Theme.lua's colours for the news, map and options stay as they were.
+0.11.5: the icons of the design, all game client textures named in RaidUI.ICONS (KodoTimes/Textures/ gets nothing new):
+the header's kodo portrait and two banners, the main tabs, Szerkesztés / Törlés, the event's date and size, the Roster
+állapot roles with a check mark once a target above zero is met, Raid infó in one line, Szükséges, Bossok (N) and
+Taktika megnyitása (greyed out "Hamarosan" until Infó / Taktika is filled in, then they open it), the selected row's
+glow; the active event tab is gold (the active main tab stays Horde red); the window is at least 880 x 640.
 The sync itself (chunks, rate limit, HELLO, conflicts) is tools/check_raid_sync.py; it reuses RAID_STUBS from here.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_data.py
 """
@@ -414,10 +419,16 @@ check((point[0], point[2], point[3], point[4]) == ('TOPLEFT', 'BOTTOMLEFT', 120,
       f'after a reload the window is at {point[0], point[2], point[3], point[4]}, {f.GetWidth(f)}x{f.GetHeight(f)}')
 mp = g.KodoTimesRaidMinimapButton.GetPoint(g.KodoTimesRaidMinimapButton, 1)
 check(abs(mp[3]) < 0.01 and abs(mp[4] - 80) < 0.01, f'after a reload the minimap button is at {mp[3]}, {mp[4]}, expected 0, 80')
-lua, g, ns = client(saved={'raid': {'schema': 1, 'ui': {'w': 99999, 'h': 1}}})
+# (0.11.5: at least 880 x 640, was 760 x 520: the icon header and Raid infó need the room)
+for w, h, want in [(99999, 1, (1600, 640)), (1, 99999, (880, 1100))]:
+    lua, g, ns = client(saved={'raid': {'schema': 1, 'ui': {'w': w, 'h': h}}})
+    g.SlashCmdList.KODOTIMES('raid')
+    got = (g.KodoTimesRaidFrame.GetWidth(g.KodoTimesRaidFrame), g.KodoTimesRaidFrame.GetHeight(g.KodoTimesRaidFrame))
+    check(got == want, f'a saved size of {w} x {h} was clamped to {got}, expected {want}')
+lua, g, ns = client()
 g.SlashCmdList.KODOTIMES('raid')
-check(g.KodoTimesRaidFrame.GetWidth(g.KodoTimesRaidFrame) == 1600 and g.KodoTimesRaidFrame.GetHeight(g.KodoTimesRaidFrame) == 520,
-      'a saved size out of bounds was not clamped')
+got = (g.KodoTimesRaidFrame.GetWidth(g.KodoTimesRaidFrame), g.KodoTimesRaidFrame.GetHeight(g.KodoTimesRaidFrame))
+check(got == (920, 700), f'the window opens at {got}, expected 920 x 700')
 
 # ---------------------------------------------------------------------------------------------------------------
 # Roster, Buffok, Taktikák, Infó / Taktika: greyed out, do nothing, "Hamarosan" on hover
@@ -730,6 +741,8 @@ if len(HORDE) == 5:
     check(not wrong, f'the raid window uses C.{", C.".join(sorted(wrong))}')
 
     # the parts the design names: glow, edges, glass, primary buttons, active tabs, panel titles, header
+    # (0.11.5: the active event tab is gold as in the design, the active main tab stays Horde red)
+    WANT = dict(HORDE, gold=rgb(C.gold), goldPale=rgb(C.goldPale))
     for what, got, want in [
             ('the glow', color(f, 'slice', 1), 'horde'),
             ('the window edge', color(f, 'glass', 'line', 1), 'bronze'),
@@ -739,7 +752,9 @@ if len(HORDE) == 5:
             ('Publikálás', publish_fill, 'horde'),
             ('the active Raidek tab', color(g.KodoTimesRaidMainTab_raids, 'glass', 'fill', 1), 'horde'),
             ('the active Raidek tab edge', color(g.KodoTimesRaidMainTab_raids, 'glass', 'line', 1), 'bronzePale'),
-            ('the active Áttekintés tab', color(g.KodoTimesRaidEventTab_overview, 'glass', 'fill', 1), 'horde'),
+            ('the active Áttekintés tab', color(g.KodoTimesRaidEventTab_overview, 'glass', 'fill', 1), 'gold'),
+            ('the active Áttekintés tab edge', color(g.KodoTimesRaidEventTab_overview, 'glass', 'line', 1), 'goldPale'),
+            ('the Jelentkezők tab (not active)', color(g.KodoTimesRaidEventTab_signups, 'glass', 'fill', 1), 'hordeGlass'),
             ('the Beállítások tab (not active)', color(g.KodoTimesRaidMainTab_settings, 'glass', 'fill', 1), 'hordeGlass'),
             ('the Roster állapot title', color(f, 'eventPanels', 'overview', 'roster', 'title'), 'bronze'),
             ('the Rövid leírás title', color(f, 'eventPanels', 'overview', 'desc', 'title'), 'bronze'),
@@ -749,7 +764,7 @@ if len(HORDE) == 5:
             ('the window title', color(f, 'titleText'), 'bronzePale'),
             ('the subtitle', color(f, 'subtitleText'), 'bronze'),
             ('the minimap button', color(g.KodoTimesRaidMinimapButton, 'bg'), 'hordeGlass')]:
-        check(got == HORDE[want], f'{what} is {got}, not C.{want} {HORDE[want]}')
+        check(got == WANT[want], f'{what} is {got}, not C.{want} {WANT[want]}')
 
 # and in the source: no arcane-glass colour named in the raid window's files
 NOT_HORDE_SRC = re.compile(r'\bC\.(' + '|'.join(NOT_HORDE) + r')\b')
@@ -757,6 +772,156 @@ for name in ('RaidUI.lua', 'RaidSignups.lua', 'RaidAdmin.lua'):
     code = '\n'.join(line.split('--')[0] for line in (ADDON / name).read_text(encoding='utf-8').splitlines())
     used = sorted({m.group(0) for m in NOT_HORDE_SRC.finditer(code)})
     check(not used, f'{name} uses {used}')
+
+# ---------------------------------------------------------------------------------------------------------------
+# icons (0.11.5): every one a game client texture named in RaidUI.ICONS, nothing new under KodoTimes/Textures/; the
+# header's kodo portrait and two banners, the main tabs, Szerkesztés / Törlés, the event's date and size, the Roster
+# állapot roles and their check mark, Raid infó in one line, Szükséges, Taktika megnyitása and Bossok (N)
+lua, g, ns = client()
+ICONS = {k: v for k, v in ns.RaidUI.ICONS.items()}
+check(len(ICONS) >= 20, f'RaidUI.ICONS has {len(ICONS)} icons')
+bad = sorted(k for k, v in ICONS.items() if not isinstance(v, str) or not v.startswith('Interface\\')
+             or v.lower().startswith('interface\\addons\\'))
+check(not bad, f'RaidUI.ICONS entries not a game client texture (Interface\\...): {bad}')
+# the textures the addon ships; the raid window adds none (a new one is a decision: add it here with its reason)
+SHIPPED = {'circle', 'circlering', 'glow', 'pin_fill', 'pin_frame', 'pin_gloss', 'pin_rim', 'pin_shadow', 'round',
+           'roundline', 'shadow'} | {f'toast_{k}{a}' for k in ('craftblue', 'craftepic', 'death', 'epicloot', 'level60',
+                                                               'levelround', 'levelup', 'skill') for a in ('', '_alliance')}
+textures = {t.stem for t in (ADDON / 'Textures').iterdir() if t.suffix.lower() == '.tga'}
+check(textures == SHIPPED, f'KodoTimes/Textures/ changed: new {sorted(textures - SHIPPED)}, gone {sorted(SHIPPED - textures)}')
+check(not [t for t in (ADDON / 'Textures').iterdir() if t.suffix.lower() != '.tga'], 'KodoTimes/Textures/ has a non-TGA file')
+lua.execute('function Anchored(region, point, rel, relPoint)   -- region\'s first point is (point, rel, relPoint)\n'
+            '    local p, r, rp = region:GetPoint(1)\n'
+            '    return p == point and r == rel and rp == relPoint\n'
+            'end\n'
+            'function Shown(r)   -- shown, and so are its parents up to the window\n'
+            '    while type(r) == "table" do\n'
+            '        if not r.__shown then return false end\n'
+            '        if r == KodoTimesRaidFrame then return true end\n'
+            '        r = rawget(r, "__parent")\n'
+            '    end\n'
+            '    return false\n'
+            'end')
+start = 1765000000 + 3 * 86400
+ns.Raid.Save('event', None, event(lua, targets={'tank': 1, 'healer': 0, 'melee': 7, 'ranged': 7}), None)
+g.SlashCmdList.KODOTIMES('raid')
+g.Click(g.KodoTimesRaidRow1)
+f = g.KodoTimesRaidFrame
+icons = set(ICONS.values())
+
+# the header: title and subtitle as before, the kodo portrait in its ring, two banners with the crest
+head = f.head
+check(f.titleText.__text == 'Kodo Times' and f.subtitleText.__text == 'Guild Raid Manager',
+      f'the header is {f.titleText.__text!r} / {f.subtitleText.__text!r}')
+check(head.portrait is not None and head.portrait.__texture == 'Interface\\Icons\\Ability_Mount_Kodo_01'
+      and ICONS['kodo'] == head.portrait.__texture and g.Shown(head.portrait),
+      f'the header portrait is {head.portrait and head.portrait.__texture!r}')
+check(head.ring is not None and g.Shown(head.ring), 'the portrait has no ring')
+flags = list(head.flags.values()) if head.flags is not None else []
+check(len(flags) == 2 and all(g.Shown(b) and g.Shown(b.cloth) and b.crest.__texture == ICONS['crest'] for b in flags),
+      f'the header has {len(flags)} visible banners with the crest, expected 2')
+if len(flags) == 2:
+    check(flags[0].GetPoint(flags[0], 1)[0] == 'TOPLEFT' and flags[1].GetPoint(flags[1], 1)[0] == 'TOPRIGHT',
+          'the banners are not one at each end of the header')
+# the main tabs: an icon (a UI.ICONS path) above the label
+for tab in ('raids', 'roster', 'tactics', 'settings'):
+    b = g['KodoTimesRaidMainTab_' + tab]
+    check(b is not None and b.icon is not None and b.icon.__texture in icons and g.Shown(b.icon),
+          f'KodoTimesRaidMainTab_{tab} has no icon from UI.ICONS: {b and b.icon and b.icon.__texture!r}')
+    if b is not None and b.icon is not None:
+        check(b.icon.GetPoint(b.icon, 1)[0] == 'TOP' and b.label.GetPoint(b.label, 1)[0] == 'BOTTOM',
+              f'KodoTimesRaidMainTab_{tab}: the icon is not above the label')
+check(g.KodoTimesRaidMainTab_raids.icon.__texture == ICONS['raids']
+      and g.KodoTimesRaidMainTab_settings.icon.__texture == ICONS['settings'], 'Raidek / Beállítások have the wrong icon')
+# Szerkesztés and Törlés
+for action in ('edit', 'delete'):
+    b = g['KodoTimesRaidAction_' + action]
+    check(b.icon is not None and b.icon.__texture == ICONS[action] and g.Shown(b.icon)
+          and g.Anchored(b.icon, 'RIGHT', b.label, 'LEFT'), f'KodoTimesRaidAction_{action} has no {action} icon left of its label')
+# the event's date next to a calendar, its size next to people
+hd = f.header
+check(hd.whenIcon.__texture == ICONS['calendar'] and g.Anchored(hd.when, 'LEFT', hd.whenIcon, 'RIGHT')
+      and hd.when.__text == ns.RaidUI.FormatWhen(start), f'the date {hd.when.__text!r} has no calendar icon before it')
+check(hd.sizeIcon.__texture == ICONS['people'] and g.Anchored(hd.size, 'LEFT', hd.sizeIcon, 'RIGHT')
+      and hd.size.__text == '20 fő', f'the size {hd.size.__text!r} has no people icon before it')
+# Roster állapot: the role icons; the check mark only on a cell that reached its target above zero
+ov = f.eventPanels.overview
+
+
+def marks():
+    return {r: bool(ov.roster.cells[r].check.__shown) for r in ('tank', 'healer', 'dps')}
+
+
+for role in ('tank', 'healer', 'dps'):
+    cell = ov.roster.cells[role]
+    check(cell.icon.__texture == ICONS[role] and g.Shown(cell.icon) and cell.check.__texture == ICONS['check'],
+          f'the {role} cell has the icon {cell.icon.__texture!r}')
+counts = [ov.roster.cells[r].count.__text for r in ('tank', 'healer', 'dps')]
+check(counts == ['0 / 1', '0 / 0', '0 / 14'] and marks() == {'tank': False, 'healer': False, 'dps': False},
+      f'with nobody signed up the cells are {counts} with check marks {marks()}')
+ns.RaidSignups.Submit(ns.Raid.List('event')[1].id, 'Attending', 'TANK', '')
+counts = [ov.roster.cells[r].count.__text for r in ('tank', 'healer', 'dps')]
+check(counts == ['1 / 1', '0 / 0', '0 / 14'] and marks() == {'tank': True, 'healer': False, 'dps': False},
+      f'with the tank target met the cells are {counts} with check marks {marks()} (only Tank expected)')
+check(g.Shown(ov.roster.cells.tank.check), 'the Tank check mark is not visible')
+ns.RaidSignups.Submit(ns.Raid.List('event')[1].id, 'Declined', None, None)
+check(ov.roster.cells.tank.count.__text == '0 / 1' and not marks()['tank'], 'the check mark stayed after the tank declined')
+# Raid infó: zone, size and bosses in one line, each after its icon; the invite and end lines still there
+info = ov.info
+check(info.zoneIcon.__texture == ICONS['zone'] and info.peopleIcon.__texture == ICONS['people']
+      and info.bossesIcon.__texture == ICONS['bosses'], 'the Raid infó line lacks its icons')
+check(g.Anchored(info.zone, 'LEFT', info.zoneIcon, 'RIGHT') and g.Anchored(info.peopleIcon, 'LEFT', info.zone, 'RIGHT')
+      and g.Anchored(info.size, 'LEFT', info.peopleIcon, 'RIGHT') and g.Anchored(info.bossesIcon, 'LEFT', info.size, 'RIGHT')
+      and g.Anchored(info.bosses, 'LEFT', info.bossesIcon, 'RIGHT'), 'zone, size and bosses are not in one line')
+check((info.zone.__text, info.size.__text, info.bosses.__text) == ('Mount Hyjal', '20 fő', '13 boss'),
+      f'the Raid infó line is {info.zone.__text!r} {info.size.__text!r} {info.bosses.__text!r}')
+check(info.invite.__text == 'Invite: ' + ns.RaidUI.FormatTime(start - 15 * 60, start)
+      and info.ends.__text == 'Várható vége: ' + ns.RaidUI.FormatTime(start + 3 * 3600, start)
+      and g.Shown(info.invite) and g.Shown(info.ends), f'the invite / end lines are {info.invite.__text!r}, {info.ends.__text!r}')
+check(info.needed.__text == 'Szükséges' and [i.__texture for i in info.neededIcons.values()]
+      == [ICONS['flask'], ICONS['potion'], ICONS['food']] and info.neededText.__text, 'Raid infó has no Szükséges line')
+# Bossok (N) from the catalogue; with Infó / Taktika still "Hamarosan" both buttons are greyed out and say so
+tactic, bosses = g.KodoTimesRaidOverviewTactic, g.KodoTimesRaidOverviewBosses
+check(bosses.label.__text == 'Bossok (13)', f'the bosses button is {bosses.label.__text!r}')
+check(tactic.label.__text == 'Taktika megnyitása' and tactic.icon.__texture == ICONS['tactics']
+      and bosses.icon.__texture == ICONS['bosses'], 'Taktika megnyitása / Bossok have no label or icon')
+for b in (tactic, bosses):
+    g.tooltip.lines = lua.table()
+    g.Run(b, 'OnEnter')
+    check(b.__enabled is False and b.__alpha < 1 and list(g.tooltip.lines.values()) == ['Hamarosan'],
+          f'{b.label.__text} is not greyed out with Hamarosan while Infó / Taktika is (tooltip {list(g.tooltip.lines.values())})')
+    g.Run(b, 'OnClick')
+    check(ov.__shown and not f.eventPanels.info, f'{b.label.__text} changed the tab while Infó / Taktika is Hamarosan')
+# Onyxia: its own boss count
+ony = ns.Raid.Save('event', None, event(lua, name='Ony', raid='onyxia', size=40, start=start + 86400, deadline=start,
+                                        end=start + 86400 + 3 * 3600, invite=start + 86400 - 900,
+                                        targets={'tank': 4, 'healer': 8, 'melee': 14, 'ranged': 14}), None)
+g.Click(g.KodoTimesRaidRow2)
+check(ony is not None and f.header.name.__text == 'Ony', 'the Onyxia event could not be opened')
+want = ns.RaidCatalog.Get('onyxia').bosses
+check(bosses.label.__text == f'Bossok ({want})', f'Onyxia shows {bosses.label.__text!r}')
+# the selected row glows gold, the others do not
+check(g.KodoTimesRaidRow2.glow[1].__shown and not g.KodoTimesRaidRow1.glow[1].__shown, 'the selected row has no glow')
+
+# once a file fills in Infó / Taktika, both buttons open it
+lua, g, ns = client()
+lua.execute('NS.RaidUI.RegisterTab("event", { id = "info", label = "Infó / Taktika", order = 50, '
+            'build = function(p) p.built = true end, show = function(p, rec) p.shownFor = rec.id end })')
+ns.Raid.Save('event', None, event(lua), None)
+g.SlashCmdList.KODOTIMES('raid')
+g.Click(g.KodoTimesRaidRow1)
+f = g.KodoTimesRaidFrame
+for b in ('KodoTimesRaidOverviewTactic', 'KodoTimesRaidOverviewBosses'):
+    check(g[b].__enabled is not False and g[b].__alpha == 1 and g[b].tip is None, f'{b} is greyed out though Infó / Taktika is there')
+    g.Click(g[b])
+    panel = f.eventPanels.info
+    check(panel is not None and panel.__shown and panel.built and panel.shownFor == ns.Raid.List('event')[1].id
+          and not f.eventPanels.overview.__shown, f'{b} did not open Infó / Taktika')
+    check(color(g.KodoTimesRaidEventTab_info, 'glass', 'fill', 1) == rgb(ns.C.gold)
+          and color(g.KodoTimesRaidEventTab_overview, 'glass', 'fill', 1) == rgb(ns.C.hordeGlass),
+          f'after {b} the Infó / Taktika tab is not the active (gold) one')
+    g.Click(g.KodoTimesRaidEventTab_overview)
+    check(f.eventPanels.overview.__shown, 'Áttekintés did not come back')
 
 if failures:
     print('FAIL:')
@@ -770,4 +935,7 @@ print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); K
       'Hungarian (header Kodo Times / Guild Raid Manager), Theme.lua only; end / invite pre-filled (start + 3 h, '
       'start - 15 min), marked when bad, saved, edited, shown in Raid infó, round-tripped and received; events without '
       'them still valid, listed and synced; Horde style: red glow, bronze edges and titles, red primary buttons and '
-      'active tabs, no violet/cyan/navy, Theme.lua colours of the news/map/options kept')
+      'active main tabs, gold active event tab, no violet/cyan/navy, Theme.lua colours of the news/map/options kept; '
+      'icons (0.11.5): all RaidUI.ICONS are Interface\\ client textures, Textures/ unchanged, kodo portrait and two '
+      'banners, main tab / Szerkesztés / Törlés / date / size / role / Raid infó icons, check mark only on a met target, '
+      'Bossok (13), Taktika megnyitása Hamarosan or opening Infó / Taktika; at least 880 x 640')

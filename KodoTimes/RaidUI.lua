@@ -9,7 +9,10 @@
 -- events are past through ns.RaidUI.IsPast / ns.RaidUI.PastEvents (RaidAdmin.lua); Roster, Buffok, Taktikák and
 -- Infó / Taktika are greyed out with a "Hamarosan" tooltip until then.
 -- Style: Horde (the design), not Theme.lua's arcane glass: dark warm glass (C.hordeGlass), bronze edges and titles
--- (C.bronze), Horde red (C.horde) for the glow, the primary buttons and the active tabs. No violet, cyan or navy here.
+-- (C.bronze), Horde red (C.horde) for the glow, the primary buttons and the active main tabs; the active event tab
+-- (Áttekintés ...) is gold (C.gold, C.goldPale edge), as in the design. No violet, cyan or navy here.
+-- 0.11.5: icons as in the design (header portrait and banners, main tabs, the event's header, Roster állapot, Raid
+-- infó, the list headers' arrows, the signup bar), all of them game client textures named in UI.ICONS: nothing bundled.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format, floor = string.format, math.floor
@@ -20,7 +23,7 @@ ns.RaidUI = UI
 local L = {
     title = "Kodo Times", subtitle = "Guild Raid Manager",
     newEvent = "+  Új raid esemény", upcoming = "Közelgő raidek", past = "Korábbi raidek",
-    folded = "+", unfolded = "–", emptyPast = "Nincs korábbi raid.",
+    emptyPast = "Nincs korábbi raid.",
     empty = "Nincs közelgő raid.", emptyOfficer = "Az Új raid esemény gombbal hirdethetsz egyet.",
     emptyMember = "Ha egy officer meghirdet egyet, itt jelenik meg.",
     noGuild = "Nem vagy guildben: a raidek a guilden át érkeznek.",
@@ -33,7 +36,8 @@ local L = {
     soon = "Hamarosan",
     deadline = "Határidő: %s", players = "%d fő", bosses = "%d boss",
     rosterState = "Roster állapot", headcount = "létszám", shortDesc = "Rövid leírás", noDesc = "Nincs leírás.",
-    raidInfo = "Raid infó",
+    raidInfo = "Raid infó", needed = "Szükséges", neededText = "Flaskok, bájitalok, étel",
+    openTactic = "Taktika megnyitása", bossList = "Bossok (%d)",
     roles = { tank = "Tank", healer = "Gyógyító", melee = "Közelharci", ranged = "Távolsági", dps = "DPS" },
     conflict = "Ütközés",
     conflictTip = "Két officer egyszerre módosította ezt az eseményt.",
@@ -56,8 +60,10 @@ local Trim = ns.Raid.Trim
 
 local DAYS = { "V", "H", "K", "Sze", "Cs", "P", "Szo" }
 local MONTHS = { "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec." }
-local W, H, MIN_W, MIN_H, MAX_W, MAX_H = 920, 600, 760, 520, 1600, 1100
-local SIDE_W, HEAD_H = 250, 70
+-- 0.11.5: 920 x 700 by default, 880 x 640 at least (was 920 x 600, 760 x 520): the taller header (icon tabs) and Raid
+-- infó (its icon line, Szükséges, the Taktika and Bossok buttons) do not fit Áttekintés with its signup bar below that
+local W, H, MIN_W, MIN_H, MAX_W, MAX_H = 920, 700, 880, 640, 1600, 1100
+local SIDE_W, HEAD_H = 250, 82
 local ROWS = 9
 
 -- "Sze, dec. 9. 20:00"
@@ -92,6 +98,33 @@ local function Plain(s) return (tostring(s or ""):gsub("|", "||")) end
 
 local function IsOfficer() return ns.Raid.CanOfficer() end
 
+-- every icon of the window (and of the files that extend it): game client textures only, nothing under Textures\
+UI.ICONS = {
+    kodo = "Interface\\Icons\\Ability_Mount_Kodo_01",              -- the header portrait (as the minimap button)
+    crest = "Interface\\TargetingFrame\\UI-PVP-Horde",              -- on the banners, the sidebar watermark
+    raids = "Interface\\Icons\\INV_Scroll_03",                     -- main tabs
+    roster = "Interface\\Icons\\Spell_Holy_PrayerOfFortitude",
+    tactics = "Interface\\Icons\\INV_Misc_Book_09",
+    settings = "Interface\\Icons\\INV_Misc_Gear_01",
+    calendar = "Interface\\Icons\\INV_Misc_PocketWatch_01",        -- the event's date
+    people = "Interface\\Icons\\Spell_Holy_PrayerOfFortitude",     -- head counts
+    edit = "Interface\\Icons\\INV_Misc_Note_01",
+    delete = "Interface\\Buttons\\UI-GroupLoot-Pass-Up",
+    tank = "Interface\\Icons\\Ability_Defend",                     -- roles (RaidSignups' TANK / HEALER / DPS too)
+    healer = "Interface\\Icons\\Spell_Holy_FlashHeal",
+    dps = "Interface\\Icons\\Ability_DualWield",
+    check = "Interface\\Buttons\\UI-CheckBox-Check",               -- a full Roster állapot cell, Jelentkezem
+    cross = "Interface\\Buttons\\UI-StopButton",                   -- Visszavonom
+    zone = "Interface\\Icons\\INV_Misc_Map_01",                    -- Raid infó
+    bosses = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
+    flask = "Interface\\Icons\\INV_Potion_41",                     -- Szükséges
+    potion = "Interface\\Icons\\INV_Potion_54",
+    food = "Interface\\Icons\\INV_Misc_Food_14",
+    arrowUp = "Interface\\Buttons\\Arrow-Up-Up",                   -- the open list's header
+    arrowDown = "Interface\\Buttons\\Arrow-Down-Up",               -- a folded list's header, the role menu
+}
+local ICONS = UI.ICONS
+
 ---------------------------------------------------------------------------
 -- Widgets (Theme.lua pieces only)
 ---------------------------------------------------------------------------
@@ -111,13 +144,44 @@ local function Glass(f, opts)
     return ns.Glass(f, opts)
 end
 
-local function Button(parent, text, w, h, name, tint)
+-- an icon's texture: a spell / item icon (Interface\Icons\) loses its baked-in border, any other texture is shown whole
+-- (the Horde crest fills only the top left of its 64 x 64 texture)
+local CROP = { [ICONS.crest] = { 0, 0.625, 0, 0.625 } }
+local function SetIcon(t, path)
+    t:SetTexture(path)
+    local crop = CROP[path or ""]
+    if crop then t:SetTexCoord(crop[1], crop[2], crop[3], crop[4])
+    elseif type(path) == "string" and not path:find("^Interface\\Icons\\") then t:SetTexCoord(0, 1, 0, 1)
+    else t:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
+    t.path = path
+end
+
+local function Icon(parent, size, path, layer)
+    local t = ns.Tex(parent, layer or "ARTWORK")
+    t:SetSize(size, size)
+    SetIcon(t, path)
+    return t
+end
+
+-- icon (optional, a UI.ICONS path): left of the label, or above it with iconTop (the main tabs)
+local function Button(parent, text, w, h, name, tint, icon, iconTop)
     local b = CreateFrame("Button", name, parent)
     b:SetSize(w, h)
     b.glass = Glass(b, { radius = 8, alpha = tint and 0.85 or 0.6, shadow = false, tint = tint })
     b.label = ns.Font(b, "bold", 13, C.text, "CENTER")
-    b.label:SetPoint("CENTER", 0, 0)
     b.label:SetText(text)
+    if icon and iconTop then
+        b.icon = Icon(b, 22, icon)
+        b.icon:SetPoint("TOP", 0, -7)
+        b.label:SetPoint("BOTTOM", 0, 7)
+    elseif icon then
+        local size = math.min(18, h - 10)
+        b.icon = Icon(b, size, icon)
+        b.label:SetPoint("CENTER", floor((size + 6) / 2), 0)
+        b.icon:SetPoint("RIGHT", b.label, "LEFT", -6, 0)
+    else
+        b.label:SetPoint("CENTER", 0, 0)
+    end
     b:SetScript("OnEnter", function(self)
         self.glass.line:SetColor(C.gold, 0.8)
         if self.tip then Tip(self, self.tip) end
@@ -127,10 +191,13 @@ local function Button(parent, text, w, h, name, tint)
         if self.tip then HideTip() end
     end)
     function b:SetLabel(s) self.label:SetText(s) end
+    -- active: Horde red with a pale bronze edge, or (b.activeTint = C.gold: the event tabs) gold with a pale gold edge
     function b:SetActive(on)
-        self.edge, self.edgeA = on and C.bronzePale or C.bronze, on and 0.85 or 0.28
+        local at = self.activeTint
+        self.edge, self.edgeA = on and (at and C.goldPale or C.bronzePale) or C.bronze, on and (at and 0.9 or 0.85) or 0.28
         self.glass.line:SetColor(self.edge, self.edgeA)
-        self.glass.fill:SetColor(on and C.horde or (tint or C.hordeGlass), on and 0.9 or (tint and 0.85 or 0.6))
+        self.glass.fill:SetColor(on and (at or C.horde) or (tint or C.hordeGlass),
+            on and (at and 0.6 or 0.9) or (tint and 0.85 or 0.6))
         self.label:SetTextColor(unpack(on and C.goldPale or C.text))
     end
     return b
@@ -172,27 +239,19 @@ local function Edit(parent, name, w, h, multi)
     return e
 end
 
-local function Icon(parent, size, path)
-    local t = ns.Tex(parent, "ARTWORK")
-    t:SetSize(size, size)
-    t:SetTexture(path)
-    t:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    return t
-end
-
--- the same pieces for the files that extend the window
-UI.Widgets = { Glass = Glass, Button = Button, Soon = Soon, Panel = Panel, Edit = Edit, Icon = Icon, Tip = Tip,
-               HideTip = HideTip, Plain = Plain }
+-- the same pieces for the files that extend the window (Button and RegisterTab / RegisterAction take a UI.ICONS icon)
+UI.Widgets = { Glass = Glass, Button = Button, Soon = Soon, Panel = Panel, Edit = Edit, Icon = Icon, SetIcon = SetIcon,
+               Tip = Tip, HideTip = HideTip, Plain = Plain }
 
 ---------------------------------------------------------------------------
 -- Extension points
 ---------------------------------------------------------------------------
 -- tabs: where = "main" (next to Raidek) or "event" (an event's page, next to Áttekintés)
 -- spec = { id, label, order, soon = true (greyed out), build(panel), show(panel, rec),
---          title(rec) (an event tab's label for that event, as "Jelentkezők (14)") }
+--          title(rec) (an event tab's label for that event, as "Jelentkezők (14)"), icon (a UI.ICONS path) }
 local tabs = { main = {}, event = {} }
 -- actions: buttons in an event's header. spec = { id, label, order, officer = true, onClick(rec), shown(rec),
---   row = 1 (next to the title, default) or 2 (the line below), width (default 120), tip = { lines } }
+--   row = 1 (next to the title, default) or 2 (the line below), width (default 120), tip = { lines }, icon }
 local actions = {}
 local overviewBar  -- the strip at the bottom of Áttekintés: { height, build(bar), show(bar, rec) }
 local frame        -- the window, built on first open
@@ -259,8 +318,36 @@ local function BuildHeader(f)
     head:SetScript("OnDragStart", function() f:StartMoving() end)
     head:SetScript("OnDragStop", function() f:StopMovingOrSizing(); SavePos() end)
     f.head = head
+    -- 0.11.5: warm dark red fading into the window's glass, inside the window's rounded corners
+    head.bg = ns.Tex(head, "BACKGROUND")
+    head.bg:SetPoint("TOPLEFT", 6, -5); head.bg:SetPoint("BOTTOMRIGHT", -6, 0)
+    ns.Grad(head.bg, "VERTICAL", C.hordeGlass, 0, C.hordeDeep, 0.85)
+    -- a hanging Horde banner (red, the crest on it): one at each end of the header
+    local function Banner()
+        local b = CreateFrame("Frame", nil, head)
+        b:SetSize(26, 64)
+        b.cloth = ns.Tex(b, "ARTWORK", C.horde, 0.9)
+        b.cloth:SetAllPoints()
+        b.hem = ns.Tex(b, "OVERLAY", C.bronze, 0.8)
+        b.hem:SetPoint("TOPLEFT"); b.hem:SetPoint("TOPRIGHT"); b.hem:SetHeight(3)
+        b.crest = Icon(b, 22, ICONS.crest, "OVERLAY")
+        b.crest:SetPoint("TOP", 0, -12)
+        b.crest:SetVertexColor(C.hordeGlass[1], C.hordeGlass[2], C.hordeGlass[3], 0.85)
+        return b
+    end
+    head.flags = { Banner(), Banner() }
+    head.flags[1]:SetPoint("TOPLEFT", 14, -4)
+    -- the kodo portrait in a bronze ring, as the minimap button
+    head.portraitBg = ns.Circle(head, "ARTWORK")
+    head.portraitBg:SetSize(58, 58)
+    head.portraitBg:SetPoint("LEFT", head.flags[1], "RIGHT", 10, 4)
+    head.portraitBg:SetVertexColor(C.hordeGlass[1], C.hordeGlass[2], C.hordeGlass[3], 0.95)
+    head.portrait = Icon(head, 40, ICONS.kodo, "OVERLAY")
+    head.portrait:SetPoint("CENTER", head.portraitBg, "CENTER")
+    head.ring = ns.Img(head, "circlering", "OVERLAY", 2, C.bronze, 0.95)
+    head.ring:SetAllPoints(head.portraitBg)
     local title = ns.Font(head, "title", 26, C.bronzePale)
-    title:SetPoint("TOPLEFT", 22, -12)
+    title:SetPoint("TOPLEFT", head.portraitBg, "TOPRIGHT", 12, -4)
     title:SetText(L.title)
     local sub = ns.Font(head, "label", 13, C.bronze)
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 2, -2)
@@ -271,9 +358,10 @@ local function BuildHeader(f)
     close:SetPoint("TOPRIGHT", -12, -12)
     close.tip = { L.close }
     close:SetScript("OnClick", function() f:Hide() end)
+    head.flags[2]:SetPoint("TOPRIGHT", close, "TOPLEFT", -10, 8)
     f.mainTabBar = CreateFrame("Frame", nil, head)
-    f.mainTabBar:SetPoint("TOPRIGHT", close, "TOPLEFT", -14, 2)
-    f.mainTabBar:SetSize(10, 40)
+    f.mainTabBar:SetPoint("TOPRIGHT", head.flags[2], "TOPLEFT", -12, -2)
+    f.mainTabBar:SetSize(10, 56)
     f.mainTabButtons, f.mainPanels = {}, {}
 end
 
@@ -283,6 +371,10 @@ local function BuildSidebar(f)
     side:SetPoint("BOTTOMLEFT", 14, 14)
     side:SetWidth(SIDE_W)
     f.side = side
+    -- a faint Horde crest under the lists (0.11.5)
+    side.crest = Icon(side, 150, ICONS.crest, "BORDER")
+    side.crest:SetPoint("BOTTOM", 0, 96)
+    side.crest:SetVertexColor(C.horde[1], C.horde[2], C.horde[3], 0.1)
 
     local new = Button(side, L.newEvent, SIDE_W - 24, 34, "KodoTimesRaidNew", C.horde)
     new:SetPoint("TOP", 0, -12)
@@ -296,8 +388,14 @@ local function BuildSidebar(f)
         h.text = ns.Font(h, "title", 16, C.bronzePale)
         h.text:SetPoint("LEFT", 4, 0)
         h.text:SetText(text)
-        h.sign = ns.Font(h, "title", 16, C.bronze, "RIGHT")
-        h.sign:SetPoint("RIGHT", -4, 0)
+        -- up while the list is open, down while folded (PlaceList)
+        h.arrow = Icon(h, 16, ICONS.arrowDown)
+        h.arrow:SetPoint("RIGHT", -4, 0)
+        h.arrow:SetVertexColor(C.bronze[1], C.bronze[2], C.bronze[3], 1)
+        function h:SetOpen(open)
+            self.open = open
+            SetIcon(self.arrow, open and ICONS.arrowUp or ICONS.arrowDown)
+        end
         h:SetScript("OnClick", function()
             if view.sideList == which then return end
             view.sideList = which
@@ -314,6 +412,10 @@ local function BuildSidebar(f)
         local r = CreateFrame("Button", "KodoTimesRaidRow" .. i, side)
         r:SetHeight(50)
         r.glass = Glass(r, { radius = 8, alpha = 0.5, shadow = false })
+        -- the selected row: a faint gold glow around its gold edge (Refresh)
+        r.glow = ns.Slice(r, "glow", 0.5, "BACKGROUND", -8):Fit(r, 18, 8)
+        r.glow:SetColor(C.gold, 0.22)
+        r.glow:Hide()
         r.icon = Icon(r, 38, nil)
         r.icon:SetPoint("LEFT", 6, 0)
         r.name = ns.Font(r, "bold", 14, C.text)
@@ -375,8 +477,15 @@ local function BuildContent(f)
     hd.icon:SetPoint("LEFT", 12, 0)
     hd.name = ns.Font(hd, "title", 24, C.text)
     hd.name:SetPoint("TOPLEFT", hd.icon, "TOPRIGHT", 14, -4)
+    -- the date next to a calendar icon, the size next to a people icon (0.11.5)
+    hd.whenIcon = Icon(hd, 18, ICONS.calendar)
+    hd.whenIcon:SetPoint("BOTTOMLEFT", hd.icon, "BOTTOMRIGHT", 14, 4)
     hd.when = ns.Font(hd, "body", 14, C.sub)
-    hd.when:SetPoint("BOTTOMLEFT", hd.icon, "BOTTOMRIGHT", 14, 6)
+    hd.when:SetPoint("LEFT", hd.whenIcon, "RIGHT", 6, 0)
+    hd.sizeIcon = Icon(hd, 18, ICONS.people)
+    hd.sizeIcon:SetPoint("LEFT", hd.when, "RIGHT", 22, 0)
+    hd.size = ns.Font(hd, "body", 14, C.sub)
+    hd.size:SetPoint("LEFT", hd.sizeIcon, "RIGHT", 6, 0)
     hd.status = ns.Pill(hd, 13)
     hd.status:SetPoint("TOPLEFT", hd.name, "TOPRIGHT", 14, 0)
     hd.deadline = ns.Font(hd, "body", 12, C.muted)
@@ -689,11 +798,17 @@ local function BuildOverview(panel)
         cell:SetSize(124, 52)
         cell:SetPoint("TOPLEFT", 12 + (i - 1) * 130, -40)
         cell.glass = Glass(cell, { radius = 8, alpha = 0.45, shadow = false })
+        -- 0.11.5: the role's icon, and a check mark once the role's target is met (ShowOverview)
+        cell.icon = Icon(cell, 26, ICONS[role])
+        cell.icon:SetPoint("LEFT", 8, 0)
         cell.name = ns.Font(cell, "bold", 13, C.text)
-        cell.name:SetPoint("TOPLEFT", 10, -8)
+        cell.name:SetPoint("TOPLEFT", 42, -8)
         cell.name:SetText(L.roles[role])
         cell.count = ns.Font(cell, "body", 14, C.sub)
-        cell.count:SetPoint("BOTTOMLEFT", 10, 8)
+        cell.count:SetPoint("BOTTOMLEFT", 42, 8)
+        cell.check = Icon(cell, 16, ICONS.check)
+        cell.check:SetPoint("LEFT", cell.count, "RIGHT", 6, 0)
+        cell.check:Hide()
         roster.cells[role] = cell
     end
     roster.total = ns.Font(roster, "title", 24, C.text, "CENTER")
@@ -731,19 +846,68 @@ local function BuildOverview(panel)
     local info = Panel(panel, L.raidInfo)
     info:SetPoint("TOPLEFT", roster, "BOTTOM", 6, -10)
     info:SetPoint("TOPRIGHT", roster, "BOTTOMRIGHT", 0, -10)
-    info:SetHeight(112)
-    info.zone = ns.Font(info, "body", 13, C.text)
-    info.zone:SetPoint("TOPLEFT", 14, -40)
-    info.size = ns.Font(info, "body", 13, C.text)
-    info.size:SetPoint("TOPLEFT", info.zone, "BOTTOMLEFT", 0, -8)
-    info.bosses = ns.Font(info, "body", 13, C.text)
-    info.bosses:SetPoint("LEFT", info.size, "RIGHT", 24, 0)
+    info:SetHeight(152)
+    -- 0.11.5: zone, size and bosses in one line, each after its icon
+    local function Fact(key, anchor, gap)
+        local icon = Icon(info, 16, ICONS[key])
+        if anchor then icon:SetPoint("LEFT", anchor, "RIGHT", gap, 0) else icon:SetPoint("TOPLEFT", 14, -38) end
+        local fs = ns.Font(info, "body", 13, C.text)
+        fs:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+        info[key .. "Icon"] = icon
+        return fs
+    end
+    info.zone = Fact("zone")
+    info.size = Fact("people", info.zone, 16)
+    info.bosses = Fact("bosses", info.size, 16)
     -- 0.11.3: empty for an event saved without them
     info.invite = ns.Font(info, "body", 13, C.text)
-    info.invite:SetPoint("TOPLEFT", info.size, "BOTTOMLEFT", 0, -8)
+    info.invite:SetPoint("TOPLEFT", 14, -62)
     info.ends = ns.Font(info, "body", 13, C.text)
     info.ends:SetPoint("LEFT", info.invite, "RIGHT", 24, 0)
+    -- what every raid needs (the catalogue has nothing per raid): flasks, potions, food
+    info.needed = ns.Font(info, "bold", 13, C.bronze)
+    info.needed:SetPoint("TOPLEFT", 14, -86)
+    info.needed:SetText(L.needed)
+    info.neededIcons = {}
+    local prev = info.needed
+    for i, key in ipairs({ "flask", "potion", "food" }) do
+        local icon = Icon(info, 20, ICONS[key])
+        icon:SetPoint("LEFT", prev, "RIGHT", i == 1 and 10 or 4, 0)
+        info.neededIcons[i], prev = icon, icon
+    end
+    info.neededText = ns.Font(info, "body", 12, C.sub)
+    info.neededText:SetPoint("LEFT", prev, "RIGHT", 8, 0)
+    info.neededText:SetPoint("RIGHT", -12, 0)
+    info.neededText:SetText(L.neededText)
+    -- Taktika megnyitása and Bossok (N): to the Infó / Taktika tab, greyed out ("Hamarosan") while that is
+    info.tactic = Button(info, L.openTactic, 150, 28, "KodoTimesRaidOverviewTactic", nil, ICONS.tactics)
+    info.tactic:SetPoint("TOPLEFT", 12, -112)
+    info.tactic:SetPoint("TOPRIGHT", info, "TOPRIGHT", -126, -112)
+    info.bossList = Button(info, format(L.bossList, 0), 108, 28, "KodoTimesRaidOverviewBosses", nil, ICONS.bosses)
+    info.bossList:SetPoint("TOPRIGHT", -12, -112)
+    for _, b in ipairs({ info.tactic, info.bossList }) do
+        b:SetScript("OnClick", function(self)
+            if not self.soon then
+                view.eventTab = "info"
+                Refresh()
+            end
+        end)
+    end
     panel.info = info
+end
+
+-- the Infó / Taktika tab, when a file filled it in (not the "Hamarosan" placeholder)
+local function InfoTab()
+    for _, s in ipairs(tabs.event) do if s.id == "info" and not s.soon then return s end end
+end
+
+-- greyed out with a "Hamarosan" tooltip, or usable again
+local function SetSoon(b, soon)
+    b.soon = soon and true or nil
+    if soon then b:Disable() else b:Enable() end
+    b:SetAlpha(soon and 0.45 or 1)
+    b.tip = soon and { L.soon } or nil
+    if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
 end
 
 local function ShowOverview(panel, rec)
@@ -755,8 +919,10 @@ local function ShowOverview(panel, rec)
         local r = sum[role] or {}
         local n, want = tonumber(r.have) or 0, tonumber(r.want) or 0
         local cell = panel.roster.cells[role]
+        local full = want > 0 and n >= want
         cell.count:SetText(format("%d / %d", n, want))
-        cell.count:SetTextColor(unpack(want > 0 and n >= want and C.green or C.sub))
+        cell.count:SetTextColor(unpack(full and C.green or C.sub))
+        cell.check:SetShown(full)
     end
     panel.roster.total:SetText(format("%d / %d", have, size))
     panel.roster.bar:SetWidth(math.max(1, 120 * math.min(1, size > 0 and have / size or 0)))
@@ -766,6 +932,10 @@ local function ShowOverview(panel, rec)
     panel.info.zone:SetText(r.zone or "?")
     panel.info.size:SetText(format(L.players, size))
     panel.info.bosses:SetText(format(L.bosses, r.bosses or 0))
+    panel.info.bossList:SetLabel(format(L.bossList, r.bosses or 0))
+    local soon = InfoTab() == nil
+    SetSoon(panel.info.tactic, soon)
+    SetSoon(panel.info.bossList, soon)
     local invite, finish = tonumber(d.invite), tonumber(d["end"])
     panel.info.invite:SetText(invite and format(L.infoInvite, UI.FormatTime(invite, d.start)) or "")
     panel.info.ends:SetText(finish and format(L.infoEnd, UI.FormatTime(finish, d.start)) or "")
@@ -775,9 +945,11 @@ end
 ---------------------------------------------------------------------------
 -- Tabs and actions on screen
 ---------------------------------------------------------------------------
-local function TabButton(parent, spec, name, w, h)
-    local b = Button(parent, spec.label, w, h, name)
-    b.spec = spec
+-- opts: iconTop (the main tabs: the icon above the label), activeTint (the event tabs: gold when active)
+local function TabButton(parent, spec, name, w, h, opts)
+    opts = opts or {}
+    local b = Button(parent, spec.label, w, h, name, nil, spec.icon, opts.iconTop)
+    b.spec, b.activeTint = spec, opts.activeTint
     if spec.soon then Soon(b) end
     return b
 end
@@ -790,13 +962,13 @@ function Layout()
         local spec = tabs.main[i]
         local b = f.mainTabButtons[spec.id]
         if not b then
-            b = TabButton(f.mainTabBar, spec, "KodoTimesRaidMainTab_" .. spec.id, 118, 40)
+            b = TabButton(f.mainTabBar, spec, "KodoTimesRaidMainTab_" .. spec.id, 94, 56, { iconTop = true })
             if not spec.soon then b:SetScript("OnClick", function() view.mainTab = spec.id; Refresh() end) end
             f.mainTabButtons[spec.id] = b
         end
         b:ClearAllPoints()
         b:SetPoint("TOPRIGHT", f.mainTabBar, "TOPRIGHT", -x, 0)
-        x = x + 124
+        x = x + 100
     end
     -- event tabs
     x = 0
@@ -804,7 +976,7 @@ function Layout()
         local b = f.eventTabButtons[spec.id]
         if not b then
             -- five tabs fit next to each other in the default window (920 px)
-            b = TabButton(f.eventTabBar, spec, "KodoTimesRaidEventTab_" .. spec.id, 116, 30)
+            b = TabButton(f.eventTabBar, spec, "KodoTimesRaidEventTab_" .. spec.id, 116, 30, { activeTint = C.gold })
             if not spec.soon then b:SetScript("OnClick", function() view.eventTab = spec.id; Refresh() end) end
             f.eventTabButtons[spec.id] = b
         end
@@ -815,7 +987,8 @@ function Layout()
     -- header actions, right-aligned
     for _, spec in ipairs(actions) do
         if not f.actionButtons[spec.id] then
-            local b = Button(f.header.actionBar, spec.label, spec.width or 120, 30, "KodoTimesRaidAction_" .. spec.id, spec.tint)
+            local b = Button(f.header.actionBar, spec.label, spec.width or 120, 30, "KodoTimesRaidAction_" .. spec.id, spec.tint,
+                spec.icon)
             b.spec, b.tip = spec, spec.tip
             b:SetScript("OnClick", function(self) if self.rec then spec.onClick(self.rec) end end)
             f.actionButtons[spec.id] = b
@@ -879,7 +1052,8 @@ function ShowDetail(rec)
     local r = ns.RaidCatalog.Get(d.raid) or {}
     hd.icon:SetTexture(r.icon)
     hd.name:SetText(Plain(d.name))
-    hd.when:SetText(UI.FormatWhen(d.start) .. "     " .. format(L.players, tonumber(d.size) or 0))
+    hd.when:SetText(UI.FormatWhen(d.start))
+    hd.size:SetText(format(L.players, tonumber(d.size) or 0))
     local sc = STATUS_COLOR[d.status] or C.sub
     hd.status:Set(ns.Raid.STATUS[d.status] or tostring(d.status), sc, sc, 0.18, sc, 0.6)
     hd.status.statusKey = d.status
@@ -950,7 +1124,7 @@ local function PlaceList(f, past, shown, more)
         if h then region:SetHeight(h) end
     end
     At(f.upcomingHeader, top, 26)
-    f.upcomingHeader.sign:SetText(past and L.folded or L.unfolded)
+    f.upcomingHeader:SetOpen(not past)
     local y = top - 30
     if past then
         At(f.pastHeader, y, 26)
@@ -962,7 +1136,7 @@ local function PlaceList(f, past, shown, more)
     if not past then
         At(f.pastHeader, y - math.max(shown, 1) * 54 - (more and 20 or 0))
     end
-    f.pastHeader.sign:SetText(past and L.unfolded or L.folded)
+    f.pastHeader:SetOpen(past)
 end
 
 function Refresh()
@@ -1008,6 +1182,8 @@ function Refresh()
             row.flag:SetText(rec.conflict and "!" or (d.status == "Draft" and "•" or ""))
             local sel = row.key == view.selected
             row.glass.line:SetColor(sel and C.gold or C.bronze, sel and 0.9 or 0.28)
+            row.glow:SetShown(sel)
+            row.selected = sel
             row:Show()
         else
             row.key = nil
@@ -1100,17 +1276,17 @@ function UI.Frame() return frame end
 ---------------------------------------------------------------------------
 -- Built-in tabs and actions
 ---------------------------------------------------------------------------
-UI.RegisterTab("main", { id = "raids", label = "Raidek", order = 10 })
-UI.RegisterTab("main", { id = "roster", label = "Roster", order = 20, soon = true })
-UI.RegisterTab("main", { id = "tactics", label = "Taktikák", order = 30, soon = true })
+UI.RegisterTab("main", { id = "raids", label = "Raidek", order = 10, icon = ICONS.raids })
+UI.RegisterTab("main", { id = "roster", label = "Roster", order = 20, soon = true, icon = ICONS.roster })
+UI.RegisterTab("main", { id = "tactics", label = "Taktikák", order = 30, soon = true, icon = ICONS.tactics })
 UI.RegisterTab("event", { id = "overview", label = "Áttekintés", order = 10, build = BuildOverview, show = ShowOverview })
 UI.RegisterTab("event", { id = "roster", label = "Roster", order = 30, soon = true })
 UI.RegisterTab("event", { id = "buffs", label = "Buffok", order = 40, soon = true })
 UI.RegisterTab("event", { id = "info", label = "Infó / Taktika", order = 50, soon = true })
 
-UI.RegisterAction({ id = "edit", label = "Szerkesztés", order = 10, officer = true,
+UI.RegisterAction({ id = "edit", label = "Szerkesztés", order = 10, officer = true, icon = ICONS.edit,
     onClick = function(rec) ShowForm(rec) end })
-UI.RegisterAction({ id = "delete", label = "Törlés", order = 20, officer = true, tint = C.hordeDeep,
+UI.RegisterAction({ id = "delete", label = "Törlés", order = 20, officer = true, tint = C.hordeDeep, icon = ICONS.delete,
     onClick = function(rec)
         UI.Confirm(format(L.confirmDelete, Plain(rec.data.name)), L.yes, function()
             ns.Raid.Delete("event", rec.id, rec.v)
