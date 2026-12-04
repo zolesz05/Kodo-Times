@@ -533,6 +533,28 @@ gmp = gm.window().mainPanels.roster
 check(all(len(v) == 5 for t, v in grid(gmp).items() if t) and len(grid(gmp)) == 9, f'the 40-player grid is {grid(gmp)}')
 for name in ('KodoTimesRaidRosterSave', 'KodoTimesRaidRosterAdd', 'KodoTimesRaidRosterTeam_1'):
     check(not gm.shown(name), f'the Roster main tab shows {name}')
+# a long reserve (14 benched of 24): every reserve player is drawn, on screen, and the officer can select each one
+evb = gm.event(name='Pad', raid='onyxia', size=40, start=START + 2 * 86400, deadline=START + 2 * 86400 - 3600)
+bench = {f'Sok{i}': f'DPS:{(i - 1) // 5 + 1}' for i in range(1, 11)}
+bench.update({f'Sok{i}': 'DPS:0' for i in range(11, 25)})
+rb, errs = gm.save(evb.id, bench)
+check(rb is not None, f'a roster with 14 in the reserve was not saved: {errs and dict(errs.items())}')
+net.run(10)
+want = sorted(f'Sok{i}' for i in range(11, 25))
+pb = gm.open_event(evb.id, 'roster')
+check(sorted(n for n, _ in grid(pb)[0]) == want, f'the editor draws the reserve as {grid(pb)[0]}')
+for i in range(1, 15):
+    slot = f'KodoTimesRaidRosterSlot0_{i}'
+    check(gm.shown(slot), f'reserve slot {i} of 14 is not shown in the editor')
+    gm.click(slot)
+    check(pb.ed.sel == gm.g[slot].member and pb.ed.sel in want, f'reserve slot {i} selects {pb.ed.sel!r}')
+check(not gm.shown('KodoTimesRaidRosterSlot0_16'), 'an empty reserve row past the last player is shown')
+check(pb.grid.reserve.count.__text == '14',
+      f'the reserve count says {pb.grid.reserve.count.__text!r}')
+tag.open_event(evb.id)
+tag.click('KodoTimesRaidMainTab_roster')
+check(sorted(n for n, _ in grid(mp)[0]) == want and all(tag.shown(f'KodoTimesRaidRosterView0_{i}') for i in range(1, 15)),
+      f'the main tab draws the reserve as {grid(mp)[0]}')
 # nothing selected: the next published upcoming event (not a draft)
 fresh = Client('Uj', 4, 12, 'MAGE')
 net.clients.append(fresh)

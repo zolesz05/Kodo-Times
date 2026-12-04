@@ -378,11 +378,19 @@ local function SlotButton(parent, name, onClick)
 end
 
 -- name: the global name prefix of the slots (nil: none); onClick(name) when a member is clicked (nil: read only)
+-- The teams and the reserve sit on a scroll child: a long reserve (up to MEMBERS_MAX) grows the reserve panel and the
+-- mouse wheel scrolls the grid.
 local function BuildGrid(parent, name, onClick)
     local g = CreateFrame("Frame", nil, parent)
+    local scroll = CreateFrame("ScrollFrame", name and (name .. "Scroll") or nil, g)
+    scroll:SetAllPoints()
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(300, 10)
+    scroll:SetScrollChild(content)
+    g.scroll, g.content = scroll, content
     g.teams = {}
     for t = 1, R.TEAM_MAX do
-        local box = W.Panel(g)
+        local box = W.Panel(content)
         box.title = ns.Font(box, "title", 13, C.bronze)
         box.title:SetPoint("TOPLEFT", 8, -6)
         box.title:SetText(format(L.team, t))
@@ -399,21 +407,23 @@ local function BuildGrid(parent, name, onClick)
         if box.SetClipsChildren then box:SetClipsChildren(true) end
         g.teams[t] = box
     end
-    local res = W.Panel(g, L.reserve)
+    local res = W.Panel(content, L.reserve)
     res.count = ns.Font(res, "body", 11, C.muted, "RIGHT")
     res.count:SetPoint("TOPRIGHT", -8, -10)
     res.slots = {}
-    for i = 1, RES_COLS * RES_ROWS do
+    for i = 1, R.MEMBERS_MAX do   -- everyone may be in the reserve
         res.slots[i] = SlotButton(res, name and (name .. "0_" .. i) or nil, onClick)
     end
+    res.rows = RES_ROWS
     res:SetHeight(30 + RES_ROWS * SLOT_H + 6)
     if res.SetClipsChildren then res:SetClipsChildren(true) end
     g.reserve = res
 
-    -- teams in rows of up to 4, the reserve under them
+    -- teams in rows of up to 4, the reserve under them (as many rows as it needs)
     function g:Place(teams)
         local cols = math.min(4, teams)
         local w = tonumber(self:GetWidth()) or 0
+        content:SetWidth(math.max(1, w))
         local bw = cols > 0 and math.max(60, (w - (cols - 1) * 8) / cols) or w
         for t, box in ipairs(self.teams) do
             box:ClearAllPoints()
@@ -434,21 +444,34 @@ local function BuildGrid(parent, name, onClick)
             s:ClearAllPoints()
             s:SetPoint("TOPLEFT", res, "TOPLEFT", 4 + col * sw, -30 - row * SLOT_H)
             s:SetWidth(sw - 4)
+            s:SetShown(row < res.rows)
         end
+        local resH = 30 + res.rows * SLOT_H + 6
+        res:SetHeight(resH)
+        content:SetHeight(rows * (BOX_H + 8) + resH)
+        local max = math.max(0, rows * (BOX_H + 8) + resH - (tonumber(scroll:GetHeight()) or 0))
+        if (tonumber(scroll:GetVerticalScroll()) or 0) > max then scroll:SetVerticalScroll(max) end
         self.placed = teams
     end
     g:SetScript("OnSizeChanged", function(self) if self.placed then self:Place(self.placed) end end)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        local max = math.max(0, (tonumber(content:GetHeight()) or 0) - (tonumber(self:GetHeight()) or 0))
+        local at = (tonumber(self:GetVerticalScroll()) or 0) - delta * 40
+        self:SetVerticalScroll(math.max(0, math.min(max, at)))
+    end)
 
     -- members: { [name] = "TANK:2" }; teams: how many to show (more when a member is in a higher one)
     function g:Draw(members, teams, eventId, selected)
         local list = R.Members(members)
         for _, m in ipairs(list) do if m.team > teams then teams = m.team end end
-        self:Place(teams)
         local byTeam = {}
         for _, m in ipairs(list) do
             byTeam[m.team] = byTeam[m.team] or {}
             table.insert(byTeam[m.team], m)
         end
+        res.rows = math.max(RES_ROWS, math.ceil(#(byTeam[0] or {}) / RES_COLS))
+        self:Place(teams)
         for t, box in ipairs(self.teams) do
             local in_ = byTeam[t] or {}
             for i, s in ipairs(box.slots) do s:Set(in_[i], eventId, selected) end
