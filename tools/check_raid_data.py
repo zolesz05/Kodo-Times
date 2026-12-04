@@ -14,6 +14,8 @@ the header's kodo portrait and two banners, the main tabs, Szerkesztés / Törl�
 állapot roles with a check mark once a target above zero is met, Raid infó in one line, Szükséges, Bossok (N) and
 Taktika megnyitása (greyed out "Hamarosan" until Infó / Taktika is filled in, then they open it), the selected row's
 glow; the active event tab is gold (the active main tab stays Horde red); the window is at least 880 x 680.
+0.12.2: guild members only - without a guild the minimap button is hidden and /kodo raid opens nothing but says so;
+joining a guild shows the button without a reload, leaving hides it after a 2 s re-check and closes the window.
 The sync itself (chunks, rate limit, HELLO, conflicts) is tools/check_raid_sync.py; it reuses RAID_STUBS from here.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_data.py
 """
@@ -185,9 +187,9 @@ def to_lua(lua, v):
     return v
 
 
-def client(name='Gm', rank=0, roster=None, saved=None, seed=1, guild='Kodo Klan', log_colors=False):
+def client(name='Gm', rank=0, roster=None, saved=None, seed=1, guild='Kodo Klan', log_colors=False, in_guild=True):
     """A client start: the TOC's files loaded, ADDON_LOADED fired with these saved variables; returns lua, globals, ns.
-    log_colors: every SetVertexColor / SetTextColor from the start goes into colorLog."""
+    log_colors: every SetVertexColor / SetTextColor from the start goes into colorLog. in_guild: IsInGuild() from the start."""
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
     lua.execute(STUBS)
     lua.execute(RAID_STUBS)
@@ -195,7 +197,7 @@ def client(name='Gm', rank=0, roster=None, saved=None, seed=1, guild='Kodo Klan'
         lua.execute('colorLog = {}')
     lua.execute(f'math.randomseed({seed})')
     g = lua.globals()
-    g.myName, g.rankIndex, g.guildName = name, rank, guild
+    g.myName, g.rankIndex, g.guildName, g.inGuild = name, rank, guild, in_guild
     g.SetRoster(to_lua(lua, [[n, r] for n, r in (roster or [('Gm-Forever', 0), ('Tiszt-Forever', 1), ('Tag-Forever', 4)])]))
     if saved is not None:
         g.KodoTimesDB = to_lua(lua, saved)
@@ -430,6 +432,66 @@ lua, g, ns = client()
 g.SlashCmdList.KODOTIMES('raid')
 got = (g.KodoTimesRaidFrame.GetWidth(g.KodoTimesRaidFrame), g.KodoTimesRaidFrame.GetHeight(g.KodoTimesRaidFrame))
 check(got == (920, 740), f'the window opens at {got}, expected 920 x 740')
+
+# guild members only (0.12.2): without a guild the minimap button is hidden and /kodo raid (or a click) opens nothing
+# but says so in Hungarian; joining a guild shows the button without a reload, leaving hides it and closes the window
+GUILD_ONLY = 'A raid tool csak guildtagoknak érhető el: lépj be egy guildbe.'
+
+
+def said(g, n):
+    return [line for line in list(g.printed.values())[n:] if line.endswith(': ' + GUILD_ONLY)]
+
+
+lua, g, ns = client(in_guild=False)
+mini = g.KodoTimesRaidMinimapButton
+check(mini is not None and not mini.__shown, 'without a guild the minimap button is shown')
+n = len(g.printed)
+g.SlashCmdList.KODOTIMES('raid')
+check(g.KodoTimesRaidFrame is None, 'without a guild /kodo raid built the raid window')
+check(len(said(g, n)) == 1, f'without a guild /kodo raid printed {list(g.printed.values())[n:]}')
+n = len(g.printed)
+g.Click(mini)
+check(g.KodoTimesRaidFrame is None and len(said(g, n)) == 1, 'without a guild a click on the minimap button opened something')
+g.FireEvent('PLAYER_LOGIN')
+g.Advance(3)
+check(not mini.__shown, 'without a guild the minimap button showed up after the login')
+g.inGuild = True
+g.FireEvent('PLAYER_GUILD_UPDATE')
+check(mini.__shown, 'after joining a guild (PLAYER_GUILD_UPDATE) the minimap button is still hidden')
+g.SlashCmdList.KODOTIMES('raid')
+check(g.KodoTimesRaidFrame is not None and g.KodoTimesRaidFrame.__shown, 'after joining a guild /kodo raid did not open the window')
+g.inGuild = False
+g.FireEvent('PLAYER_GUILD_UPDATE')
+g.Advance(1.9)
+check(mini.__shown, 'leaving the guild hid the minimap button before the 2 s re-check')
+g.Advance(0.2)
+check(not mini.__shown, 'after leaving the guild the minimap button is still shown')
+check(not g.KodoTimesRaidFrame.__shown, 'after leaving the guild the raid window is still open')
+n = len(g.printed)
+g.SlashCmdList.KODOTIMES('raid')
+check(not g.KodoTimesRaidFrame.__shown and len(said(g, n)) == 1, 'after leaving the guild /kodo raid opened the window')
+# a guild that only finishes loading: IsInGuild() false for a moment at login - the button comes once it is true and
+# never goes away in between (a shown one waits for the 2 s re-check, which then finds the guild)
+lua, g, ns = client(in_guild=False)
+mini = g.KodoTimesRaidMinimapButton
+g.FireEvent('PLAYER_LOGIN')
+g.Advance(1)
+g.inGuild = True   # no event: the 2 s re-check finds it
+g.Advance(1.1)
+check(mini.__shown, 'a guild that loaded without an event: the 2 s re-check did not show the minimap button')
+lua, g, ns = client()
+mini = g.KodoTimesRaidMinimapButton
+hidden = []
+g.inGuild = False
+g.FireEvent('PLAYER_LOGIN')
+for _ in range(10):
+    g.Advance(0.15)
+    hidden.append(not mini.__shown)
+g.inGuild = True
+g.FireEvent('GUILD_ROSTER_UPDATE')
+g.Advance(3)
+hidden.append(not mini.__shown)
+check(not any(hidden), f"a guild member's minimap button blinked off at login: {hidden}")
 
 # ---------------------------------------------------------------------------------------------------------------
 # Roster, Buffok, Taktikák, Infó / Taktika: no longer "Hamarosan" (0.12.0: RaidRoster.lua, RaidBuffs.lua,
@@ -968,6 +1030,7 @@ if failures:
     sys.exit(1)
 print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); KodoTimesDB.raid schema 1 per realm/guild, '
       'kept after reload; bad events not saved, fields marked; only rank 0 (or a configured rank) is an officer, '
+      'guild members only (no minimap button or window without a guild, shown / hidden on joining / leaving), '
       "a member's event/edit/tombstone dropped; /kodo raid toggles the window, /kodo raidhir the news; minimap "
       'button, window place and size saved and restored; Roster/Buffok/Taktikák/Infó active, no Hamarosan; '
       'Hungarian (header Kodo Times / Guild Raid Manager), Theme.lua only; end / invite pre-filled (start + 3 h, '

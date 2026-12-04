@@ -203,8 +203,41 @@ check(len(pings) == 1 and pings[0].prefix == 'MOTEVEPAL' and pings[0].chan == 'G
       and pings[0].msg.endswith('~Tester2'),
       f'/kodo ping Tester2 in a guild sent {[(s.prefix, s.chan, s.target, s.msg) for s in pings]}')
 msg = '~'.join(['1', 'levelup', '77', '12', 'Barrens', '', '', '', '', '', 'MAGE', '', '', 'Miss Mcimbtyw'])
-g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', msg, 'WHISPER', 'Miss-Home')
+g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', msg, 'GUILD', 'Miss-Home')
 check(any(line.startswith(PALS) and '[Miss]' in line for line in g.printed.values()), 'a MOTEVEPAL news message gave no chat line')
+
+# the guild's own news only (0.12.2): the same news over WHISPER, PARTY or RAID gives no chat line and no toast,
+# over GUILD it still gives both (each with a new id: a seen id is never shown twice)
+for i, chan in enumerate(('WHISPER', 'PARTY', 'RAID', 'GUILD')):
+    lua, g, ns = fresh(new_db={'chat': True})
+    g.RecordBanners()
+    news = '~'.join(['1', 'levelup', str(80 + i), '12', 'Barrens', '', '', '', '', '', 'MAGE', '', '', 'Miss Mcimbtyw'])
+    g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', news, chan, 'Miss-Home')
+    g.ShowAll()
+    chat = [line for line in g.printed.values() if line.startswith(PALS) and '[Miss]' in line]
+    if chan == 'GUILD':
+        check(len(chat) == 1 and len(g.banners) == 1, f'GUILD news: {len(chat)} chat lines and {len(g.banners)} toasts, expected 1 and 1')
+    else:
+        check(not chat and len(g.banners) == 0, f'{chan} news gave chat lines {chat} and {len(g.banners)} toasts')
+
+# without a guild (0.12.2): no raid tool, but the local parts stay - the welcome window opens, /kodo test shows the
+# sample news; /kodo raid says in Hungarian that it is for guild members and opens nothing
+lua, g, ns = fresh()
+check(not lua.eval('IsInGuild()'), 'the stub client is in a guild')
+g.RecordBanners()
+login(g, 6.1)
+check(g.KodoTimesWelcome is not None, 'without a guild: no welcome window 6 s after login')
+g.SlashCmdList.KODOTIMES('test')
+g.ShowAll()
+check(len(g.banners) >= 3, f'without a guild: /kodo test showed {len(g.banners)} sample news')
+n = len(g.printed)
+g.SlashCmdList.KODOTIMES('raid')
+check(g.KodoTimesRaidFrame is None, 'without a guild: /kodo raid built the raid window')
+out = list(g.printed.values())[n:]
+check(len(out) == 1 and out[0].endswith(': A raid tool csak guildtagoknak érhető el: lépj be egy guildbe.'),
+      f'without a guild: /kodo raid printed {out}')
+
+lua, g, ns = fresh(new_db={'chat': True})
 check((g.SLASH_KODOTIMES1, g.SLASH_KODOTIMES2, g.SLASH_KODOTIMES3) == ('/kodo', '/mpal', '/pals'),
       f'slash commands are {(g.SLASH_KODOTIMES1, g.SLASH_KODOTIMES2, g.SLASH_KODOTIMES3)}')
 check(lua.eval('type(SlashCmdList.KODOTIMES)') == 'function', 'SlashCmdList.KODOTIMES is not a function')
@@ -225,7 +258,7 @@ warnings = [line for line in g.printed.values() if is_delete_warning(line)]
 check(len(warnings) == 1 and len(g.printed) == 1, f'dormant: after login printed {list(g.printed.values())}, expected one warning '
       'telling the player to delete the MotevePals folder')
 check(g.KodoTimesWelcome is None, 'dormant: the welcome window opened')
-g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', msg, 'WHISPER', 'Miss-Home')
+g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', msg, 'GUILD', 'Miss-Home')   # GUILD: anything else is dropped anyway
 g.ShowAll()
 check(len(g.printed) == 1 and len(g.banners) == 0, 'dormant: a news message gave a chat line or a toast')
 g.SlashCmdList.KODOTIMES('test')

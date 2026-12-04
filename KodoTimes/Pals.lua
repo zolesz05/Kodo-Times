@@ -768,6 +768,9 @@ local function OnAddonMessage(prefix, msg, chan, sender)
         else Print(format("|cff888888jött <- %s %s: %s|r", tostring(chan), tostring(sender), msg:sub(1, 40))) end
     end
     if not db.enabled or secret(msg) or secret(sender) then return end
+    -- 0.12.2: the guild's own only. Everything is sent over GUILD (RawSend), and only guild members get a GUILD
+    -- message, so a whisper, party or raid message (news, PING/PONG, positions) is somebody outside: dropped
+    if chan ~= "GUILD" then return end
     local p = Split(msg)
     if p[1] == "PING" or p[1] == "PONG" then
         local who = Ambiguate and Ambiguate(sender, "short") or sender

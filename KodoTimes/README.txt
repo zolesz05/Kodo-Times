@@ -1,4 +1,4 @@
-Kodo Times 0.12.1 - WoW Forever (Interface 16001)
+Kodo Times 0.12.2 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -45,7 +45,9 @@ CLASS-LEGENDÁK
 
 KIK KAPJÁK MEG
   A hír rejtett addon-üzenetként megy, kizárólag a guildnek (csapatnak, raidnek, barátlistának és
-  suttogva soha). Guild nélkül az addon semmit nem küld, csak fogad. Csak az látja, akinek fent van az addon.
+  suttogva soha). Guild nélkül az addon semmit nem küld. Fogadni is csak a guildtől fogad (0.12.2): suttogásból,
+  csapatból vagy raidből jövő hír, PING és térképes hely nem jelenik meg, így guildön kívüli játékos nem tud nálad
+  hírt, chatsort vagy pöttyöt előidézni. Csak az látja, akinek fent van az addon.
 
 PARANCSOK (/kodo, régi formában /mpal is)
   /kodo                 állapot és súgó
@@ -57,13 +59,15 @@ PARANCSOK (/kodo, régi formában /mpal is)
   /kodo chat            a hírek a chatbe is ki / be (a névre kattintva suttoghatsz neki)
   /kodo self            a saját híreid is felugranak ki / be
   /kodo guild           a guildnek küldés ki / be (ez az egyetlen út: kikapcsolva semmi nem megy ki)
-  /kodo raid            a Raid Management ablak ki / be (a minimap gomb is ezt teszi)
+  /kodo raid            a Raid Management ablak ki / be (a minimap gomb is ezt teszi; csak guildtagoknak)
   /kodo raidhir         raidben / BG-n / arénában is menjenek a hírek (alap: nem)
   /kodo on | off        az egész ki / be
 
 RAID MANAGEMENT (0.11.0)
   Magyar nyelvű raidszervező ablak: /kodo raid vagy a minimap gomb (kodo-ikon) nyitja és zárja. Mozgatható (a fejlécénél
   fogva), a jobb alsó sarkánál átméretezhető; a helye, a mérete és a minimap gomb helye megmarad.
+  Csak guildtagoknak (0.12.2): guild nélkül nincs minimap gomb, a /kodo raid csak kiírja, hogy lépj be egy guildbe.
+  Guildbe lépéskor a gomb újratöltés nélkül megjelenik, kilépéskor eltűnik és a nyitott ablak bezárul.
   Horda-stílusú (0.11.4): sötét üveg, bronz keretek és címek, vörös fény, vörös fő gombok (Új raid esemény,
   Publikálás) és aktív fő fülek; a fejlécben "Kodo Times", alatta "Guild Raid Manager".
   Ikonok a látványterv szerint (0.12.1, mind a játékkliens saját textúrája): a fejlécben kodo-portré és két vörös
@@ -396,3 +400,9 @@ TUDNIVALÓK
         Bossok (N) gomb, nyíl a lista-fejléceken, arany fény a kijelölt raidon, Horda-címer vízjel. A jelentkezősávban
         nagy zöld Jelentkezem, ikonos Szerep-választó és Visszavonom, kisebben a Talán, a Nem jövök és a Megjegyzés. Az
         ablak alapmérete 920 x 740, a legkisebb 880 x 680 (eddig 760 x 520). A működés nem változott.
+0.12.2: Csak a guild: az addon a híreket, a PING / PONG-ot és a térképes helyeket csak a GUILD csatornáról fogadja,
+        suttogásból, csapatból vagy raidből jövőt eldob (nincs felugró hír, chatsor, PONG, pötty). A raid tool csak
+        guildtagoknak érhető el: guild nélkül nincs minimap gomb, a /kodo raid nem nyit ablakot, hanem kiírja: "A raid
+        tool csak guildtagoknak érhető el: lépj be egy guildbe." Guildbe lépéskor a gomb újratöltés nélkül megjelenik,
+        kilépéskor eltűnik és a nyitott raid ablak bezárul. Guild nélkül is megmarad a /kodo test, az üdvözlőablak, a
+        weed / fény, a hang és a beállítások. A régi (0.9.x) kliensek suttogott hírei nem jönnek át többé: frissítsetek.

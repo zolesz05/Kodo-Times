@@ -2,7 +2,8 @@
 db.crew moves to db.legacyCrew, and every character leaves the old channel once (char.crewGone).
 And that the addon talks over the guild only (0.10.8): every send is GUILD (no WHISPER, PARTY, RAID or
 INSTANCE_CHAT), and a character without a guild sends nothing at all - whispers to offline pals made the server print
-"No player named '...' is currently playing." for each.
+"No player named '...' is currently playing." for each. 0.12.2: it listens to the guild only too - a PING, hello or
+position over WHISPER, PARTY or RAID gets no PONG, no line, no pin and no pal.
 
 Runs the addon in Lua 5.1 with the stub WoW API of tools/check_volume.py, plus recorded addon messages, chat channels
 and a friends list.
@@ -131,8 +132,8 @@ def session(in_guild):
     g.FireEvent('ZONE_CHANGED_NEW_AREA')
     g.Advance(2)
     g.SlashCmdList.KODOTIMES('kuld')
-    g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', 'PING~abcdef~Miss Mcimbtyw', 'WHISPER', 'Miss')
-    g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', 'H~abcdef~Miss Mcimbtyw', 'WHISPER', 'Miss')
+    g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', 'PING~abcdef~Miss Mcimbtyw', 'GUILD', 'Miss')
+    g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', 'H~abcdef~Miss Mcimbtyw', 'GUILD', 'Miss')
     g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', 'P~1413~5000~5000~20~MAGE~0~Barrens~abcdef~Miss Mcimbtyw~', 'GUILD', 'Miss')
     g.Advance(5)
     g.SlashCmdList.KODOTIMES('ping')
@@ -178,6 +179,37 @@ check(not any('PING' in line or 'PONG' in line for line in lines(g)[n:]), f'a PI
 g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', 'PONG~abcdef~Miss Mcimbtyw~' + ns.TOKEN, 'GUILD', 'Miss')
 check(any('PONG' in line for line in lines(g)[n:]), 'a PONG for us printed nothing')
 check(all(c != 'CHANNEL' for c, _, _ in sends(g)), f'something was sent to a CHANNEL: {sends(g)}')
+
+# the guild's own only (0.12.2): a PING, a hello (H~) and a position (P~) over WHISPER, PARTY or RAID - somebody outside
+# the guild - get no PONG, no line, no pin and no pal (no position goes back either); the same over GUILD get all that
+INCOMING = ['PING~abcdef~Miss Mcimbtyw', 'H~abcdef~Miss Mcimbtyw', 'P~1413~5000~5000~20~MAGE~0~Barrens~abcdef~Miss Mcimbtyw~']
+for chan in ('WHISPER', 'PARTY', 'RAID', 'GUILD'):
+    lua, g, ns = fresh(None, {'welcomed': True, 'crewGone': True})
+    n = len(g.printed)
+    for m in INCOMING:
+        g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', m, chan, 'Miss')
+    g.Advance(5)
+    pals = lua.eval('(function() local t = {} for k in pairs(NS.PalPositions) do t[#t + 1] = k end return t end)()')
+    pals = list(pals.values())
+    msgs = [m for _, _, m in sends(g)]
+    pinged = [line for line in lines(g)[n:] if 'PING jött' in line]
+    if chan == 'GUILD':
+        check(pals == ['Miss'] and ns.PalPositions.Miss.map == 1413, f'GUILD: the position made pals {pals}')
+        check(any(m.startswith('PONG~') and m.endswith('~abcdef') for m in msgs), f'GUILD: the PING got no PONG: {msgs}')
+        check(len(pinged) == 1, f'GUILD: the PING printed {lines(g)[n:]}')
+    else:
+        check(not pals, f'{chan}: a PING / hello / position noted pals {pals}')
+        check(not msgs, f'{chan}: a PING / hello / position got an answer: {msgs}')
+        check(not pinged, f'{chan}: a PING printed {pinged}')
+# Map.lua guards itself too: a P~ / H~ handed to ns.MapMessage from elsewhere than GUILD is swallowed, nothing noted
+for chan in ('WHISPER', 'PARTY', 'RAID'):
+    lua, g, ns = fresh(None, {'welcomed': True, 'crewGone': True})
+    for m in INCOMING[1:]:
+        parts = lua.table_from(m.split('~'))
+        check(ns.MapMessage(parts, 'Miss', chan) is True, f'ns.MapMessage({m[:2]}, {chan}) did not swallow it')
+    g.Advance(5)
+    check(lua.eval('next(NS.PalPositions) == nil'), f'ns.MapMessage from {chan} noted a pal')
+    check(len(g.sent) == 0, f'ns.MapMessage from {chan} sent {sends(g)}')
 check(all(s.prefix == 'MOTEVEPAL' for s in g.sent.values()), 'a message left without the MOTEVEPAL prefix')
 check(ns.JoinCrew is None, 'ns.JoinCrew still exists')
 
@@ -300,6 +332,7 @@ if failures:
     for failure in failures:
         print('  ' + failure)
     sys.exit(1)
-print('PASS: guild only - without a guild nothing is sent, in one only GUILD (no WHISPER / PARTY); '
+print('PASS: guild only - without a guild nothing is sent, in one only GUILD (no WHISPER / PARTY); nothing taken from '
+      'WHISPER / PARTY / RAID (no PONG, pin or pal); '
       'no CHANNEL sends or joins; crew moves to legacyCrew; every character leaves the old channel once '
       '(crewGone only once it reports 0); /kodo crew, ping, status, help, diag and the login hint have no crew')

@@ -115,7 +115,7 @@ def fixed(saved=None):
 
 
 def receive(g, msg, sender):
-    g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', msg, 'WHISPER', sender)
+    g.FireEvent('CHAT_MSG_ADDON', 'MOTEVEPAL', msg, 'GUILD', sender)
 
 
 # ns.Nick (banner, chat, map pin, tooltip and /kodo hol): the first part of a two-part name, no realm
