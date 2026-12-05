@@ -9,7 +9,8 @@ tab is active, titled "Roster (x/size)", and has no editing controls for members
 reserve and taken off each queue one "raidroster" news; the same version again, a past or draft event and
 db.enabled = false queue none. The player's row in Közelgő raidek has a Beosztva badge and the signup bar says
 "Beosztva: <n>. csapat · <role>" or "Tartalék". The Roster main tab shows the selected event's teams and reserve,
-read only. Also: the size of a full 40-player roster on the wire.
+read only. Also: the size of a full 40-player roster on the wire. 0.12.5: a level 59 guild member (who cannot sign
+up) is put on the roster by an officer and counts in their team.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_roster.py
 """
@@ -57,7 +58,9 @@ FILES = [line.strip() for line in (ADDON / 'KodoTimes.toc').read_text(encoding='
          if line.strip() and not line.startswith('#')]
 ROSTER = [('Gm-Forever', 0, 'WARRIOR'), ('Tiszt-Forever', 1, 'PRIEST'), ('Tag-Forever', 4, 'WARRIOR'),
           ('Uj-Forever', 4, 'MAGE'), ('Higgsbozon Lightchaser-Forever', 4, 'DRUID')] + \
-         [(f'Sok{i}-Forever', 4, 'ROGUE') for i in range(1, 41)]
+         [(f'Sok{i}-Forever', 4, 'ROGUE') for i in range(1, 41)] + [('Kicsi-Forever', 4, 'WARRIOR')]
+# the guild roster's level where it is not 60 (0.12.5: a level 59 member, who cannot sign up, can be put on the roster)
+ROSTER_LEVEL = {'Kicsi-Forever': 59}
 BASE = 1765000000
 START = BASE + 3 * 86400
 
@@ -87,7 +90,8 @@ class Client:
         self.lua.execute(f'math.randomseed({seed})')
         self.g = self.lua.globals()
         self.g.myName, self.g.rankIndex, self.g.myClass = name, rank, cls
-        self.g.SetRoster(to_lua(self.lua, [[n, r, c] for n, r, c in ROSTER]))
+        self.g.SetRoster(to_lua(self.lua, [[n, r, c] + ([ROSTER_LEVEL[n]] if n in ROSTER_LEVEL else [])
+                                           for n, r, c in ROSTER]))
         for file in FILES:
             self.g.LoadAddonFile((ADDON / file).read_text(encoding='utf-8'), file)
         self.g.FireEvent('ADDON_LOADED', 'KodoTimes')
@@ -575,6 +579,35 @@ fp = fresh.window().mainPanels.roster
 check(fp.head.name.__text.startswith('Hyjal este') and len(grid(fp)[1]) == 5,
       f'with nothing selected the main tab shows {fp.head.name.__text!r}')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.12.5 (#39): a level 59 guild member cannot sign up, but an officer still puts them on the roster, and there they
+# count in their team like anyone else
+kev = gm.event(name='Kicsi este', start=START + 5 * 86400, deadline=START + 5 * 86400 - 3600)
+net.run(3)
+check(gm.ns.RaidSignups.LevelReason(gm.R.ClassOf(kev.id, 'Kicsi')[1]) == 'Csak 60-as karakter jelentkezhet.',
+      f'Kicsi is not below 60 in the guild roster: {gm.R.ClassOf(kev.id, "Kicsi")}')
+check(gm.R.ResolveMember('kicsi') == 'Kicsi', f'a level 59 guild member resolves as {gm.R.ResolveMember("kicsi")!r}')
+kp = gm.open_event(kev.id, 'roster')
+gm.g.KodoTimesRaidRosterName.SetText(gm.g.KodoTimesRaidRosterName, 'kicsi')
+gm.click('KodoTimesRaidRosterAdd')
+gm.click('KodoTimesRaidRosterRole_TANK')
+gm.click('KodoTimesRaidRosterTeam_1')
+gm.click('KodoTimesRaidRosterSave')
+net.run(5)
+check(gm.ns.Raid.Get('roster', kev.id) is not None and kp.state.__text == 'Mentve, a guild megkapja.',
+      f'the roster with a level 59 member was not saved: {kp.state.__text!r}')
+for c in (gm, tag):
+    rev = c.ns.Raid.Get('event', kev.id)
+    summary = c.R.Summary(rev)
+    check(c.roster(kev.id) == {'Kicsi': 'TANK:1'} and summary is not None and summary.tank.have == 1
+          and summary.have == 1 and summary.reserve == 0,
+          f'{c.name}: the level 59 member on the roster: {c.roster(kev.id)}, counted {summary and summary.have}')
+ov = tag.open_event(kev.id)
+check(ov.roster.cells.tank.count.__text == '1 / 2' and ov.roster.total.__text == '1 / 20',
+      f'Roster állapot with a level 59 member in team 1: {ov.roster.cells.tank.count.__text}, {ov.roster.total.__text}')
+check(tag.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (1/20)',
+      f'the tab is titled {tag.g.KodoTimesRaidEventTab_roster.label.__text!r}')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -586,4 +619,5 @@ print(f'PASS: an officer\'s roster reaches the guild, a member\'s (or a malforme
       'roster hidden from members; the Roster tab titled Roster (x/size), read only for members; Roster állapot from '
       'the teams, from the signups without a roster; one raidroster news for put in / moved / reserve / taken off, '
       'none for the same version, a role change, a past or draft event, db.enabled = false or showRaid = false; '
-      'Beosztva badge and bar line (Tartalék); the Roster main tab read only, the selected or next published event')
+      'Beosztva badge and bar line (Tartalék); the Roster main tab read only, the selected or next published event; '
+      '0.12.5: a level 59 guild member put on the roster counts in their team')

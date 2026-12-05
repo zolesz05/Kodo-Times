@@ -1,4 +1,4 @@
-Kodo Times 0.12.4 - WoW Forever (Interface 16001)
+Kodo Times 0.12.5 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -108,6 +108,12 @@ RAID MANAGEMENT (0.11.0)
     "A jelentkezés lezárva"). Mindenki csak a saját nevében jelentkezhet (kivéve az officert, lásd lent); a más nevében
     küldött, vagy a határidő után keltezett jelentkezést minden kliens eldobja. A lezárás előtt leadott jelentkezést a később szinkronizáló kliens
     is megtartja (0.11.2). A méretnél több "Jön" is lehet, a rosterbe nem kerül senki magától.
+    Csak 60-as karakter jelentkezhet (0.12.5): 60 alatt a sáv minden gombja, a szerepválasztó és a megjegyzés is
+    szürke, és kiírja: "Csak 60-as karakter jelentkezhet." (lezárt eseménynél vagy a határidő után az az ok látszik).
+    A már meglévő, 60 alatti jelentkezés a Jelentkezők fülön szürkén látszik, de nem számít bele a fül számába, a
+    role-összesítőbe, az Áttekintés Roster állapotába és a buffokba. Ezt a karakter mostani szintje dönti el (a sajátodé
+    a játékból, másé a guild rosterből), így aki eléri a 60-at, újrajelentkezés nélkül beleszámít. A Roster fülön az
+    officer szinttől függetlenül bárkit beoszthat; a rosteren lévő játékos teljes értékű.
   - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma. Felül a role-összesítő (Tank, Gyógyító, DPS a
     célokhoz képest, a DPS cél = közelharci + távolsági; a "Jön" és a "Talán" számít, a "Nem jön" és a visszavont
     nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető). A
@@ -170,6 +176,17 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        megnyitva vagy másik eseményre és vissza kattintva): a sáv szürke, "Lejárt a határidő",
        a gombok nem csinálnak semmit; a GM-nél a jelentkezés változatlan.
     5. A GM vázlatán (csak neki látszik) a sáv szürke: "A jelentkezés lezárva".
+  60 alatti karakter (0.12.5; a GM és egy 59-es guildtag két gépen, a GM publikált egy eseményt):
+    1. Az 59-es karakternél az esemény Áttekintés fülén a jelentkezősáv minden gombja (Jelentkezem, Talán, Nem jövök,
+       Visszavonom), a Szerep gomb és a Megjegyzés mező szürke, nem csinál semmit, és a sáv kiírja: "Csak 60-as
+       karakter jelentkezhet." A GM-nél a Jelentkezők fülön nem jelenik meg új sor.
+    2. Ha az 59-es karakter még egy régebbi verzióval jelentkezett: a GM-nél a sora szürke (név, szint, szerep, státusz,
+       megjegyzés), a Szint oszlopban a mostani szintje, és sem a Jelentkezők (N) szám, sem a role-összesítő, sem a
+       Roster állapot, sem a Raid buff lefedettség nem számolja.
+    3. A GM a Roster fülön a Név mezőbe beírja az 59-es karaktert, Felvétel, Tank, 1. csapat, Mentés: a Roster állapotban
+       a Tank 1 / ..., mint bárki másnál.
+    4. Ha az 59-es karakter eléri a 60-at: a guild roster frissülése után (az ablakot újra megnyitva) a GM-nél a sora
+       színes, a Szint 60, és újrajelentkezés nélkül beleszámít; nála a sáv újra használható.
   Officer felvesz egy jelentkezőt (0.12.3; GM és egy Member két gépen, a Member még nem jelentkezett):
     1. A Member gépén a Jelentkezők fülön nincs Név mező és Hozzáadás gomb.
     2. A GM a Jelentkezők fülön a Név mezőbe egy nem létező nevet ír, Hozzáadás: "... nem guildtag.", semmi nem változik.
@@ -430,3 +447,9 @@ TUDNIVALÓK
 0.12.4: Jelentkezők fül: a visszavont jelentkezések nem keverednek a többi közé, hanem a lista alján, külön
         "Lejelentkezett" fejléc alatt állnak, és a soruk végig szürke (a név sem class-színű). A fül címe és a
         role-összesítő ugyanúgy nem számolja őket.
+0.12.5: Raidjelentkezés csak 60-as karakterrel: 60 alatt a jelentkezősáv minden gombja, a szerepválasztó és a
+        megjegyzés is szürke, és kiírja: "Csak 60-as karakter jelentkezhet." A 60 alatti jelentkezések a Jelentkezők
+        fülön szürkén látszanak, és nem számítanak bele a fül számába, a role-összesítőbe, a Roster állapotba és a
+        buffokba, amíg a karakter (a guild roster szerint) el nem éri a 60-at; utána újrajelentkezés nélkül számítanak.
+        A guildből érkező jelentkezést továbbra is minden kliens elfogadja, és az officer a Roster fülön szinttől
+        függetlenül bárkit beoszthat. Amíg nem frissített mindenki, a régi kliensek még beszámolják a 60 alattiakat.
