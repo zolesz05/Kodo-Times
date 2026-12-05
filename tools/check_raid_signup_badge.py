@@ -1,4 +1,4 @@
-"""Check the officers' unread signup count (0.12.6): several clients in Lua 5.1 with a stub WoW API and a guild channel.
+"""Check the officers' unread signup count (0.12.7): several clients in Lua 5.1 with a stub WoW API and a guild channel.
 
 Every character keeps KodoTimesChar.raidSignupsSeen[eventId][player] = the status it saw last. A player whose signup is
 new or has another status is unread: on an officer's client the event's row in Közelgő raidek gets a "+K" pill (next to
@@ -397,14 +397,14 @@ check(alt.unread(eid) == 0 and alt.count(eid) is None, f'a new character finds {
 check(alt.seen() is not None and alt.seen().get(eid, {}).get('Tag') == 'Attending',
       f'the new character did not start from the signups there are: {alt.seen()}')
 
-# the window rules: the TOC, README.txt (description, manual test, changelog entry of 0.12.6)
+# the window rules: the TOC, README.txt (description, manual test, changelog entry of 0.12.7)
 toc = (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8')
 version = re.search(r'^## Version:\s*(\S+)', toc, re.MULTILINE).group(1)
 check('## SavedVariablesPerCharacter: KodoTimesChar' in toc, 'KodoTimesChar is not per character')
 readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
-entry = re.search(r'^0\.12\.6:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
-check(tuple(int(x) for x in version.split('.')) >= (0, 12, 6) and entry and '+1' in entry.group(0),
-      f'README.txt has no 0.12.6 changelog entry for the unread count (version {version})')
+entry = re.search(r'^0\.12\.7:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in version.split('.')) >= (0, 12, 7) and entry and '+1' in entry.group(0),
+      f'README.txt has no 0.12.7 changelog entry for the unread count (version {version})')
 tests = readme.split('KÉZI TESZTEK')[1].split('TUDNIVALÓK')[0] if 'KÉZI TESZTEK' in readme else ''
 check('Olvasatlan jelentkezések' in tests and 'Jelentkezők (2) · +1' in tests,
       'README.txt has no manual test of the unread count')

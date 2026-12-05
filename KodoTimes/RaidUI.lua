@@ -9,7 +9,7 @@
 -- events are past through ns.RaidUI.IsPast / ns.RaidUI.PastEvents (RaidAdmin.lua). 0.12.0: Áttekintés counts the
 -- roster through ns.RaidUI.SetRosterSummary and the list rows get a badge through ns.RaidUI.RowBadge (RaidRoster.lua),
 -- the files of Buffok and Taktika fill Áttekintés' blocks through ns.RaidUI.AddOverviewHook (RaidBuffs.lua,
--- RaidTactics.lua). 0.12.6: a second pill on the list rows through ns.RaidUI.RowCount (RaidSignups.lua: the officers'
+-- RaidTactics.lua). 0.12.7: a second pill on the list rows through ns.RaidUI.RowCount (RaidSignups.lua: the officers'
 -- unread signup changes). A tab registered with soon = true is greyed out with a "Hamarosan" tooltip; the built-in Roster,
 -- Buffok, Taktikák and Infó / Taktika are such placeholders until those files replace them.
 -- Style: Horde (the design), not Theme.lua's arcane glass: dark warm glass (C.hordeGlass), bronze edges and titles
@@ -322,7 +322,7 @@ function UI.SetRosterSummary(fn) rosterSummary = fn end
 -- the badge of an event in the list: nil, or text and colour (RaidRoster.lua: Beosztva / Tartalék)
 function UI.RowBadge(rec) return nil end
 
--- 0.12.6: a count on an event in the list, next to the badge: nil, or text and colour (RaidSignups.lua: "+2", the
+-- 0.12.7: a count on an event in the list, next to the badge: nil, or text and colour (RaidSignups.lua: "+2", the
 -- signup changes an officer has not seen yet)
 function UI.RowCount(rec) return nil end
 
@@ -476,7 +476,7 @@ local function BuildSidebar(f)
         r.badge = ns.Pill(r, 10)
         r.badge:SetPoint("TOPRIGHT", r.flag, "TOPLEFT", -4, 1)
         r.badge:Hide()
-        -- the count (UI.RowCount, 0.12.6): left of the badge, or where the badge would be; placed by Refresh
+        -- the count (UI.RowCount, 0.12.7): left of the badge, or where the badge would be; placed by Refresh
         r.count = ns.Pill(r, 10)
         r.count:Hide()
         r:SetScript("OnClick", function(self)
