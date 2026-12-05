@@ -12,6 +12,8 @@
 -- 0.12.5: a raid is for level 60 characters. Below it the signup bar is greyed out (S.Submit refuses too), and a signup
 -- of a player below it (S.LevelOf: their level now, not the one saved) is listed grey but not counted (S.Eligible).
 -- Signups from the guild are still taken whatever their level: they count once the player is 60, without a new one.
+-- 0.12.6: an officer sees how many signups changed since they last opened an event's Jelentkezők tab ("+2" on the
+-- event's row, "Jelentkezők (N) · +2" on the tab): kept per character in KodoTimesChar.raidSignupsSeen, nothing synced.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format = string.format
@@ -42,6 +44,7 @@ local L = {
     -- 0.12.4: the withdrawn signups' header on the Jelentkezők tab
     withdrawn = "Lejelentkezett",
     lowLevel = "Csak 60-as karakter jelentkezhet.",   -- 0.12.5
+    unread = " · +%d",                                  -- 0.12.6: after the tab's title
 }
 S.L = L
 
@@ -186,6 +189,95 @@ function S.RoleSummary(ev)
     end
     return sum
 end
+
+---------------------------------------------------------------------------
+-- Unread signup changes (0.12.6)
+---------------------------------------------------------------------------
+-- KodoTimesChar.raidSignupsSeen[eventId][player] = the status this character saw last: when it opened the event's
+-- Jelentkezők tab, or wrote the signup itself. A player whose signup is new, or whose status is another now, is
+-- unread (as many changes as they made, they are one); a role or note change is not, nor a change back to the status
+-- seen. Per character, nothing on the wire, no toast and no chat line: only the count on the row and the tab.
+
+-- note a signup's status as seen; true when that changed anything
+local function Note(seen, rec)
+    if type(rec) ~= "table" or rec.type ~= "signup" or rec.deleted or type(rec.data) ~= "table" then return false end
+    local d = rec.data
+    if type(d.event) ~= "string" or type(d.player) ~= "string" then return false end
+    local saw = seen[d.event]
+    if type(saw) ~= "table" then saw = {}; seen[d.event] = saw end
+    if saw[d.player] == d.status then return false end
+    saw[d.player] = d.status
+    return true
+end
+
+-- forget the events this guild no longer has or has deleted (as RaidRoster.lua's KodoTimesChar.raidRoster)
+local function Forget(seen)
+    local records = Raid.Records()
+    for id in pairs(seen) do
+        local ev = records[Raid.Key("event", id)]
+        if not ev or ev.deleted then seen[id] = nil end
+    end
+end
+
+-- this character's table; nil without a guild (or while dormant). A character without one (new, or from before
+-- 0.12.6) starts from every signup there is: none of them is unread.
+local function Seen()
+    local char = ns.Char and ns.Char()
+    if type(char) ~= "table" or not Raid.Bucket() then return nil end
+    local seen = char.raidSignupsSeen
+    if type(seen) ~= "table" then
+        seen = {}
+        for _, rec in pairs(Raid.Records()) do Note(seen, rec) end
+        char.raidSignupsSeen = seen
+    end
+    return seen
+end
+
+-- how many players' signups to the event are new or have another status than this character saw last
+function S.Unread(eventId)
+    local seen = Seen()
+    if not seen then return 0 end
+    local saw = type(seen[eventId]) == "table" and seen[eventId] or {}
+    local n = 0
+    for _, rec in ipairs(S.ForEvent(eventId)) do
+        if saw[rec.data.player] ~= rec.data.status then n = n + 1 end
+    end
+    return n
+end
+
+-- every signup to the event is seen now (the Jelentkezők tab is open on it). Returns how many were unread.
+function S.MarkSeen(eventId)
+    local seen = Seen()
+    if not seen then return 0 end
+    local n, saw = S.Unread(eventId), {}
+    for _, rec in ipairs(S.ForEvent(eventId)) do saw[rec.data.player] = rec.data.status end
+    seen[eventId] = saw
+    Forget(seen)
+    return n
+end
+
+-- the count an officer is shown for an event: 0 for anyone else, and on a draft or a past event
+function S.UnreadShown(ev)
+    if type(ev) ~= "table" or ev.deleted or type(ev.data) ~= "table" or ev.data.status == "Draft" then return 0 end
+    if not Raid.CanOfficer() then return 0 end
+    local UI = ns.RaidUI
+    if UI and (UI.IsPast(ev) or (tonumber(ev.data.start) or 0) < Raid.Now() - (UI.UPCOMING_GRACE or 0)) then
+        return 0
+    end
+    return S.Unread(ev.id)
+end
+
+-- what this character writes (its signup, or one it adds for someone on the Jelentkezők tab) it knows already; and
+-- until this guild's first sync ever has finished (bucket.lastSync), what arrives is what was there before: both are
+-- seen at once. RaidUI.lua's own listener has refreshed the window before this one: refresh it again if that changed.
+Raid.OnChange(function(rec)
+    local seen = type(rec) == "table" and Seen()
+    if not seen then return end
+    Forget(seen)
+    if rec.type ~= "signup" then return end
+    local b = Raid.Bucket()
+    if (Raid.IsMe(rec.author) or not (b and b.lastSync)) and Note(seen, rec) and ns.RaidUI then ns.RaidUI.Refresh() end
+end)
 
 ---------------------------------------------------------------------------
 -- Writing
@@ -556,6 +648,10 @@ local function BuildTab(panel)
 end
 
 local function ShowTab(panel, ev)
+    -- 0.12.6: the open tab shows every signup: seen. The row and this tab's title were drawn before: draw again.
+    local shown = S.UnreadShown(ev)
+    S.MarkSeen(ev.id)
+    if shown > 0 then return UI.Refresh() end
     local sum = S.RoleSummary(ev)
     local cells = panel.summary.cells
     for _, k in ipairs({ "tank", "healer", "dps" }) do
@@ -605,5 +701,16 @@ local function ShowTab(panel, ev)
     list:Draw()
 end
 
-UI.RegisterTab("event", { id = "signups", label = format(L.tab, 0), order = 20,
-    title = function(ev) return format(L.tab, S.Count(ev.id)) end, build = BuildTab, show = ShowTab })
+-- 0.12.6: "Jelentkezők (N) · +K" for an officer while K signups changed unseen (136 px wide for that)
+UI.RegisterTab("event", { id = "signups", label = format(L.tab, 0), order = 20, width = 136,
+    title = function(ev)
+        local k = S.UnreadShown(ev)
+        return format(L.tab, S.Count(ev.id)) .. (k > 0 and format(L.unread, k) or "")
+    end, build = BuildTab, show = ShowTab })
+
+-- 0.12.6: "+K" on an upcoming, published event's row for an officer (next to Beosztva / Tartalék)
+function UI.RowCount(ev)
+    local k = S.UnreadShown(ev)
+    if k > 0 then return "+" .. k, C.kill end
+    return nil
+end
