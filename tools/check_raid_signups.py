@@ -16,6 +16,10 @@ as is an officer's for someone outside the guild, and nothing is added to a clos
 karakter jelentkezhet." (a closed event or a passed deadline still says that instead) and Submit refuses every status;
 at 60 it works as before. A level 59 signup from the guild is taken and listed grey with the level now, but Jelentkezők
 (N), the role summaries and the buff sources leave it out until the guild roster says 60 (then it counts, unchanged).
+0.12.6: every signup picks a talent spec of the player's class: the bar's Spec menu (our class's specs, "Spec: –" until
+one is picked, starting from the shown event's signup) and the officer's spec icons (the typed member's class, starting
+from their signup's spec). It is saved as given and synced; a spec of another class is refused and dropped, a signup
+without one (older clients) is valid. The Jelentkezők list shows the spec's icon before the name, greyed when withdrawn.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_signups.py
 """
@@ -121,8 +125,8 @@ class Client:
         rec, errs = self.g.Try(self.ns.Raid.Save, 'event', None, to_lua(self.lua, data), None)
         return rec
 
-    def submit(self, eid, status, role=None, note=None):
-        return self.g.Try(self.S.Submit, eid, status, role, note)
+    def submit(self, eid, status, role=None, note=None, spec=None):
+        return self.g.Try(self.S.Submit, eid, status, role, note, spec)
 
     def signups(self, eid):
         return list(self.S.ForEvent(eid).values())
@@ -185,7 +189,7 @@ def bar_state(c):
     bar = c.g.KodoTimesRaidFrame.eventPanels.overview.bar
     usable = {name: c.g[name].__enabled is not False for name in (
         'KodoTimesRaidSignup_attend', 'KodoTimesRaidSignup_tentative', 'KodoTimesRaidSignup_decline',
-        'KodoTimesRaidSignup_withdraw', 'KodoTimesRaidSignupRole', 'KodoTimesRaidSignupNote')}
+        'KodoTimesRaidSignup_withdraw', 'KodoTimesRaidSignupRole', 'KodoTimesRaidSignupSpec', 'KodoTimesRaidSignupNote')}
     return bar.state.__text, usable
 
 
@@ -471,7 +475,8 @@ def add_state(c):
     add = c.g.KodoTimesRaidFrame.eventPanels.signups.add
     names = ['KodoTimesRaidSignupAddName', 'KodoTimesRaidSignupAdd'] + \
         [f'KodoTimesRaidSignupAddRole_{r}' for r in ('TANK', 'HEALER', 'DPS')] + \
-        [f'KodoTimesRaidSignupAddStatus_{s}' for s in ('Attending', 'Tentative', 'Declined')]
+        [f'KodoTimesRaidSignupAddStatus_{s}' for s in ('Attending', 'Tentative', 'Declined')] + \
+        [f'KodoTimesRaidSignupAddSpec{i}' for i in (1, 2, 3)]
     return add.__shown, add.msg.__text, {n: c.g[n].__enabled is not False for n in names}
 
 
@@ -759,6 +764,196 @@ kicsi.open_event(lid)
 kicsi.g.Click(kicsi.g.KodoTimesRaidEventTab_overview)
 
 # ---------------------------------------------------------------------------------------------------------------
+# 0.12.6 (#42): every signup picks a talent spec of the player's class (the bar's Spec menu, the officer's spec icons);
+# it is saved on the record as given (no carry-over from the old signup unless passed again) and the Jelentkezők list
+# shows its icon before the name. A signup without one (older clients) is still valid; a spec of another class is not.
+S = gm.S
+SPEC_CLASSES = ('WARRIOR', 'PALADIN', 'HUNTER', 'ROGUE', 'PRIEST', 'SHAMAN', 'MAGE', 'WARLOCK', 'DRUID')
+specs = {c: [(sp.id, sp.label, sp.icon) for sp in S.SPECS[c].values()] for c in SPEC_CLASSES}
+check(set(S.SPECS.keys()) == set(SPEC_CLASSES) and all(len(v) == 3 for v in specs.values()),
+      f'S.SPECS has {sorted(S.SPECS.keys())}, sizes {[len(v) for v in specs.values()]}')
+check([i for i, _, _ in specs['PALADIN']] == ['HOLY', 'PROTECTION', 'RETRIBUTION']
+      and [i for i, _, _ in specs['WARRIOR']] == ['ARMS', 'FURY', 'PROTECTION']
+      and [i for i, _, _ in specs['PRIEST']] == ['DISCIPLINE', 'HOLY', 'SHADOW'], 'the Classic specs are not as designed')
+bad = [(c, i, icon) for c, v in specs.items() for i, _, icon in v
+       if not str(icon).startswith('Interface\\Icons\\') or str(icon).lower().startswith('interface\\addons\\')]
+check(not bad, f'spec icons that are not game client Interface\\Icons textures: {bad}')
+english = sorted({m.group(0) for v in specs.values() for _, label, _ in v for m in ENGLISH.finditer(label)})
+check(not english and all(label for v in specs.values() for _, label, _ in v), f'English spec labels: {english}')
+FROST, FIRE = S.SpecIcon('MAGE', 'FROST'), S.SpecIcon('MAGE', 'FIRE')
+PROT_WARRIOR = S.SpecIcon('WARRIOR', 'PROTECTION')
+check(FROST == 'Interface\\Icons\\Spell_Frost_FrostBolt02' and S.SpecIcon('PALADIN', 'HOLY') is not None
+      and S.SpecIcon('MAGE', 'HOLY') is None and S.SpecIcon(None, 'FROST') is None and S.SpecIcon('MAGE', None) is None,
+      f'SpecIcon: MAGE FROST {FROST!r}, MAGE HOLY {S.SpecIcon("MAGE", "HOLY")!r}')
+# validation: no spec (an older client's signup) or one of the class's specs; a spec of another class, of no known
+# class or not a string is refused. RaidAdmin's wrapped signup type keeps this validate.
+base = {'event': 'e1', 'player': 'Tag', 'class': 'MAGE', 'level': 60, 'role': 'DPS', 'status': 'Attending', 'note': ''}
+BAD_SPEC = 'Ez a spec nem ehhez a classhoz tartozik.'
+
+
+def validate(c, **kw):
+    errs = c.ns.Raid.Type('signup').validate(to_lua(c.lua, {**base, **kw}))
+    return dict(errs.items()) if errs is not None else None
+
+
+check(gm.lua.eval('NS.Raid.Type("signup").validate == NS.RaidSignups.Validate'), 'RaidAdmin\'s signup type does not keep RaidSignups\' validate')
+check(validate(gm) is None and validate(gm, spec='FROST') is None and validate(gm, **{'class': 'PALADIN'}, spec='HOLY') is None,
+      'a signup with no spec or with its class\'s spec is refused')
+for what, kw in (('another class\'s spec', {'spec': 'HOLY'}), ('a spec of no known class', {'class': None, 'spec': 'FROST'}),
+                 ('an unknown spec', {'spec': 'FAGY'}), ('a spec that is not a string', {'spec': 3})):
+    check(validate(gm, **kw) == {'spec': BAD_SPEC}, f'{what} is not refused: {validate(gm, **kw)}')
+
+sev = gm.event(name='Spec teszt')
+net.run(2)
+sid = sev.id
+# the bar: "Spec: –" until a spec is picked from the menu of our class's specs (the stub's class: MAGE)
+tag.g.Click(tag.g.KodoTimesRaidEventTab_overview)
+ov = tag.open_event(sid)
+bar = ov.bar
+text, usable = bar_state(tag)
+check(text == 'Még nem jelentkeztél.' and usable['KodoTimesRaidSignupSpec'], f'the Spec button is not usable: {usable}')
+check(bar.specButton.label.__text == 'Spec: –' and not bar.specButton.icon.__shown and bar.spec is None,
+      f'before picking, the Spec button says {bar.specButton.label.__text!r} (icon shown {bar.specButton.icon.__shown})')
+tag.click('KodoTimesRaidSignupSpec')
+menu = tag.g.KodoTimesRaidSignupSpecMenu
+items = [(n, tag.g['KodoTimesRaidSignupSpec_' + n]) for n in ('ARCANE', 'FIRE', 'FROST')]
+same = tag.lua.eval('function(a, b) return rawequal(a, b) end')   # a Lua table's identity (lupa wraps it anew)
+check(menu.__shown and all(b is not None and same(b.__parent, menu) for _, b in items)
+      and [b.label.__text for _, b in items] == ['Arkán', 'Tűz', 'Fagy']
+      and [b.icon.__texture for _, b in items] == [S.SpecIcon('MAGE', n) for n, _ in items]
+      and tag.g.KodoTimesRaidSignupSpec_HOLY is None, 'the Spec menu does not list the three mage specs with their icons')
+tag.click('KodoTimesRaidSignupRole')
+check(tag.g.KodoTimesRaidSignupRoleMenu.__shown and not menu.__shown, 'opening the role list did not close the spec list')
+tag.click('KodoTimesRaidSignupSpec')
+check(menu.__shown and not tag.g.KodoTimesRaidSignupRoleMenu.__shown, 'opening the spec list did not close the role list')
+tag.click('KodoTimesRaidSignupSpec_FROST')
+check(not menu.__shown and bar.spec == 'FROST' and bar.specButton.label.__text == 'Fagy'
+      and bar.specButton.icon.__shown and bar.specButton.icon.__texture == FROST,
+      f'picking Fagy set {bar.spec!r}, label {bar.specButton.label.__text!r}')
+before = len(tag.sent())
+tag.click('KodoTimesRaidSignup_attend')
+rec = tag.mine(sid)
+check(rec is not None and rec.data.spec == 'FROST' and rec.data['class'] == 'MAGE' and rec.data.status == 'Attending',
+      f'Jelentkezem stored {rec and dict(rec.data)}')
+recs = [tag.ns.Raid.DecodeRecord(p[2:]) for p in tag.payloads(before) if p.startswith('R~')]
+check(len(recs) == 1 and recs[0].data.spec == 'FROST', 'the signup REC does not carry the spec')
+net.run(3)
+for c in (gm, uj, tiszt):
+    got = c.mine(sid, 'Tag')
+    check(got is not None and got.data.spec == 'FROST', f'{c.name} has Tag\'s signup as {got and dict(got.data)}')
+# the form starts from the signup of the event shown: Fagy here, none on an event signed up without a spec
+check(bar.specButton.label.__text == 'Fagy' and bar.spec == 'FROST', 'after saving, the bar lost the spec')
+tag.open_event(eid)
+check(tag.mine(eid).data.spec is None and bar.spec is None and bar.specButton.label.__text == 'Spec: –'
+      and not bar.specButton.icon.__shown, f'on another event the bar keeps the spec {bar.spec!r}')
+tag.open_event(sid)
+check(bar.spec == 'FROST' and bar.specButton.label.__text == 'Fagy', 'back on the event the bar does not show its spec')
+# picked again on a change: Tűz, Talán
+tag.click('KodoTimesRaidSignupSpec')
+tag.click('KodoTimesRaidSignupSpec_FIRE')
+tag.click('KodoTimesRaidSignup_tentative')
+rec = tag.mine(sid)
+check(rec.v == 2 and rec.data.spec == 'FIRE' and rec.data.status == 'Tentative', f'Talán stored {dict(rec.data)}')
+# saved as given: a signup without a spec has none, the old one is not carried over
+rec, errs = tag.submit(sid, 'Declined', 'DPS', '')
+check(rec is not None and rec.v == 3 and rec.data.spec is None, f'a signup without a spec kept {rec and rec.data.spec!r}')
+check(bar.spec is None and bar.specButton.label.__text == 'Spec: –', 'the bar did not start from the signup\'s (no) spec')
+rec, errs = tag.g.Try(tag.S.Submit, sid, 'Attending', 'DPS', '', 'HOLY')
+check(rec is None and dict(errs.items()) == {'spec': BAD_SPEC} and tag.mine(sid).v == 3,
+      f'a priest spec on a mage\'s signup gave {errs and dict(errs.items())}')
+tag.click('KodoTimesRaidSignupSpec')
+tag.click('KodoTimesRaidSignupSpec_FROST')
+tag.click('KodoTimesRaidSignup_attend')
+net.run(3)
+check(gm.mine(sid, 'Tag').v == 4 and gm.mine(sid, 'Tag').data.spec == 'FROST', 'the GM did not get the new spec')
+# a level 59 character's Spec button is greyed out with the rest of the bar
+kicsi.open_event(sid)
+check(not bar_state(kicsi)[1]['KodoTimesRaidSignupSpec'], 'at level 59 the Spec button is usable')
+kicsi.open_event(lid)
+# from the guild: a signup with another class's spec is dropped, the same signup with its own class's spec is taken
+spec_rec = uj.lua.eval('''function(id, v, ev, ts, spec)
+    return { type = "signup", id = id, v = v, base = v - 1, ts = ts, author = "Uj",
+             data = { event = ev, player = "Uj", class = "MAGE", level = 60, role = "DPS", note = "", status = "Attending",
+                      spec = spec } }
+end''')
+before = {c.name: c.ns.RaidSync.stats.dropped for c in (gm, tag)}
+uj.ns.RaidSync.Broadcast(spec_rec(f'{sid}:Uj', 1, sid, BASE + int(uj.g.now), 'RETRIBUTION'))
+net.run(3)
+for c in (gm, tag):
+    check(c.mine(sid, 'Uj') is None and c.ns.RaidSync.stats.dropped == before[c.name] + 1,
+          f'{c.name} took a mage signup with a paladin spec')
+uj.ns.RaidSync.Broadcast(spec_rec(f'{sid}:Uj', 1, sid, BASE + int(uj.g.now), 'ARCANE'))
+net.run(3)
+for c in (gm, tag):
+    check(c.mine(sid, 'Uj') is not None and c.mine(sid, 'Uj').data.spec == 'ARCANE', f'{c.name} dropped Uj\'s Arkán signup')
+
+# the officer: the typed member's class gives the spec icons (the name on hover); Sok7 is a warrior
+panel = signups_tab(gm, sid)
+add = panel.add
+slots = [gm.g[f'KodoTimesRaidSignupAddSpec{i}'] for i in (1, 2, 3)]
+check(not any(b.__shown for b in slots) and add.spec is None, 'spec icons are shown before a name is typed')
+gm.g.KodoTimesRaidSignupAddName.SetText(gm.g.KodoTimesRaidSignupAddName, 'Idegen')
+check(not any(b.__shown for b in slots), 'spec icons are shown for a name outside the guild')
+gm.g.KodoTimesRaidSignupAddName.SetText(gm.g.KodoTimesRaidSignupAddName, 'sok7')
+check(all(b.__shown for b in slots) and [b.icon.__texture for b in slots] == [icon for _, _, icon in specs['WARRIOR']]
+      and [b.tip[1] for b in slots] == ['Fegyvermester', 'Düh', 'Védelem'] and add.spec is None,
+      f'for Sok7 the spec icons are {[b.icon.__texture for b in slots]}')
+gm.click('KodoTimesRaidSignupAddSpec2')
+check(add.spec == 'FURY' and gm.g.Color(slots[1].label) == tuple(C['goldPale'].values()), 'Düh is not picked')
+gm.click('KodoTimesRaidSignupAddSpec2')
+check(add.spec is None, 'picking Düh again did not pick none')
+gm.click('KodoTimesRaidSignupAddSpec3')
+gm.click('KodoTimesRaidSignupAddRole_TANK')
+gm.click('KodoTimesRaidSignupAddStatus_Attending')
+gm.click('KodoTimesRaidSignupAdd')
+check(add.msg.__text == 'Mentve: Sok7 · Jön · Tank' and add.spec is None and not any(b.__shown for b in slots),
+      f'after Hozzáadás the panel says {add.msg.__text!r}, spec {add.spec!r}')
+net.run(3)
+for c in (gm, tag, uj):
+    s7 = c.mine(sid, 'Sok7')
+    check(s7 is not None and s7.author == 'Gm' and s7.data['class'] == 'WARRIOR' and s7.data.spec == 'PROTECTION',
+          f'{c.name} has the officer-added Sok7 as {s7 and dict(s7.data)}')
+# typed again: the icons start from the member's signup's spec; another member's class gives other icons
+gm.g.KodoTimesRaidSignupAddName.SetText(gm.g.KodoTimesRaidSignupAddName, 'Sok7')
+check(add.spec == 'PROTECTION', f'typing Sok7 again picked {add.spec!r}')
+gm.g.KodoTimesRaidSignupAddName.SetText(gm.g.KodoTimesRaidSignupAddName, 'Sok8')
+check([b.icon.__texture for b in slots] == [icon for _, _, icon in specs['PRIEST']] and add.spec is None,
+      'Sok8 (a priest) does not get the priest spec icons')
+# the change without a spec saves none; a wrong spec is refused, nothing sent
+gm.click('KodoTimesRaidSignupAddRole_HEALER')
+gm.click('KodoTimesRaidSignupAdd')
+check(gm.mine(sid, 'Sok8') is not None and gm.mine(sid, 'Sok8').data.spec is None, 'Sok8 was added with a spec')
+before = len(gm.sent())
+rec, errs = gm.g.Try(gm.S.SubmitFor, sid, 'Sok8', 'Attending', 'HEALER', None, 'PROTECTION')
+check(rec is None and dict(errs.items()) == {'spec': BAD_SPEC} and len(gm.sent()) == before,
+      f'a warrior spec for a priest gave {errs and dict(errs.items())}')
+rec, errs = gm.g.Try(gm.S.SubmitFor, sid, 'Sok8', 'Attending', 'HEALER', None, 'HOLY')
+check(rec is not None and rec.data.spec == 'HOLY' and rec.v == 2, f'SubmitFor did not save Szent: {errs and dict(errs.items())}')
+# the list: the spec's icon before the name (the name moved right), none without a spec, greyed for the withdrawn
+tag.submit(sid, 'Withdrawn', None, None, 'FROST')
+sok.g.myName = 'Sok1'
+sok.submit(sid, 'Attending', 'HEALER', '')
+net.run(3)
+panel = signups_tab(gm, sid)
+rows = {r.name.__text: r for r in panel.list.rows.values() if r.__shown}
+check(list(rows) == ['Sok7', 'Sok1', 'Sok8', 'Uj', 'Lejelentkezett', 'Tag'], f'the list shows {list(rows)}')
+ICON_AT = ('LEFT', 12, 0)
+check(all(r.spec.GetPoint(r.spec, 1) == ICON_AT and r.name.GetPoint(r.name, 1) == ('LEFT', 32, 0) for r in rows.values()),
+      'the spec icon is not before the name')
+for name, icon in (('Sok7', PROT_WARRIOR), ('Uj', S.SpecIcon('MAGE', 'ARCANE')), ('Sok8', S.SpecIcon('PRIEST', 'HOLY'))):
+    r = rows[name]
+    check(r.spec.__shown and r.spec.__texture == icon and r.spec.__alpha == 1,
+          f'{name}\'s row shows the spec icon {r.spec.__texture!r} (shown {r.spec.__shown}, alpha {r.spec.__alpha})')
+check(not rows['Sok1'].spec.__shown and not rows['Lejelentkezett'].spec.__shown,
+      'a signup without a spec, or the Lejelentkezett header, shows a spec icon')
+check(rows['Tag'].spec.__shown and rows['Tag'].spec.__texture == FROST and rows['Tag'].spec.__alpha == 0.45,
+      f'the withdrawn row\'s spec icon is not greyed: alpha {rows["Tag"].spec.__alpha}')
+on_screen = [t for t in gm.g.texts.values() if isinstance(t, str)] + [t for t in tag.g.texts.values() if isinstance(t, str)]
+english = sorted({m.group(0) for t in on_screen for m in ENGLISH.finditer(t)})
+check(not english, f'English words with the specs: {english}')
+gm.g.KodoTimesRaidSignupAddName.SetText(gm.g.KodoTimesRaidSignupAddName, '')
+
+# ---------------------------------------------------------------------------------------------------------------
 # AC3: when the event is not SignupsOpen, or after the deadline, the bar is greyed out and says why
 gm.open_event(draft.id)   # the draft is listed for the officer
 gm.g.Click(gm.g.KodoTimesRaidEventTab_overview)
@@ -821,6 +1016,11 @@ entry = re.search(r'^0\.12\.5:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
 check(tuple(int(x) for x in version.split('.')) >= (0, 12, 5) and entry and '60-as' in entry.group(0),
       f'README.txt has no 0.12.5 changelog entry for the level 60 rule (version {version})')
 check('59-es' in tests and 'Csak 60-as' in tests, 'README.txt has no manual test with a level 59 character')
+# the spec came with 0.12.6: its changelog entry and a manual step
+entry = re.search(r'^0\.12\.6:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in version.split('.')) >= (0, 12, 6) and entry and 'Spec' in entry.group(0),
+      f'README.txt has no 0.12.6 changelog entry for the spec (version {version})')
+check('Spec választása' in tests and 'Spec: –' in tests, 'README.txt has no manual test of the spec choice')
 check('Csak 60-as karakter jelentkezhet' in readme.split('KÉZI TESZTEK')[0], 'README.txt does not describe the level 60 rule')
 code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidSignups.lua').read_text(encoding='utf-8').splitlines())
 for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture('):
@@ -843,4 +1043,6 @@ print('PASS: a member signs up Attending / Tentative / Declined with role and no
       'outsider dropped, no add to a closed event; 0.12.5: at level 59 the bar is greyed out with the reason (closed / '
       'deadline first) and Submit refuses all four statuses, at 60 sign up / change / withdraw work; a level 59 signup '
       'from the guild is taken, listed grey with the level now and left out of Count, the role summaries and the buff '
-      'sources until the guild roster says 60; TOC, version, README')
+      'sources until the guild roster says 60; 0.12.6: the spec is picked on the bar (our class\'s specs) and on the '
+      'officer\'s add (the member\'s class), saved as given and synced, another class\'s spec refused and dropped, '
+      'its icon before the name in the list (none without a spec, greyed when withdrawn); TOC, version, README')
