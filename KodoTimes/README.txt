@@ -1,4 +1,4 @@
-Kodo Times 0.12.2 - WoW Forever (Interface 16001)
+Kodo Times 0.12.3 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -110,7 +110,8 @@ RAID MANAGEMENT (0.11.0)
     is megtartja (0.11.2). A méretnél több "Jön" is lehet, a rosterbe nem kerül senki magától.
   - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma. Felül a role-összesítő (Tank, Gyógyító, DPS a
     célokhoz képest, a DPS cél = közelharci + távolsági; a "Jön" és a "Talán" számít, a "Nem jön" és a visszavont
-    nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető).
+    nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető). A
+    visszavonók (0.12.3) a lista alján, külön "Lejelentkezett" fejléc alatt állnak, a soruk végig szürke.
   - Roster (0.12.0): az esemény Roster (x/méret) fülén az officer összeállítja a csapatokat (méret / 5 csapat, egyenként
     legfeljebb 5 fő) és a tartalékot. Bal oldalt a még be nem osztott Jön / Talán jelentkezők; a Név mezőbe írva és
     Felvétel gombbal bármelyik guildtag felvehető, jelentkezés nélkül is (a nem guildtag nem). A kijelölt játékos
@@ -157,7 +158,9 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        Gyógyító, Jön és a megjegyzés látszik, a role-összesítőben és a Roster állapotban a Gyógyító 1 / 4.
     2. Szerep: DPS, más megjegyzés, Talán: a GM-nél ugyanaz a sor frissül (nem lesz második), "Talán", DPS.
        Nem jövök: a sor "Nem jön", a role-összesítőből kikerül, a fül címe marad (1).
-    3. Visszavonom: "Visszavonta", a fül címe Jelentkezők (0); Jelentkezem: újra "Jön".
+    3. Visszavonom: "Visszavonta", a fül címe Jelentkezők (0); a GM listájában a sor a "Lejelentkezett" fejléc alá
+       kerül, és végig szürke (név, szint, szerep, státusz, megjegyzés). Jelentkezem: újra "Jön", a fejléc eltűnik, a
+       név újra class-színű.
     4. A GM szerkesztésben a határidőt a mostani idő utánra, pár perccel későbbre teszi, és megvárjuk (az ablakot újra
        megnyitva vagy másik eseményre és vissza kattintva): a sáv szürke, "Lejárt a határidő",
        a gombok nem csinálnak semmit; a GM-nél a jelentkezés változatlan.
@@ -406,3 +409,6 @@ TUDNIVALÓK
         tool csak guildtagoknak érhető el: lépj be egy guildbe." Guildbe lépéskor a gomb újratöltés nélkül megjelenik,
         kilépéskor eltűnik és a nyitott raid ablak bezárul. Guild nélkül is megmarad a /kodo test, az üdvözlőablak, a
         weed / fény, a hang és a beállítások. A régi (0.9.x) kliensek suttogott hírei nem jönnek át többé: frissítsetek.
+0.12.3: Jelentkezők fül: a visszavont jelentkezések nem keverednek a többi közé, hanem a lista alján, külön
+        "Lejelentkezett" fejléc alatt állnak, és a soruk végig szürke (a név sem class-színű). A fül címe és a
+        role-összesítő ugyanúgy nem számolja őket.

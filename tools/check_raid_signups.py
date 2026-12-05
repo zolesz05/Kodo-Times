@@ -5,8 +5,9 @@ class and level filled in) and the signup goes out as a REC; up to the deadline 
 there is one record per player and event. After the deadline, or when the event is not SignupsOpen, the bar is greyed
 out and says why. A signup from the guild for someone else, under someone else's id, dated after the deadline, to a
 closed or unknown event, or a signup tombstone is dropped. The Jelentkezők tab counts everyone but the Withdrawn and
-its role summary (and Áttekintés' Roster állapot) counts Attending and Tentative per Tank / Gyógyító / DPS against the
-targets (DPS = melee + ranged). More Attending signups than the size are taken, and nobody is put on a roster.
+lists them last, under a "Lejelentkezett" header and greyed out in every cell (0.12.3); its role summary (and
+Áttekintés' Roster állapot) counts Attending and Tentative per Tank / Gyógyító / DPS against the targets (DPS = melee
++ ranged). More Attending signups than the size are taken, and nobody is put on a roster.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_signups.py
 """
@@ -33,7 +34,7 @@ STUBS = assigned('check_volume.py', 'STUBS').value
 RAID_STUBS = assigned('check_raid_data.py', 'RAID_STUBS').value
 # the English words check_raid_data.py looks for on the window
 ENGLISH = re.compile(assigned('check_raid_data.py', 'ENGLISH').args[0].value)
-# font strings remember their colour; class colours as in the game
+# font strings remember their colour and font; class colours as in the game
 EXTRA = r'''
 RAID_CLASS_COLORS = { MAGE = { r = 0.25, g = 0.78, b = 0.92 }, WARRIOR = { r = 0.78, g = 0.61, b = 0.43 } }
 local createFrame = CreateFrame
@@ -43,6 +44,8 @@ function CreateFrame(...)
     f.CreateFontString = function(self, ...)
         local fs = createFontString(self, ...)
         fs.SetTextColor = function(s, r, g, b) s.__color = { r, g, b } end
+        fs.SetFont = function(s, path, size) s.__font = path return true end
+        fs.GetFont = function(s) return s.__font end
         return fs
     end
     return f
@@ -343,10 +346,62 @@ check(cells == {'tank': 'Tank  1 / 2', 'healer': 'Gyógyító  1 / 4', 'dps': 'D
 rows = [r for r in panel.list.rows.values() if r.__shown]
 shown = [(r.name.__text, r.role.__text, r.status.__text, r.note.__text) for r in rows]
 check(shown == [('Uj', 'Gyógyító', 'Jön', ''), ('Tag', 'DPS', 'Jön', 'mégis dps'), ('Gm', 'Tank', 'Talán', 'talán'),
-                ('Tiszt', 'DPS', 'Nem jön', 'nem érek rá'), ('Sok1', 'Gyógyító', 'Visszavonta', '')],
+                ('Tiszt', 'DPS', 'Nem jön', 'nem érek rá'), ('Lejelentkezett', '', '', ''),
+                ('Sok1', 'Gyógyító', 'Visszavonta', '')],
       f'the list shows {shown}')
 check(tag.g.Color(rows[1].name) == (0.25, 0.78, 0.92), f'the name is not in the class colour: {tag.g.Color(rows[1].name)}')
 check(rows[1].level.__text == '10', 'the level is not listed')
+# 0.12.3: the withdrawn are a section of their own: the "Lejelentkezett" header (label font, gold) after the active
+# signups, and every cell of a withdrawn row in the muted colour, the name not in its class colour
+COLS = ('name', 'level', 'role', 'status', 'note')
+C = tag.ns.C
+MUTED, TEXT, GOLD = (tuple(C[k].values()) for k in ('muted', 'text', 'goldSoft'))
+CLASS = (0.25, 0.78, 0.92)
+
+
+def colors(row):
+    return {k: tag.g.Color(row[k]) for k in COLS}
+
+
+def row_ok(row, active):
+    """An active row: its name in the class colour, the rest in the text colour (the status in its own); a
+    withdrawn one: every cell muted. Either way in the row font, not the header's."""
+    got = colors(row)
+    if row.name.__font != tag.ns.FONT_BODY_BOLD:
+        return False
+    if not active:
+        return all(c == MUTED for c in got.values())
+    return got['name'] == CLASS and all(got[k] == TEXT for k in ('level', 'role', 'note')) and got['status'] != MUTED
+
+
+check(len(rows) == 6 and rows[4].name.__font == tag.ns.FONT_LABEL and tag.g.Color(rows[4].name) == GOLD,
+      'the Lejelentkezett header is not a gold label after the active rows')
+check(len(rows) == 6 and rows[5].level.__text == '10' and row_ok(rows[5], False),
+      f'the withdrawn row is not greyed out: {[colors(r) for r in rows[4:]]}')
+check(all(row_ok(r, True) for r in rows[:4]), f'an active row is greyed out: {[colors(r) for r in rows[:4]]}')
+check(tab.label.__text == 'Jelentkezők (4)', f'with the Lejelentkezett section the tab is titled {tab.label.__text!r}')
+# Tiszt withdraws too: the header moves up a row, both withdrawn rows are grey, sorted as before
+tiszt.submit(eid, 'Withdrawn')
+net.run(3)
+rows = [r for r in panel.list.rows.values() if r.__shown]
+shown = [r.name.__text for r in rows]
+check(shown == ['Uj', 'Tag', 'Gm', 'Lejelentkezett', 'Sok1', 'Tiszt'] and tab.label.__text == 'Jelentkezők (3)'
+      and row_ok(rows[4], False) and row_ok(rows[5], False) and row_ok(rows[2], True),
+      f'after a second withdrawal the list shows {shown}, titled {tab.label.__text!r}')
+cells = {k: panel.summary.cells[k].__text for k in ('tank', 'healer', 'dps', 'total')}
+check(cells == {'tank': 'Tank  1 / 2', 'healer': 'Gyógyító  1 / 4', 'dps': 'DPS  1 / 14', 'total': 'Összesen  3 / 20'},
+      f'a withdrawn (once Declined) signup changed the role summary: {cells}')
+# both sign up again: no header, and the row frames that were the header or grey are back in the row font and colours
+sok.submit(eid, 'Attending', 'HEALER', '')
+tiszt.submit(eid, 'Declined', 'DPS', 'nem érek rá')
+net.run(3)
+rows = [r for r in panel.list.rows.values() if r.__shown]
+shown = [(r.name.__text, r.status.__text) for r in rows]
+check(shown == [('Sok1', 'Jön'), ('Uj', 'Jön'), ('Tag', 'Jön'), ('Gm', 'Talán'), ('Tiszt', 'Nem jön')]
+      and all(row_ok(r, True) for r in rows), f'signed up again, the list shows {shown}: {[colors(r) for r in rows]}')
+sok.submit(eid, 'Withdrawn')   # back to the state the checks below start from
+net.run(3)
+rows = [r for r in panel.list.rows.values() if r.__shown]
 # a "|" in a note is shown as typed
 tag.submit(eid, 'Attending', 'DPS', 'a | b')
 net.run(1)

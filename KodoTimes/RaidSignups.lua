@@ -30,6 +30,7 @@ local L = {
     tab = "Jelentkezők (%d)", summary = "Role-összesítő", total = "Összesen", maybe = "ebből talán: %d",
     cols = { name = "Név", level = "Szint", role = "Szerep", status = "Státusz", note = "Megjegyzés" },
     empty = "Még senki nem jelentkezett.", more = "Görgess: %d–%d / %d",
+    withdrawn = "Lejelentkezett",
 }
 S.L = L
 
@@ -309,6 +310,8 @@ UI.SetOverviewBar({ height = 104, build = BuildBar, show = ShowBar })
 ---------------------------------------------------------------------------
 -- Jelentkezők tab
 ---------------------------------------------------------------------------
+-- The list: the active signups (Jön / Talán / Nem jön), then, if anyone withdrew, a "Lejelentkezett" header row and
+-- the withdrawn signups below it, greyed out in every cell (0.12.3)
 local ROWS, ROW_H = 12, 22
 local STATUS_COLOR = { Attending = C.green, Tentative = C.loot, Declined = C.kill, Withdrawn = C.muted }
 local COLS = { { "name", 12, 150 }, { "level", 168, 40 }, { "role", 214, 80 }, { "status", 300, 90 }, { "note", 396 } }
@@ -369,15 +372,30 @@ local function BuildTab(panel)
         self.offset = math.max(0, math.min(self.offset, #items - ROWS))
         for i, row in ipairs(self.rows) do
             local rec = items[self.offset + i]
-            if rec then
+            -- a row frame is reused for any item: its font and every colour are set again each time
+            if rec and rec.header then
+                ns.SetFontKind(row.name, "label", 12)
+                row.name:SetText(L.withdrawn)
+                row.name:SetTextColor(unpack(C.goldSoft))
+                for _, k in ipairs({ "level", "role", "status", "note" }) do row[k]:SetText("") end
+                row:Show()
+            elseif rec then
                 local d = rec.data
+                ns.SetFontKind(row.name, "bold", 13)
                 row.name:SetText(W.Plain(d.player))
-                row.name:SetTextColor(ns.ClassColor(d.class))
                 row.level:SetText(d.level and tostring(d.level) or "")
                 row.role:SetText(L.roles[d.role] or "?")
                 row.status:SetText(L.status[d.status] or "?")
-                row.status:SetTextColor(unpack(STATUS_COLOR[d.status] or C.sub))
                 row.note:SetText(W.Plain(d.note or ""))
+                if d.status == "Withdrawn" then
+                    for _, k in ipairs({ "name", "level", "role", "status", "note" }) do
+                        row[k]:SetTextColor(unpack(C.muted))
+                    end
+                else
+                    row.name:SetTextColor(ns.ClassColor(d.class))
+                    for _, k in ipairs({ "level", "role", "note" }) do row[k]:SetTextColor(unpack(C.text)) end
+                    row.status:SetTextColor(unpack(STATUS_COLOR[d.status] or C.sub))
+                end
                 row:Show()
             else
                 row:Hide()
@@ -401,7 +419,17 @@ local function ShowTab(panel, ev)
     panel.summary.maybe:SetText(sum.tentative > 0 and format(L.maybe, sum.tentative) or "")
     local list = panel.list
     if list.eventId ~= ev.id then list.eventId, list.offset = ev.id, 0 end
-    list.items = S.ForEvent(ev.id)
+    -- the active signups, then the "Lejelentkezett" header and the withdrawn ones (the header row scrolls with them)
+    local items, withdrawn = {}, {}
+    for _, rec in ipairs(S.ForEvent(ev.id)) do
+        local into = rec.data.status == "Withdrawn" and withdrawn or items
+        into[#into + 1] = rec
+    end
+    if #withdrawn > 0 then
+        items[#items + 1] = { header = true }
+        for _, rec in ipairs(withdrawn) do items[#items + 1] = rec end
+    end
+    list.items = items
     list:Draw()
 end
 
