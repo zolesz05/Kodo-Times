@@ -44,7 +44,7 @@ function CreateFrame(...)
     f.CreateFontString = function(self, ...)
         local fs = createFontString(self, ...)
         fs.SetTextColor = function(s, r, g, b) s.__color = { r, g, b } end
-        fs.SetFont = function(s, path, size) s.__font = path return true end
+        fs.SetFont = function(s, path, size) s.__font = path s.__size = size return true end
         fs.GetFont = function(s) return s.__font end
         return fs
     end
@@ -365,16 +365,18 @@ def colors(row):
 
 def row_ok(row, active):
     """An active row: its name in the class colour, the rest in the text colour (the status in its own); a
-    withdrawn one: every cell muted. Either way in the row font, not the header's."""
+    withdrawn one: every cell muted. Either way in the row font and size (bold 13), not the header's (label 12);
+    FONT_LABEL is the same file as FONT_BODY_BOLD, so the size is what tells them apart."""
     got = colors(row)
-    if row.name.__font != tag.ns.FONT_BODY_BOLD:
+    if row.name.__font != tag.ns.FONT_BODY_BOLD or row.name.__size != 13:
         return False
     if not active:
         return all(c == MUTED for c in got.values())
     return got['name'] == CLASS and all(got[k] == TEXT for k in ('level', 'role', 'note')) and got['status'] != MUTED
 
 
-check(len(rows) == 6 and rows[4].name.__font == tag.ns.FONT_LABEL and tag.g.Color(rows[4].name) == GOLD,
+check(len(rows) == 6 and rows[4].name.__font == tag.ns.FONT_LABEL and rows[4].name.__size == 12
+      and tag.g.Color(rows[4].name) == GOLD,
       'the Lejelentkezett header is not a gold label after the active rows')
 check(len(rows) == 6 and rows[5].level.__text == '10' and row_ok(rows[5], False),
       f'the withdrawn row is not greyed out: {[colors(r) for r in rows[4:]]}')
