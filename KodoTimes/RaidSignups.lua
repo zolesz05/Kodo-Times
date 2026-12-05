@@ -6,6 +6,8 @@
 -- are filled in from the player; withdrawing is a status (Withdrawn), a signup is never deleted.
 -- Only the player writes their own signup, and only to a SignupsOpen event, up to its deadline. Every client checks
 -- that again on a signup from the guild: the author is the player the record is for and it is dated by the deadline.
+-- 0.12.3: an officer (Raid.CanOfficer) may also write the signup of any guild member, from the Jelentkezők tab (someone
+-- who said in chat they are coming); the member can change it later as their own.
 -- Nothing here puts anyone on the roster: any number of Attending signups is taken.
 local ADDON_NAME, ns = ...
 local C = ns.C
@@ -30,6 +32,10 @@ local L = {
     tab = "Jelentkezők (%d)", summary = "Role-összesítő", total = "Összesen", maybe = "ebből talán: %d",
     cols = { name = "Név", level = "Szint", role = "Szerep", status = "Státusz", note = "Megjegyzés" },
     empty = "Még senki nem jelentkezett.", more = "Görgess: %d–%d / %d",
+    -- 0.12.3: an officer adds a guild member on the Jelentkezők tab
+    noRight = "Ehhez nincs jogosultságod.", typeName = "Írj be egy nevet.", notMember = "%s nem guildtag.",
+    addName = "Név", add = "Hozzáadás", added = "Mentve: %s · %s · %s",
+    -- 0.12.4: the withdrawn signups' header on the Jelentkezők tab
     withdrawn = "Lejelentkezett",
 }
 S.L = L
@@ -71,14 +77,23 @@ function S.Validate(d)
     return nil
 end
 
+-- may author (whose rank is rank) write data's signup: the player themself, or (0.12.3) an officer for any guild member
+-- (the player in this client's guild roster). The officer rule is the same synced config on every client.
+function S.AuthorMayWrite(rank, data, author)
+    if type(data) ~= "table" or type(data.player) ~= "string" then return false end
+    if data.player == author then return true end
+    return rank ~= nil and Raid.CanOfficer(rank) and Raid.RankOf(data.player) ~= nil
+end
+
 -- who may write a signup (rec: the incoming record; nil for our own save, which is ours and dated now):
--- a guild member, for themself only, under the id of that player and event, to a SignupsOpen event by its deadline
+-- a guild member for themself, or an officer for a guild member, under the id of that player and event, to a
+-- SignupsOpen event by its deadline
 function S.CanWrite(rank, data, rec)
     -- a tombstone has no data: signups are never deleted (withdrawing is a status)
     if rank == nil or type(data) ~= "table" or (rec and rec.deleted) then return false end
     if type(data.event) ~= "string" or type(data.player) ~= "string" then return false end
     local author = rec and rec.author or Raid.Me()
-    if data.player ~= author then return false end
+    if not S.AuthorMayWrite(rank, data, author) then return false end
     if rec and rec.id ~= S.Id(data.event, data.player) then return false end
     return S.ClosedReason(Raid.Get("event", data.event), rec and rec.ts or Raid.Now()) == nil
 end
@@ -160,6 +175,35 @@ function S.Submit(eventId, status, role, note)
     local data = {
         event = eventId, player = me, class = type(class) == "string" and class or nil, level = level,
         role = role or (old and old.data.role) or nil,
+        note = note ~= nil and Raid.Trim(note) or (old and old.data.note) or "",
+        status = status,
+    }
+    return Raid.Save("signup", id, data, old and old.v)
+end
+
+-- 0.12.3: an officer signs up a guild member (typed name; first part of a two-part name is enough) or changes their
+-- signup: status, role (nil: the one they had, else DPS) and note (nil: the one they had). Class and level come from
+-- the member's signup or the guild roster. Returns the record, or nil and { field = message }.
+function S.SubmitFor(eventId, name, status, role, note)
+    if not Raid.CanOfficer() then return nil, { _ = L.noRight } end
+    local why = S.ClosedReason(Raid.Get("event", eventId))
+    if why then return nil, { _ = why } end
+    local text = Raid.Trim(name or "")
+    if text == "" then return nil, { player = L.typeName } end
+    local RR = ns.RaidRoster
+    local player = RR and RR.ResolveMember(text)
+    if not player then return nil, { player = format(L.notMember, (text:gsub("|", "||"))) } end
+    if Raid.IsMe(player) then
+        return S.Submit(eventId, status, role or (S.Mine(eventId) == nil and "DPS" or nil), note)
+    end
+    local id = S.Id(eventId, player)
+    local old = Raid.Get("signup", id)
+    if status == "Withdrawn" and (not old or old.data.status == "Withdrawn") then return nil, { _ = L.nothing } end
+    local class, level = nil, nil
+    if RR and RR.ClassOf then class, level = RR.ClassOf(eventId, player) end
+    local data = {
+        event = eventId, player = player, class = type(class) == "string" and class or nil, level = tonumber(level),
+        role = role or (old and old.data.role) or "DPS",
         note = note ~= nil and Raid.Trim(note) or (old and old.data.note) or "",
         status = status,
     }
@@ -311,8 +355,10 @@ UI.SetOverviewBar({ height = 104, build = BuildBar, show = ShowBar })
 -- Jelentkezők tab
 ---------------------------------------------------------------------------
 -- The list: the active signups (Jön / Talán / Nem jön), then, if anyone withdrew, a "Lejelentkezett" header row and
--- the withdrawn signups below it, greyed out in every cell (0.12.3)
+-- the withdrawn signups below it, greyed out in every cell (0.12.4)
 local ROWS, ROW_H = 12, 22
+local OFFICER_ROWS = 9   -- with the officer's add panel above the list (it fits the smallest window)
+local ADD_STATUSES = { "Attending", "Tentative", "Declined" }
 local STATUS_COLOR = { Attending = C.green, Tentative = C.loot, Declined = C.kill, Withdrawn = C.muted }
 local COLS = { { "name", 12, 150 }, { "level", 168, 40 }, { "role", 214, 80 }, { "status", 300, 90 }, { "note", 396 } }
 
@@ -331,9 +377,77 @@ local function BuildTab(panel)
     top.maybe:SetPoint("TOPRIGHT", -14, -12)
     panel.summary = top
 
+    -- 0.12.3, officers only: a guild member's name, a role and a status, Hozzáadás (a signup in their name, or a
+    -- change of theirs). Shown by ShowTab.
+    local add = W.Panel(panel)
+    add:SetPoint("TOPLEFT", top, "BOTTOMLEFT", 0, -10)
+    add:SetPoint("TOPRIGHT", top, "BOTTOMRIGHT", 0, -10)
+    add:SetHeight(76)
+    local nameLabel = ns.Font(add, "label", 12, C.goldSoft)
+    nameLabel:SetPoint("TOPLEFT", 12, -16)
+    nameLabel:SetText(L.addName)
+    local edit = W.Edit(add, "KodoTimesRaidSignupAddName", 150, 26)
+    edit:SetPoint("TOPLEFT", 44, -10)
+    edit:SetMaxLetters(48)
+    add.name = edit
+    add.roles, add.statuses = {}, {}
+    local prev = edit
+    for _, r in ipairs(S.ROLES) do
+        local b = W.Button(add, L.roles[r], 92, 26, "KodoTimesRaidSignupAddRole_" .. r, nil, ICONS[SUMMARY_KEY[r]])
+        b:SetPoint("LEFT", prev, "RIGHT", prev == edit and 10 or 6, 0)
+        b:SetScript("OnClick", function() add:Pick(r, add.status) end)
+        add.roles[r], prev = b, b
+    end
+    prev = nil
+    for _, st in ipairs(ADD_STATUSES) do
+        local b = W.Button(add, L.status[st], 76, 26, "KodoTimesRaidSignupAddStatus_" .. st)
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT", 12, -42) end
+        b:SetScript("OnClick", function() add:Pick(add.role, st) end)
+        add.statuses[st], prev = b, b
+    end
+    local send = W.Button(add, L.add, 110, 26, "KodoTimesRaidSignupAdd", GREEN, ICONS.check)
+    send:SetPoint("LEFT", prev, "RIGHT", 12, 0)
+    add.send = send
+    add.msg = ns.Font(add, "body", 12, C.sub)
+    add.msg:SetPoint("LEFT", send, "RIGHT", 12, 0)
+    add.msg:SetPoint("RIGHT", -12, 0)
+    add.msg:SetWordWrap(true)
+
+    -- the picked role and status are the active buttons
+    function add:Pick(r, st)
+        self.role, self.status = r, st
+        for k, b in pairs(self.roles) do b:SetActive(k == r) end
+        for k, b in pairs(self.statuses) do b:SetActive(k == st) end
+    end
+    function add:Message(text, color)
+        self.msg:SetText(text or "")
+        self.msg:SetTextColor(unpack(color or C.sub))
+    end
+    function add:Submit()
+        self.name:ClearFocus()
+        local rec, errs = S.SubmitFor(self.eventId, self.name:GetText() or "", self.status, self.role)
+        if not rec then
+            local msg
+            for _, m in pairs(errs or {}) do msg = m end
+            self.error, self.done = msg, nil
+            return UI.Refresh()
+        end
+        self.error = nil
+        self.name:SetText("")
+        local d = rec.data
+        self.done = format(L.added, W.Plain(d.player), L.status[d.status] or "?", L.roles[d.role] or "?")
+        UI.Refresh()
+    end
+    send:SetScript("OnClick", function() add:Submit() end)
+    edit:SetScript("OnEnterPressed", function() add:Submit() end)
+    add:Pick("DPS", "Attending")
+    add:Hide()
+    panel.add = add
+
     local list = W.Panel(panel)
     list:SetPoint("TOPLEFT", top, "BOTTOMLEFT", 0, -10)
     list:SetPoint("BOTTOMRIGHT")
+    list.visible = ROWS
     list.head = {}
     for _, col in ipairs(COLS) do
         local h = ns.Font(list, "label", 12, C.goldSoft)
@@ -368,10 +482,10 @@ local function BuildTab(panel)
         self:Draw()
     end)
     function list:Draw()
-        local items = self.items or {}
-        self.offset = math.max(0, math.min(self.offset, #items - ROWS))
+        local items, n = self.items or {}, self.visible
+        self.offset = math.max(0, math.min(self.offset, #items - n))
         for i, row in ipairs(self.rows) do
-            local rec = items[self.offset + i]
+            local rec = i <= n and items[self.offset + i]
             -- a row frame is reused for any item: its font and every colour are set again each time
             if rec and rec.header then
                 ns.SetFontKind(row.name, "label", 12)
@@ -402,7 +516,7 @@ local function BuildTab(panel)
             end
         end
         self.empty:SetShown(#items == 0)
-        self.more:SetText(#items > ROWS and format(L.more, self.offset + 1, self.offset + ROWS, #items) or "")
+        self.more:SetText(#items > n and format(L.more, self.offset + 1, self.offset + n, #items) or "")
     end
     panel.list = list
 end
@@ -417,8 +531,32 @@ local function ShowTab(panel, ev)
     end
     cells.total:SetText(format("%s  %d / %d", cells.total.label, sum.have, sum.size))
     panel.summary.maybe:SetText(sum.tentative > 0 and format(L.maybe, sum.tentative) or "")
-    local list = panel.list
-    if list.eventId ~= ev.id then list.eventId, list.offset = ev.id, 0 end
+    local list, add = panel.list, panel.add
+    if list.eventId ~= ev.id then
+        list.eventId, list.offset = ev.id, 0
+        add.eventId, add.error, add.done = ev.id, nil, nil
+        add.name:SetText("")
+    end
+    -- the add panel: officers only, usable while the event takes signups
+    local officer = Raid.CanOfficer()
+    add:SetShown(officer)
+    list:ClearAllPoints()
+    list:SetPoint("TOPLEFT", officer and add or panel.summary, "BOTTOMLEFT", 0, -10)
+    list:SetPoint("BOTTOMRIGHT")
+    list.visible = officer and OFFICER_ROWS or ROWS
+    if officer then
+        local why = S.ClosedReason(ev)
+        local open = why == nil
+        SetUsable(add.name, open)
+        SetUsable(add.send, open)
+        for _, b in pairs(add.roles) do SetUsable(b, open) end
+        for _, b in pairs(add.statuses) do SetUsable(b, open) end
+        if not open then add.name:ClearFocus() end
+        if why then add:Message(why, C.kill)
+        elseif add.error then add:Message(add.error, C.kill)
+        elseif add.done then add:Message(add.done, C.green)
+        else add:Message("") end
+    end
     -- the active signups, then the "Lejelentkezett" header and the withdrawn ones (the header row scrolls with them)
     local items, withdrawn = {}, {}
     for _, rec in ipairs(S.ForEvent(ev.id)) do

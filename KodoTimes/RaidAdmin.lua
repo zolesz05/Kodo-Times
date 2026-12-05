@@ -116,10 +116,13 @@ if signupType and RS then
     Raid.RegisterType("signup", {
         canWrite = function(rank, data, rec)
             if baseCanWrite(rank, data, rec) then return true end
-            -- only a signup from the guild, by its own player, under its own id (as RaidSignups checks)
+            -- only a signup from the guild, by its own player or (0.12.3) an officer for a guild member, under its own
+            -- id (as RaidSignups checks)
             if rank == nil or not rec or rec.deleted or type(data) ~= "table" then return false end
             if type(data.event) ~= "string" or type(data.player) ~= "string" then return false end
-            if data.player ~= rec.author or rec.id ~= RS.Id(data.event, data.player) then return false end
+            if not RS.AuthorMayWrite(rank, data, rec.author) or rec.id ~= RS.Id(data.event, data.player) then
+                return false
+            end
             local ev, at = Raid.Get("event", data.event), tonumber(rec.ts)
             if not ev or ev.deleted or type(ev.data) ~= "table" or not AFTER_OPEN[ev.data.status] then return false end
             if not at or at > (tonumber(ev.ts) or 0) then return false end
