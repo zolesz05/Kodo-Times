@@ -9,7 +9,7 @@
 -- 0.12.3: an officer (Raid.CanOfficer) may also write the signup of any guild member, from the Jelentkezők tab (someone
 -- who said in chat they are coming); the member can change it later as their own.
 -- Nothing here puts anyone on the roster: any number of Attending signups is taken.
--- 0.12.4: a raid is for level 60 characters. Below it the signup bar is greyed out (S.Submit refuses too), and a signup
+-- 0.12.5: a raid is for level 60 characters. Below it the signup bar is greyed out (S.Submit refuses too), and a signup
 -- of a player below it (S.LevelOf: their level now, not the one saved) is listed grey but not counted (S.Eligible).
 -- Signups from the guild are still taken whatever their level: they count once the player is 60, without a new one.
 local ADDON_NAME, ns = ...
@@ -21,7 +21,7 @@ local S = {
     ROLES = { "TANK", "HEALER", "DPS" },
     STATUSES = { "Attending", "Tentative", "Declined", "Withdrawn" },
     NOTE_MAX = 120,   -- bytes
-    LEVEL_MIN = 60,   -- 0.12.4: who may sign up, and whose signup counts
+    LEVEL_MIN = 60,   -- 0.12.5: who may sign up, and whose signup counts
 }
 ns.RaidSignups = S
 
@@ -39,7 +39,9 @@ local L = {
     -- 0.12.3: an officer adds a guild member on the Jelentkezők tab
     noRight = "Ehhez nincs jogosultságod.", typeName = "Írj be egy nevet.", notMember = "%s nem guildtag.",
     addName = "Név", add = "Hozzáadás", added = "Mentve: %s · %s · %s",
-    lowLevel = "Csak 60-as karakter jelentkezhet.",   -- 0.12.4
+    -- 0.12.4: the withdrawn signups' header on the Jelentkezők tab
+    withdrawn = "Lejelentkezett",
+    lowLevel = "Csak 60-as karakter jelentkezhet.",   -- 0.12.5
 }
 S.L = L
 
@@ -63,7 +65,7 @@ function S.ClosedReason(ev, at)
     return nil
 end
 
--- 0.12.4: why a character of this level may not sign up (an unknown level may not either); nil at LEVEL_MIN and above
+-- 0.12.5: why a character of this level may not sign up (an unknown level may not either); nil at LEVEL_MIN and above
 function S.LevelReason(level)
     if (tonumber(level) or 0) >= S.LEVEL_MIN then return nil end
     return L.lowLevel
@@ -150,7 +152,7 @@ function S.ForEvent(eventId)
     return list
 end
 
--- the signups the Jelentkezők tab counts: everyone but the Withdrawn (0.12.4: and those below level 60 now)
+-- the signups the Jelentkezők tab counts: everyone but the Withdrawn (0.12.5: and those below level 60 now)
 function S.Count(eventId)
     local n = 0
     for _, rec in ipairs(S.ForEvent(eventId)) do
@@ -166,7 +168,7 @@ end
 
 -- per role { have, want } (tank, healer, dps: its target is melee + ranged), have = everyone counted, size,
 -- tentative = how many of them are Tentative. Attending and Tentative count; Declined and Withdrawn do not, nor
--- (0.12.4) a player below level 60 now.
+-- (0.12.5) a player below level 60 now.
 function S.RoleSummary(ev)
     local d = ev and type(ev.data) == "table" and ev.data or {}
     local t = type(d.targets) == "table" and d.targets or {}
@@ -190,7 +192,7 @@ end
 ---------------------------------------------------------------------------
 -- sign up to an event, or change the signup: status, role (nil: the one we had) and note (nil: the one we had).
 -- Name, class and level come from the player. Returns the record, or nil and { field = message }.
--- 0.12.4: nothing (not even Withdrawn) below level 60.
+-- 0.12.5: nothing (not even Withdrawn) below level 60.
 function S.Submit(eventId, status, role, note)
     local why = S.ClosedReason(Raid.Get("event", eventId)) or S.LevelReason(UnitLevel and UnitLevel("player"))
     if why then return nil, { _ = why } end
@@ -352,7 +354,7 @@ local function ShowBar(bar, ev)
         bar.note:SetText(mine and mine.data.note or "")
         bar.roleMenu:Hide()
     end
-    -- the event's reason first (closed, past the deadline), then ours (0.12.4: below level 60)
+    -- the event's reason first (closed, past the deadline), then ours (0.12.5: below level 60)
     local why = S.ClosedReason(ev) or S.LevelReason(UnitLevel and UnitLevel("player"))
     local open = why == nil
     SetUsable(bar.roleButton, open)
@@ -383,6 +385,8 @@ UI.SetOverviewBar({ height = 104, build = BuildBar, show = ShowBar })
 ---------------------------------------------------------------------------
 -- Jelentkezők tab
 ---------------------------------------------------------------------------
+-- The list: the active signups (Jön / Talán / Nem jön), then, if anyone withdrew, a "Lejelentkezett" header row and
+-- the withdrawn signups below it, greyed out in every cell (0.12.4)
 local ROWS, ROW_H = 12, 22
 local OFFICER_ROWS = 9   -- with the officer's add panel above the list (it fits the smallest window)
 local ADD_STATUSES = { "Attending", "Tentative", "Declined" }
@@ -513,20 +517,32 @@ local function BuildTab(panel)
         self.offset = math.max(0, math.min(self.offset, #items - n))
         for i, row in ipairs(self.rows) do
             local rec = i <= n and items[self.offset + i]
-            if rec then
+            -- a row frame is reused for any item: its font and every colour are set again each time
+            if rec and rec.header then
+                ns.SetFontKind(row.name, "label", 12)
+                row.name:SetText(L.withdrawn)
+                row.name:SetTextColor(unpack(C.goldSoft))
+                for _, k in ipairs({ "level", "role", "status", "note" }) do row[k]:SetText("") end
+                row:Show()
+            elseif rec then
                 local d = rec.data
-                -- 0.12.4: the level now; a player below 60 is listed all grey (and not counted). Every colour is set
-                -- on each draw: the rows are reused.
-                local ok, level = S.Eligible(rec), S.LevelOf(rec)
+                -- 0.12.5: the level now; a player below 60 is listed all grey (and not counted), like a withdrawn
+                -- signup (0.12.4)
+                local level = S.LevelOf(rec)
+                ns.SetFontKind(row.name, "bold", 13)
                 row.name:SetText(W.Plain(d.player))
-                if ok then row.name:SetTextColor(ns.ClassColor(d.class)) else row.name:SetTextColor(unpack(C.muted)) end
                 row.level:SetText(level and tostring(level) or "")
                 row.role:SetText(L.roles[d.role] or "?")
                 row.status:SetText(L.status[d.status] or "?")
-                row.status:SetTextColor(unpack(ok and (STATUS_COLOR[d.status] or C.sub) or C.muted))
                 row.note:SetText(W.Plain(d.note or ""))
-                for _, fs in ipairs({ row.level, row.role, row.note }) do
-                    fs:SetTextColor(unpack(ok and C.text or C.muted))
+                if d.status == "Withdrawn" or not S.Eligible(rec) then
+                    for _, k in ipairs({ "name", "level", "role", "status", "note" }) do
+                        row[k]:SetTextColor(unpack(C.muted))
+                    end
+                else
+                    row.name:SetTextColor(ns.ClassColor(d.class))
+                    for _, k in ipairs({ "level", "role", "note" }) do row[k]:SetTextColor(unpack(C.text)) end
+                    row.status:SetTextColor(unpack(STATUS_COLOR[d.status] or C.sub))
                 end
                 row:Show()
             else
@@ -575,7 +591,17 @@ local function ShowTab(panel, ev)
         elseif add.done then add:Message(add.done, C.green)
         else add:Message("") end
     end
-    list.items = S.ForEvent(ev.id)
+    -- the active signups, then the "Lejelentkezett" header and the withdrawn ones (the header row scrolls with them)
+    local items, withdrawn = {}, {}
+    for _, rec in ipairs(S.ForEvent(ev.id)) do
+        local into = rec.data.status == "Withdrawn" and withdrawn or items
+        into[#into + 1] = rec
+    end
+    if #withdrawn > 0 then
+        items[#items + 1] = { header = true }
+        for _, rec in ipairs(withdrawn) do items[#items + 1] = rec end
+    end
+    list.items = items
     list:Draw()
 end
 

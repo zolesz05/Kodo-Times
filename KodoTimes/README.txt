@@ -1,4 +1,4 @@
-Kodo Times 0.12.4 - WoW Forever (Interface 16001)
+Kodo Times 0.12.5 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -108,7 +108,7 @@ RAID MANAGEMENT (0.11.0)
     "A jelentkezés lezárva"). Mindenki csak a saját nevében jelentkezhet (kivéve az officert, lásd lent); a más nevében
     küldött, vagy a határidő után keltezett jelentkezést minden kliens eldobja. A lezárás előtt leadott jelentkezést a később szinkronizáló kliens
     is megtartja (0.11.2). A méretnél több "Jön" is lehet, a rosterbe nem kerül senki magától.
-    Csak 60-as karakter jelentkezhet (0.12.4): 60 alatt a sáv minden gombja, a szerepválasztó és a megjegyzés is
+    Csak 60-as karakter jelentkezhet (0.12.5): 60 alatt a sáv minden gombja, a szerepválasztó és a megjegyzés is
     szürke, és kiírja: "Csak 60-as karakter jelentkezhet." (lezárt eseménynél vagy a határidő után az az ok látszik).
     A már meglévő, 60 alatti jelentkezés a Jelentkezők fülön szürkén látszik, de nem számít bele a fül számába, a
     role-összesítőbe, az Áttekintés Roster állapotába és a buffokba. Ezt a karakter mostani szintje dönti el (a sajátodé
@@ -116,7 +116,8 @@ RAID MANAGEMENT (0.11.0)
     officer szinttől függetlenül bárkit beoszthat; a rosteren lévő játékos teljes értékű.
   - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma. Felül a role-összesítő (Tank, Gyógyító, DPS a
     célokhoz képest, a DPS cél = közelharci + távolsági; a "Jön" és a "Talán" számít, a "Nem jön" és a visszavont
-    nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető).
+    nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető). A
+    visszavonók (0.12.4) a lista alján, külön "Lejelentkezett" fejléc alatt állnak, a soruk végig szürke.
     Officer felvétele (0.12.3): az officer a fülön egy guildtag nevét beírva (kétrészes névnél elég az első rész),
     szerepet (Tank / Gyógyító / DPS) és státuszt (Jön / Talán / Nem jön) választva, Hozzáadás-sal felveszi vagy
     módosítja a tag jelentkezését (például aki chatben vagy Discordon szólt). A class és a szint a guild rosterből jön;
@@ -168,12 +169,14 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        Gyógyító, Jön és a megjegyzés látszik, a role-összesítőben és a Roster állapotban a Gyógyító 1 / 4.
     2. Szerep: DPS, más megjegyzés, Talán: a GM-nél ugyanaz a sor frissül (nem lesz második), "Talán", DPS.
        Nem jövök: a sor "Nem jön", a role-összesítőből kikerül, a fül címe marad (1).
-    3. Visszavonom: "Visszavonta", a fül címe Jelentkezők (0); Jelentkezem: újra "Jön".
+    3. Visszavonom: "Visszavonta", a fül címe Jelentkezők (0); a GM listájában a sor a "Lejelentkezett" fejléc alá
+       kerül, és végig szürke (név, szint, szerep, státusz, megjegyzés). Jelentkezem: újra "Jön", a fejléc eltűnik, a
+       név újra class-színű.
     4. A GM szerkesztésben a határidőt a mostani idő utánra, pár perccel későbbre teszi, és megvárjuk (az ablakot újra
        megnyitva vagy másik eseményre és vissza kattintva): a sáv szürke, "Lejárt a határidő",
        a gombok nem csinálnak semmit; a GM-nél a jelentkezés változatlan.
     5. A GM vázlatán (csak neki látszik) a sáv szürke: "A jelentkezés lezárva".
-  60 alatti karakter (0.12.4; a GM és egy 59-es guildtag két gépen, a GM publikált egy eseményt):
+  60 alatti karakter (0.12.5; a GM és egy 59-es guildtag két gépen, a GM publikált egy eseményt):
     1. Az 59-es karakternél az esemény Áttekintés fülén a jelentkezősáv minden gombja (Jelentkezem, Talán, Nem jövök,
        Visszavonom), a Szerep gomb és a Megjegyzés mező szürke, nem csinál semmit, és a sáv kiírja: "Csak 60-as
        karakter jelentkezhet." A GM-nél a Jelentkezők fülön nem jelenik meg új sor.
@@ -441,7 +444,10 @@ TUDNIVALÓK
         nevén megy ki, minden kliens elfogadja (a lezárás után szinkronizáló is), a listában és a role-összesítőben
         megjelenik, és a tag később a saját sávjáról módosíthatja. Nem officer továbbra is csak magát jelentkezteti;
         a más nevében küldött jelentkezést minden kliens eldobja.
-0.12.4: Raidjelentkezés csak 60-as karakterrel: 60 alatt a jelentkezősáv minden gombja, a szerepválasztó és a
+0.12.4: Jelentkezők fül: a visszavont jelentkezések nem keverednek a többi közé, hanem a lista alján, külön
+        "Lejelentkezett" fejléc alatt állnak, és a soruk végig szürke (a név sem class-színű). A fül címe és a
+        role-összesítő ugyanúgy nem számolja őket.
+0.12.5: Raidjelentkezés csak 60-as karakterrel: 60 alatt a jelentkezősáv minden gombja, a szerepválasztó és a
         megjegyzés is szürke, és kiírja: "Csak 60-as karakter jelentkezhet." A 60 alatti jelentkezések a Jelentkezők
         fülön szürkén látszanak, és nem számítanak bele a fül számába, a role-összesítőbe, a Roster állapotba és a
         buffokba, amíg a karakter (a guild roster szerint) el nem éri a 60-at; utána újrajelentkezés nélkül számítanak.

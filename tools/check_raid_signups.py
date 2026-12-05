@@ -5,13 +5,14 @@ class and level filled in) and the signup goes out as a REC; up to the deadline 
 there is one record per player and event. After the deadline, or when the event is not SignupsOpen, the bar is greyed
 out and says why. A signup from the guild for someone else, under someone else's id, dated after the deadline, to a
 closed or unknown event, or a signup tombstone is dropped. The Jelentkezők tab counts everyone but the Withdrawn and
-its role summary (and Áttekintés' Roster állapot) counts Attending and Tentative per Tank / Gyógyító / DPS against the
-targets (DPS = melee + ranged). More Attending signups than the size are taken, and nobody is put on a roster.
+lists them last, under a "Lejelentkezett" header and greyed out in every cell (0.12.4); its role summary (and
+Áttekintés' Roster állapot) counts Attending and Tentative per Tank / Gyógyító / DPS against the targets (DPS = melee
++ ranged). More Attending signups than the size are taken, and nobody is put on a roster.
 0.12.3: an officer types a guild member's name on the Jelentkezők tab, picks a role and a status and adds (or changes)
 the member's signup; every client takes it (one that syncs after Lezárás too), it is in the list and the role summary,
 and the member changes it later as their own. Members see no add panel; their signup for someone else is still dropped,
 as is an officer's for someone outside the guild, and nothing is added to a closed event.
-0.12.4: only a level 60 character signs up. At level 59 every control of the bar is greyed out with "Csak 60-as
+0.12.5: only a level 60 character signs up. At level 59 every control of the bar is greyed out with "Csak 60-as
 karakter jelentkezhet." (a closed event or a passed deadline still says that instead) and Submit refuses every status;
 at 60 it works as before. A level 59 signup from the guild is taken and listed grey with the level now, but Jelentkezők
 (N), the role summaries and the buff sources leave it out until the guild roster says 60 (then it counts, unchanged).
@@ -41,7 +42,7 @@ STUBS = assigned('check_volume.py', 'STUBS').value
 RAID_STUBS = assigned('check_raid_data.py', 'RAID_STUBS').value
 # the English words check_raid_data.py looks for on the window
 ENGLISH = re.compile(assigned('check_raid_data.py', 'ENGLISH').args[0].value)
-# font strings remember their colour; class colours as in the game
+# font strings remember their colour and font; class colours as in the game
 EXTRA = r'''
 RAID_CLASS_COLORS = { MAGE = { r = 0.25, g = 0.78, b = 0.92 }, WARRIOR = { r = 0.78, g = 0.61, b = 0.43 } }
 local createFrame = CreateFrame
@@ -51,6 +52,8 @@ function CreateFrame(...)
     f.CreateFontString = function(self, ...)
         local fs = createFontString(self, ...)
         fs.SetTextColor = function(s, r, g, b) s.__color = { r, g, b } end
+        fs.SetFont = function(s, path, size) s.__font = path s.__size = size return true end
+        fs.GetFont = function(s) return s.__font end
         return fs
     end
     return f
@@ -66,8 +69,8 @@ FILES = [line.strip() for line in (ADDON / 'KodoTimes.toc').read_text(encoding='
          if line.strip() and not line.startswith('#')]
 ROSTER = [('Gm-Forever', 0), ('Tiszt-Forever', 1), ('Tag-Forever', 4), ('Uj-Forever', 4)] + \
          [(f'Sok{i}-Forever', 4) for i in range(1, 13)] + [('Kicsi-Forever', 4), ('Higgsbozon Lightchaser-Forever', 4)]
-# class and level in the guild roster (0.12.3: an officer-added signup takes them from there; 0.12.4: whose signup
-# counts is decided by this level, so the members of the checks above the 0.12.4 one are 60)
+# class and level in the guild roster (0.12.3: an officer-added signup takes them from there; 0.12.5: whose signup
+# counts is decided by this level, so the members of the checks above the 0.12.5 one are 60)
 ROSTER_CLASS = {'Uj-Forever': ('MAGE', 60), 'Sok7-Forever': ('WARRIOR', 60), 'Sok8-Forever': ('PRIEST', 60),
                 'Kicsi-Forever': ('WARRIOR', 59), 'Higgsbozon Lightchaser-Forever': ('PRIEST', 59)}
 BASE = 1765000000
@@ -360,10 +363,64 @@ check(cells == {'tank': 'Tank  1 / 2', 'healer': 'Gyógyító  1 / 4', 'dps': 'D
 rows = [r for r in panel.list.rows.values() if r.__shown]
 shown = [(r.name.__text, r.role.__text, r.status.__text, r.note.__text) for r in rows]
 check(shown == [('Uj', 'Gyógyító', 'Jön', ''), ('Tag', 'DPS', 'Jön', 'mégis dps'), ('Gm', 'Tank', 'Talán', 'talán'),
-                ('Tiszt', 'DPS', 'Nem jön', 'nem érek rá'), ('Sok1', 'Gyógyító', 'Visszavonta', '')],
+                ('Tiszt', 'DPS', 'Nem jön', 'nem érek rá'), ('Lejelentkezett', '', '', ''),
+                ('Sok1', 'Gyógyító', 'Visszavonta', '')],
       f'the list shows {shown}')
 check(tag.g.Color(rows[1].name) == (0.25, 0.78, 0.92), f'the name is not in the class colour: {tag.g.Color(rows[1].name)}')
 check(rows[1].level.__text == '60', 'the level is not listed')
+# 0.12.4: the withdrawn are a section of their own: the "Lejelentkezett" header (label font, gold) after the active
+# signups, and every cell of a withdrawn row in the muted colour, the name not in its class colour
+COLS = ('name', 'level', 'role', 'status', 'note')
+C = tag.ns.C
+MUTED, TEXT, GOLD = (tuple(C[k].values()) for k in ('muted', 'text', 'goldSoft'))
+CLASS = (0.25, 0.78, 0.92)
+
+
+def colors(row):
+    return {k: tag.g.Color(row[k]) for k in COLS}
+
+
+def row_ok(row, active):
+    """An active row: its name in the class colour, the rest in the text colour (the status in its own); a
+    withdrawn one: every cell muted. Either way in the row font and size (bold 13), not the header's (label 12);
+    FONT_LABEL is the same file as FONT_BODY_BOLD, so the size is what tells them apart."""
+    got = colors(row)
+    if row.name.__font != tag.ns.FONT_BODY_BOLD or row.name.__size != 13:
+        return False
+    if not active:
+        return all(c == MUTED for c in got.values())
+    return got['name'] == CLASS and all(got[k] == TEXT for k in ('level', 'role', 'note')) and got['status'] != MUTED
+
+
+check(len(rows) == 6 and rows[4].name.__font == tag.ns.FONT_LABEL and rows[4].name.__size == 12
+      and tag.g.Color(rows[4].name) == GOLD,
+      'the Lejelentkezett header is not a gold label after the active rows')
+check(len(rows) == 6 and rows[5].level.__text == '60' and row_ok(rows[5], False),
+      f'the withdrawn row is not greyed out: {[colors(r) for r in rows[4:]]}')
+check(all(row_ok(r, True) for r in rows[:4]), f'an active row is greyed out: {[colors(r) for r in rows[:4]]}')
+check(tab.label.__text == 'Jelentkezők (4)', f'with the Lejelentkezett section the tab is titled {tab.label.__text!r}')
+# Tiszt withdraws too: the header moves up a row, both withdrawn rows are grey, sorted as before
+tiszt.submit(eid, 'Withdrawn')
+net.run(3)
+rows = [r for r in panel.list.rows.values() if r.__shown]
+shown = [r.name.__text for r in rows]
+check(shown == ['Uj', 'Tag', 'Gm', 'Lejelentkezett', 'Sok1', 'Tiszt'] and tab.label.__text == 'Jelentkezők (3)'
+      and row_ok(rows[4], False) and row_ok(rows[5], False) and row_ok(rows[2], True),
+      f'after a second withdrawal the list shows {shown}, titled {tab.label.__text!r}')
+cells = {k: panel.summary.cells[k].__text for k in ('tank', 'healer', 'dps', 'total')}
+check(cells == {'tank': 'Tank  1 / 2', 'healer': 'Gyógyító  1 / 4', 'dps': 'DPS  1 / 14', 'total': 'Összesen  3 / 20'},
+      f'a withdrawn (once Declined) signup changed the role summary: {cells}')
+# both sign up again: no header, and the row frames that were the header or grey are back in the row font and colours
+sok.submit(eid, 'Attending', 'HEALER', '')
+tiszt.submit(eid, 'Declined', 'DPS', 'nem érek rá')
+net.run(3)
+rows = [r for r in panel.list.rows.values() if r.__shown]
+shown = [(r.name.__text, r.status.__text) for r in rows]
+check(shown == [('Sok1', 'Jön'), ('Uj', 'Jön'), ('Tag', 'Jön'), ('Gm', 'Talán'), ('Tiszt', 'Nem jön')]
+      and all(row_ok(r, True) for r in rows), f'signed up again, the list shows {shown}: {[colors(r) for r in rows]}')
+sok.submit(eid, 'Withdrawn')   # back to the state the checks below start from
+net.run(3)
+rows = [r for r in panel.list.rows.values() if r.__shown]
 # a "|" in a note is shown as typed
 tag.submit(eid, 'Attending', 'DPS', 'a | b')
 net.run(1)
@@ -561,7 +618,7 @@ check(not english, f'English words on the officer\'s Jelentkezők tab: {english}
 net.clients.remove(late)
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.12.4 (#39): a raid is for level 60 characters. Below 60 the signup bar is greyed out with the reason and S.Submit
+# 0.12.5 (#39): a raid is for level 60 characters. Below 60 the signup bar is greyed out with the reason and S.Submit
 # refuses every status; a signup of a player below 60 from the guild (an older client sent it) is taken and listed
 # grey with the level now, but Jelentkezők (N), the role summaries and the buffs leave it out until the guild roster
 # says 60, without a new signup.
@@ -734,7 +791,7 @@ for b in ('attend', 'tentative', 'decline', 'withdraw'):
 rec, errs = tag.submit(eid, 'Declined')
 check(rec is None and dict(errs.items()) == {'_': 'Lejárt a határidő'} and len(tag.sent()) == before,
       'after the deadline a signup was saved or sent')
-# 0.12.4: at level 59 too the deadline is the reason shown
+# 0.12.5: at level 59 too the deadline is the reason shown
 kicsi.ns.RaidUI.Refresh()
 text, usable = bar_state(kicsi)
 check(text == 'Lejárt a határidő' and not any(usable.values()), f'after the deadline at level 59 the bar says {text!r}')
@@ -759,10 +816,10 @@ check('Jelentkezem' in tests and 'Visszavonom' in tests and 'Lejárt a határid�
       'README.txt has no manual Member signup test')
 check('Officer felvesz egy jelentkezőt' in tests and 'Hozzáadás' in tests,
       'README.txt has no manual test of the officer\'s add')
-# the level rule came with 0.12.4: its changelog entry and a manual step with a level 59 character
-entry = re.search(r'^0\.12\.4:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
-check(tuple(int(x) for x in version.split('.')) >= (0, 12, 4) and entry and '60-as' in entry.group(0),
-      f'README.txt has no 0.12.4 changelog entry for the level 60 rule (version {version})')
+# the level rule came with 0.12.5: its changelog entry and a manual step with a level 59 character
+entry = re.search(r'^0\.12\.5:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in version.split('.')) >= (0, 12, 5) and entry and '60-as' in entry.group(0),
+      f'README.txt has no 0.12.5 changelog entry for the level 60 rule (version {version})')
 check('59-es' in tests and 'Csak 60-as' in tests, 'README.txt has no manual test with a level 59 character')
 check('Csak 60-as karakter jelentkezhet' in readme.split('KÉZI TESZTEK')[0], 'README.txt does not describe the level 60 rule')
 code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidSignups.lua').read_text(encoding='utf-8').splitlines())
@@ -783,7 +840,7 @@ print('PASS: a member signs up Attending / Tentative / Declined with role and no
       '"A jelentkezés lezárva" / "Lejárt a határidő"; 0.12.3: an officer adds or changes a guild member\'s signup '
       'from Jelentkezők, every client (a late one after Lezárás too) takes it, list and role summary count it, the '
       'member changes it as their own; no add panel for members, their forged signups and an officer\'s for an '
-      'outsider dropped, no add to a closed event; 0.12.4: at level 59 the bar is greyed out with the reason (closed / '
+      'outsider dropped, no add to a closed event; 0.12.5: at level 59 the bar is greyed out with the reason (closed / '
       'deadline first) and Submit refuses all four statuses, at 60 sign up / change / withdraw work; a level 59 signup '
       'from the guild is taken, listed grey with the level now and left out of Count, the role summaries and the buff '
       'sources until the guild roster says 60; TOC, version, README')

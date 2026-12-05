@@ -69,7 +69,7 @@ function B.Sources(ev)
     end
     for _, sg in ipairs(S and S.ForEvent(ev.id) or {}) do
         local d = sg.data
-        -- 0.12.4: not a player below level 60 now (one on the roster above counts whatever their level)
+        -- 0.12.5: not a player below level 60 now (one on the roster above counts whatever their level)
         if (d.status == "Attending" or d.status == "Tentative") and S.Eligible(sg) then
             list[#list + 1] = { name = d.player, class = d.class, role = d.role }
         end

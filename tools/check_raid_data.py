@@ -46,7 +46,7 @@ SERVER_BASE = 1765000000
 function GetServerTime() return SERVER_BASE + math.floor(now) end
 function GetRealmName() return myRealm end
 function UnitName() return myName end
--- 0.12.4: raid signups take a level 60 character; a check sets myLevel for a lower one (check_volume.py's stub says 10)
+-- 0.12.5: raid signups take a level 60 character; a check sets myLevel for a lower one (check_volume.py's stub says 10)
 function UnitLevel() return myLevel or 60 end
 function IsInGuild() return inGuild end
 function GetGuildInfo() if not inGuild then return nil end return guildName, "Rang", rankIndex end

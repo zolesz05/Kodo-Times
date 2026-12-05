@@ -9,7 +9,7 @@ tab is active, titled "Roster (x/size)", and has no editing controls for members
 reserve and taken off each queue one "raidroster" news; the same version again, a past or draft event and
 db.enabled = false queue none. The player's row in Közelgő raidek has a Beosztva badge and the signup bar says
 "Beosztva: <n>. csapat · <role>" or "Tartalék". The Roster main tab shows the selected event's teams and reserve,
-read only. Also: the size of a full 40-player roster on the wire. 0.12.4: a level 59 guild member (who cannot sign
+read only. Also: the size of a full 40-player roster on the wire. 0.12.5: a level 59 guild member (who cannot sign
 up) is put on the roster by an officer and counts in their team.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_roster.py
@@ -59,7 +59,7 @@ FILES = [line.strip() for line in (ADDON / 'KodoTimes.toc').read_text(encoding='
 ROSTER = [('Gm-Forever', 0, 'WARRIOR'), ('Tiszt-Forever', 1, 'PRIEST'), ('Tag-Forever', 4, 'WARRIOR'),
           ('Uj-Forever', 4, 'MAGE'), ('Higgsbozon Lightchaser-Forever', 4, 'DRUID')] + \
          [(f'Sok{i}-Forever', 4, 'ROGUE') for i in range(1, 41)] + [('Kicsi-Forever', 4, 'WARRIOR')]
-# the guild roster's level where it is not 60 (0.12.4: a level 59 member, who cannot sign up, can be put on the roster)
+# the guild roster's level where it is not 60 (0.12.5: a level 59 member, who cannot sign up, can be put on the roster)
 ROSTER_LEVEL = {'Kicsi-Forever': 59}
 BASE = 1765000000
 START = BASE + 3 * 86400
@@ -580,7 +580,7 @@ check(fp.head.name.__text.startswith('Hyjal este') and len(grid(fp)[1]) == 5,
       f'with nothing selected the main tab shows {fp.head.name.__text!r}')
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.12.4 (#39): a level 59 guild member cannot sign up, but an officer still puts them on the roster, and there they
+# 0.12.5 (#39): a level 59 guild member cannot sign up, but an officer still puts them on the roster, and there they
 # count in their team like anyone else
 kev = gm.event(name='Kicsi este', start=START + 5 * 86400, deadline=START + 5 * 86400 - 3600)
 net.run(3)
@@ -620,4 +620,4 @@ print(f'PASS: an officer\'s roster reaches the guild, a member\'s (or a malforme
       'the teams, from the signups without a roster; one raidroster news for put in / moved / reserve / taken off, '
       'none for the same version, a role change, a past or draft event, db.enabled = false or showRaid = false; '
       'Beosztva badge and bar line (Tartalék); the Roster main tab read only, the selected or next published event; '
-      '0.12.4: a level 59 guild member put on the roster counts in their team')
+      '0.12.5: a level 59 guild member put on the roster counts in their team')
