@@ -9,7 +9,8 @@
 -- events are past through ns.RaidUI.IsPast / ns.RaidUI.PastEvents (RaidAdmin.lua). 0.12.0: Áttekintés counts the
 -- roster through ns.RaidUI.SetRosterSummary and the list rows get a badge through ns.RaidUI.RowBadge (RaidRoster.lua),
 -- the files of Buffok and Taktika fill Áttekintés' blocks through ns.RaidUI.AddOverviewHook (RaidBuffs.lua,
--- RaidTactics.lua). A tab registered with soon = true is greyed out with a "Hamarosan" tooltip; the built-in Roster,
+-- RaidTactics.lua). 0.12.7: a second pill on the list rows through ns.RaidUI.RowCount (RaidSignups.lua: the officers'
+-- unread signup changes). A tab registered with soon = true is greyed out with a "Hamarosan" tooltip; the built-in Roster,
 -- Buffok, Taktikák and Infó / Taktika are such placeholders until those files replace them.
 -- Style: Horde (the design), not Theme.lua's arcane glass: dark warm glass (C.hordeGlass), bronze edges and titles
 -- (C.bronze), Horde red (C.horde) for the glow, the primary buttons and the active main tabs; the active event tab
@@ -263,7 +264,8 @@ UI.Widgets = { Glass = Glass, Button = Button, Soon = Soon, SetSoon = SetSoon, P
 ---------------------------------------------------------------------------
 -- tabs: where = "main" (next to Raidek) or "event" (an event's page, next to Áttekintés)
 -- spec = { id, label, order, soon = true (greyed out), build(panel), show(panel, rec),
---          title(rec) (an event tab's label for that event, as "Jelentkezők (14)"), icon (a UI.ICONS path) }
+--          title(rec) (an event tab's label for that event, as "Jelentkezők (14)"), icon (a UI.ICONS path),
+--          width (an event tab's, default 116) }
 local tabs = { main = {}, event = {} }
 -- actions: buttons in an event's header. spec = { id, label, order, officer = true, onClick(rec), shown(rec),
 --   row = 1 (next to the title, default) or 2 (the line below), width (default 120), tip = { lines }, icon }
@@ -319,6 +321,10 @@ function UI.SetRosterSummary(fn) rosterSummary = fn end
 
 -- the badge of an event in the list: nil, or text and colour (RaidRoster.lua: Beosztva / Tartalék)
 function UI.RowBadge(rec) return nil end
+
+-- 0.12.7: a count on an event in the list, next to the badge: nil, or text and colour (RaidSignups.lua: "+2", the
+-- signup changes an officer has not seen yet)
+function UI.RowCount(rec) return nil end
 
 ---------------------------------------------------------------------------
 -- Window position and size
@@ -470,6 +476,9 @@ local function BuildSidebar(f)
         r.badge = ns.Pill(r, 10)
         r.badge:SetPoint("TOPRIGHT", r.flag, "TOPLEFT", -4, 1)
         r.badge:Hide()
+        -- the count (UI.RowCount, 0.12.7): left of the badge, or where the badge would be; placed by Refresh
+        r.count = ns.Pill(r, 10)
+        r.count:Hide()
         r:SetScript("OnClick", function(self)
             view.selected, view.form = self.key, nil
             Refresh()
@@ -1007,14 +1016,15 @@ function Layout()
     for _, spec in ipairs(tabs.event) do
         local b = f.eventTabButtons[spec.id]
         if not b then
-            -- five tabs fit next to each other in the default window (920 px)
-            b = TabButton(f.eventTabBar, spec, "KodoTimesRaidEventTab_" .. spec.id, 116, 30, { activeTint = C.gold })
+            -- five tabs fit next to each other in the default window (920 px; with Jelentkezők 136 px wide too)
+            b = TabButton(f.eventTabBar, spec, "KodoTimesRaidEventTab_" .. spec.id, spec.width or 116, 30,
+                { activeTint = C.gold })
             if not spec.soon then b:SetScript("OnClick", function() view.eventTab = spec.id; Refresh() end) end
             f.eventTabButtons[spec.id] = b
         end
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", f.eventTabBar, "TOPLEFT", x, 0)
-        x = x + 122
+        x = x + (spec.width or 116) + 6
     end
     -- header actions, right-aligned
     for _, spec in ipairs(actions) do
@@ -1213,25 +1223,37 @@ function Refresh()
             row.size:SetText(format(L.players, tonumber(d.size) or 0))
             row.flag:SetText(rec.conflict and "!" or (d.status == "Draft" and "•" or ""))
             local badge, badgeColor = UI.RowBadge(rec)
+            local count, countColor = UI.RowCount(rec)
             row.name:ClearAllPoints()
             row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, -1)
             if badge then
                 badgeColor = badgeColor or C.gold
                 row.badge:Set(badge, badgeColor, badgeColor, 0.16, badgeColor, 0.6)
                 row.badge:Show()
-                row.name:SetPoint("RIGHT", row.badge, "LEFT", -4, 0)
             else
                 row.badge:Hide()
-                row.name:SetPoint("RIGHT", -8, 0)
             end
-            row.badgeText = badge
+            -- both may show: the count left of the badge; the name ends left of the leftmost
+            row.count:ClearAllPoints()
+            if count then
+                countColor = countColor or C.kill
+                row.count:Set(count, countColor, countColor, 0.16, countColor, 0.6)
+                if badge then row.count:SetPoint("TOPRIGHT", row.badge, "TOPLEFT", -4, 0)
+                else row.count:SetPoint("TOPRIGHT", row.flag, "TOPLEFT", -4, 1) end
+                row.count:Show()
+            else
+                row.count:Hide()
+            end
+            local left = count and row.count or badge and row.badge
+            if left then row.name:SetPoint("RIGHT", left, "LEFT", -4, 0) else row.name:SetPoint("RIGHT", -8, 0) end
+            row.badgeText, row.countText = badge, count
             local sel = row.key == view.selected
             row.glass.line:SetColor(sel and C.gold or C.bronze, sel and 0.9 or 0.28)
             row.glow:SetShown(sel)
             row.selected = sel
             row:Show()
         else
-            row.key, row.badgeText = nil, nil
+            row.key, row.badgeText, row.countText = nil, nil, nil
             row:Hide()
         end
     end

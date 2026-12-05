@@ -1,4 +1,4 @@
-Kodo Times 0.12.6 - WoW Forever (Interface 16001)
+Kodo Times 0.12.7 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -130,6 +130,14 @@ RAID MANAGEMENT (0.11.0)
     lezárt eseményen vagy a határidő után a mező szürke, és kiírja az okát.
     A szerepek mellett (0.12.6) a beírt guildtag classának spec-ikonjai (rámutatva a nevük): egyre kattintva az lesz a
     jelentkezés specje, újra kattintva egyik sem. Ha a tagnak már van jelentkezése, annak specje van kijelölve.
+    Olvasatlan változások (0.12.7, csak officernek): ha valaki jelentkezik, visszavonja vagy státuszt vált (Jön / Talán /
+    Nem jön), a Közelgő raidek során "+K" jelvény (a Beosztva / Tartalék mellett), a fül címe "Jelentkezők (N) · +K".
+    K azoknak a játékosoknak a száma, akiknek a jelentkezése új, vagy más a státusza, mint amikor a fület utoljára
+    megnyitottad; a csak szerep- vagy megjegyzéscsere nem számít, egy játékos több váltása is 1, és ha visszaállt a
+    látott státuszára, 0. A saját jelentkezésed és amit te veszel fel a fülön, nem számít (más officeré igen). A
+    Jelentkezők fül megnyitása nullázza, az esemény kiválasztása (Áttekintés) nem. Karakterenként megmarad
+    (/reload után is); új karakteren és a guild első sikeres szinkronjáig a meglévő jelentkezések nem számítanak.
+    Vázlatnál és elmúlt eseménynél nincs számláló; felugró hír, chatsor vagy hang sincs.
   - Roster (0.12.0): az esemény Roster (x/méret) fülén az officer összeállítja a csapatokat (méret / 5 csapat, egyenként
     legfeljebb 5 fő) és a tartalékot. Bal oldalt a még be nem osztott Jön / Talán jelentkezők; a Név mezőbe írva és
     Felvétel gombbal bármelyik guildtag felvehető, jelentkezés nélkül is (a nem guildtag nem). A kijelölt játékos
@@ -212,6 +220,19 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        mp-en belül a Member gépén is így látszik, és az Áttekintés sávja: "Jelentkezésed: Talán · Tank".
     4. A Member a saját sávján Nem jövök: a GM-nél a sor "Nem jön" lesz (nem lesz második sor).
     5. A GM Lezárás után a Jelentkezők fülön: a Név mező és a gombok szürkék, "A jelentkezés lezárva".
+  Olvasatlan jelentkezések (0.12.7; a GM és két Member két gépen, a GM publikált egy eseményt, egy Member jelentkezett,
+  és a szinkron már lefutott):
+    1. A GM megnyitja az esemény Jelentkezők fülét, majd visszamegy az Áttekintésre: a sorban nincs jelvény.
+    2. A másik Member Jelentkezem: pár mp-en belül a GM-nél a Közelgő raidek során "+1", a fül címe
+       "Jelentkezők (2) · +1". Felugró hír és chatsor nincs. A Memberek gépén se jelvény, se "· +1".
+    3. A GM az eseményre kattint (Áttekintés): a "+1" marad. Megnyitja a Jelentkezők fület: a sorból és a fül címéből
+       is eltűnik.
+    4. Az egyik Member csak a szerepét vagy a megjegyzését módosítja: nincs jelvény. Talán, majd Nem jövök, mielőtt a GM
+       megnézné: "+1" (nem "+2"); Visszavonom után is "+1"; vissza Jön-re (amit a GM látott): eltűnik.
+    5. A GM saját jelentkezése, és amit a Jelentkezők fülön a Hozzáadás-sal másnak rögzít: nincs jelvény.
+    6. Ha a GM egy rosteren is szerepel: a Beosztva / Tartalék jelvény és a "+1" egymás mellett látszik.
+    7. /reload után a nullázott esemény jelvény nélkül marad; a következő változás után "+1".
+    8. Vázlaton és befejezett (Korábbi raidek) eseményen nincs jelvény, a fül címe csak "Jelentkezők (N)".
   GM és Officer (rangbeállítás és az esemény életútja, 0.11.2; egy GM és egy rank 1-es tag két gépen):
     1. Beállítások fül a rank 1-es tagnál: a rangok listája szürke, nem kattintható, alatta "Csak a Guild Master
        módosíthatja". Nincs Új raid esemény gomb.
@@ -475,3 +496,9 @@ TUDNIVALÓK
         guildtag classának spec-ikonjaiból választ. Minden jelentkezésnél külön választható, a jelentkezéssel együtt
         mentődik, és a Jelentkezők listában a név előtt a spec ikonja látszik. Nem kötelező: a spec nélküli (a régebbi
         verziókból jövő) jelentkezés is érvényes, más class specjével küldöttet viszont minden kliens eldob.
+0.12.7: Olvasatlan jelentkezési változások az officereknek: ha valaki jelentkezik, visszavonja vagy státuszt vált, a
+        Közelgő raidek során "+1" (stb.) jelvény jelenik meg a Beosztva / Tartalék mellett, a fül címe
+        "Jelentkezők (N) · +1". A Jelentkezők fül megnyitása nullázza, az Áttekintés nem; a szerep- és
+        megjegyzéscsere, a saját és a magad által felvett jelentkezés nem számít. Karakterenként mentve
+        (KodoTimesChar), új karakteren és az első szinkronig a meglévő jelentkezések nem olvasatlanok. Tagoknak,
+        vázlatnál és elmúlt eseménynél nincs számláló; felugró hír és chatsor sincs.
