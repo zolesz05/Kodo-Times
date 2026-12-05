@@ -1,4 +1,4 @@
-Kodo Times 0.12.5 - WoW Forever (Interface 16001)
+Kodo Times 0.12.6 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -114,15 +114,22 @@ RAID MANAGEMENT (0.11.0)
     role-összesítőbe, az Áttekintés Roster állapotába és a buffokba. Ezt a karakter mostani szintje dönti el (a sajátodé
     a játékból, másé a guild rosterből), így aki eléri a 60-at, újrajelentkezés nélkül beleszámít. A Roster fülön az
     officer szinttől függetlenül bárkit beoszthat; a rosteren lévő játékos teljes értékű.
+    Spec (0.12.6): a sáv második sorában, a Nem jövök után a Spec gomb a classod talent-specjeit listázza (pl.
+    paladinnál Szent / Védelem / Megtorlás), ikonnal. Minden jelentkezésnél külön választod: a gomb az adott
+    eseményre leadott jelentkezésed specjével indul, enélkül "Spec: –". Nem kötelező: spec nélkül is lehet
+    jelentkezni, visszavonni vagy nemet mondani.
   - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma. Felül a role-összesítő (Tank, Gyógyító, DPS a
     célokhoz képest, a DPS cél = közelharci + távolsági; a "Jön" és a "Talán" számít, a "Nem jön" és a visszavont
-    nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető). A
-    visszavonók (0.12.4) a lista alján, külön "Lejelentkezett" fejléc alatt állnak, a soruk végig szürke.
+    nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető). A név
+    előtt a választott spec ikonja (0.12.6; spec nélkül üres). A visszavonók (0.12.4) a lista alján, külön
+    "Lejelentkezett" fejléc alatt állnak, a soruk végig szürke (a spec ikonja is).
     Officer felvétele (0.12.3): az officer a fülön egy guildtag nevét beírva (kétrészes névnél elég az első rész),
     szerepet (Tank / Gyógyító / DPS) és státuszt (Jön / Talán / Nem jön) választva, Hozzáadás-sal felveszi vagy
     módosítja a tag jelentkezését (például aki chatben vagy Discordon szólt). A class és a szint a guild rosterből jön;
     minden kliens elfogadja, és a tag később a saját sávjáról módosíthatja. Nem guildtag nevére "... nem guildtag.",
     lezárt eseményen vagy a határidő után a mező szürke, és kiírja az okát.
+    A szerepek mellett (0.12.6) a beírt guildtag classának spec-ikonjai (rámutatva a nevük): egyre kattintva az lesz a
+    jelentkezés specje, újra kattintva egyik sem. Ha a tagnak már van jelentkezése, annak specje van kijelölve.
   - Roster (0.12.0): az esemény Roster (x/méret) fülén az officer összeállítja a csapatokat (méret / 5 csapat, egyenként
     legfeljebb 5 fő) és a tartalékot. Bal oldalt a még be nem osztott Jön / Talán jelentkezők; a Név mezőbe írva és
     Felvétel gombbal bármelyik guildtag felvehető, jelentkezés nélkül is (a nem guildtag nem). A kijelölt játékos
@@ -187,6 +194,16 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        a Tank 1 / ..., mint bárki másnál.
     4. Ha az 59-es karakter eléri a 60-at: a guild roster frissülése után (az ablakot újra megnyitva) a GM-nél a sora
        színes, a Szint 60, és újrajelentkezés nélkül beleszámít; nála a sáv újra használható.
+  Spec választása (0.12.6; GM és egy Member két gépen, a GM publikált egy eseményt):
+    1. A Member Áttekintés sávján a Spec gomb: "Spec: –". Rákattintva a classa három specje jön fel ikonnal (pl.
+       mage-nél Arkán, Tűz, Fagy); a Szerep gombra kattintva ez a lista bezárul. Fagy: a gombon "Fagy" és az ikonja.
+    2. Jelentkezem: a GM-nél a Jelentkezők fülön a Member neve előtt a Fagy ikonja. Egy másik eseményre kattintva a
+       sávon "Spec: –", vissza erre: újra "Fagy".
+    3. Tűz, Talán: a GM listájában az ikon Tűzre vált. Visszavonom: a sor a "Lejelentkezett" alatt, az ikon szürke.
+    4. A GM a Jelentkezők fülön beír egy warrior guildtagot: a szerepek mellett megjelenik három ikon (rámutatva
+       Fegyvermester, Düh, Védelem). Védelem, Tank, Jön, Hozzáadás: a listában a neve előtt a Védelem ikonja; a Név
+       mező kiürül, az ikonok eltűnnek. A nevet újra beírva a Védelem van kijelölve.
+    5. Egy spec nélküli jelentkezés (régebbi verzióval leadott is) ugyanúgy látszik, csak ikon nélkül.
   Officer felvesz egy jelentkezőt (0.12.3; GM és egy Member két gépen, a Member még nem jelentkezett):
     1. A Member gépén a Jelentkezők fülön nincs Név mező és Hozzáadás gomb.
     2. A GM a Jelentkezők fülön a Név mezőbe egy nem létező nevet ír, Hozzáadás: "... nem guildtag.", semmi nem változik.
@@ -453,3 +470,8 @@ TUDNIVALÓK
         buffokba, amíg a karakter (a guild roster szerint) el nem éri a 60-at; utána újrajelentkezés nélkül számítanak.
         A guildből érkező jelentkezést továbbra is minden kliens elfogadja, és az officer a Roster fülön szinttől
         függetlenül bárkit beoszthat. Amíg nem frissített mindenki, a régi kliensek még beszámolják a 60 alattiakat.
+0.12.6: Spec a raidjelentkezésben: a jelentkezősávon a Spec gomb a classod talent-specjeit listázza ikonnal (Classic:
+        pl. Fegyvermester / Düh / Védelem, Szent / Védelem / Megtorlás), az officer a Jelentkezők fülön a beírt
+        guildtag classának spec-ikonjaiból választ. Minden jelentkezésnél külön választható, a jelentkezéssel együtt
+        mentődik, és a Jelentkezők listában a név előtt a spec ikonja látszik. Nem kötelező: a spec nélküli (a régebbi
+        verziókból jövő) jelentkezés is érvényes, más class specjével küldöttet viszont minden kliens eldob.

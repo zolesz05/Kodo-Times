@@ -12,6 +12,9 @@
 -- 0.12.5: a raid is for level 60 characters. Below it the signup bar is greyed out (S.Submit refuses too), and a signup
 -- of a player below it (S.LevelOf: their level now, not the one saved) is listed grey but not counted (S.Eligible).
 -- Signups from the guild are still taken whatever their level: they count once the player is 60, without a new one.
+-- 0.12.6: data.spec (optional) is a talent spec of data.class, an id of S.SPECS (PALADIN: HOLY, PROTECTION,
+-- RETRIBUTION ...). It is picked on every signup (the bar's Spec menu, the officer's spec icons) and saved as given;
+-- the Jelentkezők list shows its icon before the name. A signup without one (older clients) is still valid.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format = string.format
@@ -24,6 +27,75 @@ local S = {
     LEVEL_MIN = 60,   -- 0.12.5: who may sign up, and whose signup counts
 }
 ns.RaidSignups = S
+
+-- 0.12.6: the talent specs of each class (UnitClass's token), in the talent frame's order: { id, label, icon }; the
+-- icons are game client textures (the talent tabs' icons), as RaidUI.ICONS
+local function Spec(id, label, icon) return { id = id, label = label, icon = "Interface\\Icons\\" .. icon } end
+S.SPECS = {
+    WARRIOR = {
+        Spec("ARMS", "Fegyvermester", "Ability_Warrior_SavageBlow"),
+        Spec("FURY", "Düh", "Ability_Warrior_InnerRage"),
+        Spec("PROTECTION", "Védelem", "Ability_Warrior_DefensiveStance"),
+    },
+    PALADIN = {
+        Spec("HOLY", "Szent", "Spell_Holy_HolyBolt"),
+        Spec("PROTECTION", "Védelem", "Spell_Holy_DevotionAura"),
+        Spec("RETRIBUTION", "Megtorlás", "Spell_Holy_AuraOfLight"),
+    },
+    HUNTER = {
+        Spec("BEASTMASTERY", "Állatidomár", "Ability_Hunter_BeastTaming"),
+        Spec("MARKSMANSHIP", "Mesterlövész", "Ability_Marksmanship"),
+        Spec("SURVIVAL", "Túlélés", "Ability_Hunter_SwiftStrike"),
+    },
+    ROGUE = {
+        Spec("ASSASSINATION", "Orgyilkosság", "Ability_Rogue_Eviscerate"),
+        Spec("COMBAT", "Harc", "Ability_BackStab"),
+        Spec("SUBTLETY", "Alattomosság", "Ability_Stealth"),
+    },
+    PRIEST = {
+        Spec("DISCIPLINE", "Fegyelem", "Spell_Holy_WordFortitude"),
+        Spec("HOLY", "Szent", "Spell_Holy_Renew"),
+        Spec("SHADOW", "Árnyék", "Spell_Shadow_ShadowWordPain"),
+    },
+    SHAMAN = {
+        Spec("ELEMENTAL", "Elementál", "Spell_Nature_Lightning"),
+        Spec("ENHANCEMENT", "Erősítés", "Spell_Nature_LightningShield"),
+        Spec("RESTORATION", "Helyreállítás", "Spell_Nature_MagicImmunity"),
+    },
+    MAGE = {
+        Spec("ARCANE", "Arkán", "Spell_Holy_MagicalSentry"),
+        Spec("FIRE", "Tűz", "Spell_Fire_FireBolt02"),
+        Spec("FROST", "Fagy", "Spell_Frost_FrostBolt02"),
+    },
+    WARLOCK = {
+        Spec("AFFLICTION", "Sorvasztás", "Spell_Shadow_DeathCoil"),
+        Spec("DEMONOLOGY", "Démonológia", "Spell_Shadow_Metamorphosis"),
+        Spec("DESTRUCTION", "Pusztítás", "Spell_Shadow_RainOfFire"),
+    },
+    DRUID = {
+        Spec("BALANCE", "Egyensúly", "Spell_Nature_StarFall"),
+        Spec("FERAL", "Vad harc", "Ability_Racial_BearForm"),
+        Spec("RESTORATION", "Helyreállítás", "Spell_Nature_HealingTouch"),
+    },
+}
+local NO_SPECS = {}
+
+-- the specs of a class token (an empty list for an unknown class)
+function S.SpecsOf(class) return S.SPECS[class or ""] or NO_SPECS end
+
+-- a spec of a class: { id, label, icon }, or nil when the class has no such spec
+function S.SpecOf(class, spec)
+    for _, sp in ipairs(S.SpecsOf(class)) do
+        if sp.id == spec then return sp end
+    end
+    return nil
+end
+
+-- the icon of a class's spec (a game client texture), or nil
+function S.SpecIcon(class, spec)
+    local sp = S.SpecOf(class, spec)
+    return sp and sp.icon or nil
+end
 
 local L = {
     roles = { TANK = "Tank", HEALER = "Gyógyító", DPS = "DPS" },
@@ -42,6 +114,7 @@ local L = {
     -- 0.12.4: the withdrawn signups' header on the Jelentkezők tab
     withdrawn = "Lejelentkezett",
     lowLevel = "Csak 60-as karakter jelentkezhet.",   -- 0.12.5
+    noSpec = "Spec: –", badSpec = "Ez a spec nem ehhez a classhoz tartozik.",   -- 0.12.6
 }
 S.L = L
 
@@ -98,6 +171,8 @@ function S.Validate(d)
     if d.level ~= nil and (type(d.level) ~= "number" or d.level < 0 or d.level > 200) then e.level = "Hibás szint." end
     if not ROLE_SET[d.role or ""] then e.role = L.pickRole end
     if not STATUS_SET[d.status or ""] then e.status = "Ismeretlen státusz." end
+    -- 0.12.6: optional (older clients send none); else one of the specs of the signup's class
+    if d.spec ~= nil and (type(d.spec) ~= "string" or not S.SpecOf(d.class, d.spec)) then e.spec = L.badSpec end
     if d.note ~= nil and (type(d.note) ~= "string" or #d.note > S.NOTE_MAX) then
         e.note = format("A megjegyzés legfeljebb %d bájt lehet.", S.NOTE_MAX)
     end
@@ -193,7 +268,9 @@ end
 -- sign up to an event, or change the signup: status, role (nil: the one we had) and note (nil: the one we had).
 -- Name, class and level come from the player. Returns the record, or nil and { field = message }.
 -- 0.12.5: nothing (not even Withdrawn) below level 60.
-function S.Submit(eventId, status, role, note)
+-- 0.12.6: spec (an id of S.SPECS for our class, or nil for none) is saved as given: it is picked on every signup, the
+-- old signup's spec is kept only when it is passed again (the bar starts from it)
+function S.Submit(eventId, status, role, note, spec)
     local why = S.ClosedReason(Raid.Get("event", eventId)) or S.LevelReason(UnitLevel and UnitLevel("player"))
     if why then return nil, { _ = why } end
     local me = Raid.Me()
@@ -206,7 +283,7 @@ function S.Submit(eventId, status, role, note)
         event = eventId, player = me, class = type(class) == "string" and class or nil, level = level,
         role = role or (old and old.data.role) or nil,
         note = note ~= nil and Raid.Trim(note) or (old and old.data.note) or "",
-        status = status,
+        status = status, spec = spec,
     }
     return Raid.Save("signup", id, data, old and old.v)
 end
@@ -214,7 +291,8 @@ end
 -- 0.12.3: an officer signs up a guild member (typed name; first part of a two-part name is enough) or changes their
 -- signup: status, role (nil: the one they had, else DPS) and note (nil: the one they had). Class and level come from
 -- the member's signup or the guild roster. Returns the record, or nil and { field = message }.
-function S.SubmitFor(eventId, name, status, role, note)
+-- 0.12.6: spec (an id of S.SPECS for the member's class, or nil) is saved as given, as in S.Submit.
+function S.SubmitFor(eventId, name, status, role, note, spec)
     if not Raid.CanOfficer() then return nil, { _ = L.noRight } end
     local why = S.ClosedReason(Raid.Get("event", eventId))
     if why then return nil, { _ = why } end
@@ -224,7 +302,7 @@ function S.SubmitFor(eventId, name, status, role, note)
     local player = RR and RR.ResolveMember(text)
     if not player then return nil, { player = format(L.notMember, (text:gsub("|", "||"))) } end
     if Raid.IsMe(player) then
-        return S.Submit(eventId, status, role or (S.Mine(eventId) == nil and "DPS" or nil), note)
+        return S.Submit(eventId, status, role or (S.Mine(eventId) == nil and "DPS" or nil), note, spec)
     end
     local id = S.Id(eventId, player)
     local old = Raid.Get("signup", id)
@@ -235,7 +313,7 @@ function S.SubmitFor(eventId, name, status, role, note)
         event = eventId, player = player, class = type(class) == "string" and class or nil, level = tonumber(level),
         role = role or (old and old.data.role) or "DPS",
         note = note ~= nil and Raid.Trim(note) or (old and old.data.note) or "",
-        status = status,
+        status = status, spec = spec,
     }
     return Raid.Save("signup", id, data, old and old.v)
 end
@@ -287,11 +365,48 @@ local function BuildBar(bar)
     end
     menu:Hide()
     bar.roleMenu = menu
-    role:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
+
+    -- 0.12.6: the spec picker (in the second line, after Nem jövök), the same kind of button and list as the role's,
+    -- listing the specs of our class; "Spec: –" until one is picked
+    local _, myClass = UnitClass("player")
+    bar.specs = S.SpecsOf(myClass)
+    local spec = W.Button(bar, L.noSpec, 150, 24, "KodoTimesRaidSignupSpec", nil, ICONS.dps)
+    ns.SetFontKind(spec.label, "body", 12)
+    spec.arrow = W.Icon(spec, 12, ICONS.arrowDown)
+    spec.arrow:SetPoint("RIGHT", -7, 0)
+    spec.arrow:SetVertexColor(C.bronze[1], C.bronze[2], C.bronze[3], 1)
+    spec.label:ClearAllPoints()
+    spec.label:SetPoint("CENTER", 4, 0)
+    bar.specButton = spec
+    local specMenu = CreateFrame("Frame", "KodoTimesRaidSignupSpecMenu", bar)
+    specMenu:SetSize(176, #bar.specs * 28 + 8)
+    specMenu:SetPoint("BOTTOMLEFT", spec, "TOPLEFT", 0, 2)
+    specMenu:SetFrameLevel((bar:GetFrameLevel() or 1) + 30)
+    specMenu:EnableMouse(true)
+    specMenu.glass = W.Glass(specMenu, { radius = 8, alpha = 0.96, shadow = false })
+    for i, sp in ipairs(bar.specs) do
+        local b = W.Button(specMenu, sp.label, 168, 26, "KodoTimesRaidSignupSpec_" .. sp.id, nil, sp.icon)
+        b:SetPoint("TOP", 0, -4 - (i - 1) * 28)
+        b:SetScript("OnClick", function()
+            specMenu:Hide()
+            bar:SelectSpec(sp.id)
+        end)
+    end
+    specMenu:Hide()
+    bar.specMenu = specMenu
+    role:SetScript("OnClick", function()
+        specMenu:Hide()
+        menu:SetShown(not menu:IsShown())
+    end)
+    spec:SetScript("OnClick", function()
+        menu:Hide()
+        specMenu:SetShown(not specMenu:IsShown())
+    end)
 
     local function Send(status)
         bar.roleMenu:Hide()
-        local rec, errs = S.Submit(bar.eventId, status, bar.role, bar.note:GetText() or "")
+        bar.specMenu:Hide()
+        local rec, errs = S.Submit(bar.eventId, status, bar.role, bar.note:GetText() or "", bar.spec)
         if not rec then
             local msg
             for _, m in pairs(errs or {}) do msg = m end
@@ -326,8 +441,10 @@ local function BuildBar(bar)
         b.label:SetTextColor(unpack(C.sub))
     end
 
+    spec:SetPoint("LEFT", decline, "RIGHT", 12, 0)
+
     local noteLabel = ns.Font(bar, "body", 12, C.goldSoft)
-    noteLabel:SetPoint("LEFT", decline, "RIGHT", 14, 0)
+    noteLabel:SetPoint("LEFT", spec, "RIGHT", 14, 0)
     noteLabel:SetText(L.note)
     local note = W.Edit(bar, "KodoTimesRaidSignupNote", 200, 24)
     note:SetPoint("LEFT", noteLabel, "RIGHT", 8, 0)
@@ -342,6 +459,14 @@ local function BuildBar(bar)
         W.SetIcon(self.roleButton.icon, ICONS[SUMMARY_KEY[self.role or ""] or "dps"])
         self.roleButton.icon:SetShown(self.role ~= nil)
     end
+    -- 0.12.6: the label is the spec's name ("Spec: –" for none), the icon its talent tab's
+    function bar:SelectSpec(id)
+        local sp = S.SpecOf(myClass, id)
+        self.spec = sp and sp.id or nil
+        self.specButton:SetLabel(sp and sp.label or L.noSpec)
+        if sp then W.SetIcon(self.specButton.icon, sp.icon) end
+        self.specButton.icon:SetShown(sp ~= nil)
+    end
 end
 
 local function ShowBar(bar, ev)
@@ -351,15 +476,19 @@ local function ShowBar(bar, ev)
     if bar.stamp ~= stamp then
         bar.stamp, bar.eventId, bar.error = stamp, ev.id, nil
         bar:SelectRole(mine and mine.data.role or bar.role or "DPS")
+        -- 0.12.6: the spec of our signup to this event, else none (picked again on every signup)
+        bar:SelectSpec(mine and mine.data.spec or nil)
         bar.note:SetText(mine and mine.data.note or "")
         bar.roleMenu:Hide()
+        bar.specMenu:Hide()
     end
     -- the event's reason first (closed, past the deadline), then ours (0.12.5: below level 60)
     local why = S.ClosedReason(ev) or S.LevelReason(UnitLevel and UnitLevel("player"))
     local open = why == nil
     SetUsable(bar.roleButton, open)
+    SetUsable(bar.specButton, open and #bar.specs > 0)
     SetUsable(bar.note, open)
-    if not open then bar.note:ClearFocus(); bar.roleMenu:Hide() end
+    if not open then bar.note:ClearFocus(); bar.roleMenu:Hide(); bar.specMenu:Hide() end
     for status, b in pairs(bar.buttons) do
         local usable = open
         if status == "Withdrawn" then usable = open and mine ~= nil and mine.data.status ~= "Withdrawn" end
@@ -392,6 +521,8 @@ local OFFICER_ROWS = 9   -- with the officer's add panel above the list (it fits
 local ADD_STATUSES = { "Attending", "Tentative", "Declined" }
 local STATUS_COLOR = { Attending = C.green, Tentative = C.loot, Declined = C.kill, Withdrawn = C.muted }
 local COLS = { { "name", 12, 150 }, { "level", 168, 40 }, { "role", 214, 80 }, { "status", 300, 90 }, { "note", 396 } }
+local SPEC_ICON = 16   -- 0.12.6: the spec's icon before the name (the name moves right by SPEC_ICON + 4)
+local ADD_SPECS = 3    -- 0.12.6: the add panel's spec icons (every class has 3 specs)
 
 local function BuildTab(panel)
     local top = W.Panel(panel, L.summary)
@@ -417,7 +548,7 @@ local function BuildTab(panel)
     local nameLabel = ns.Font(add, "label", 12, C.goldSoft)
     nameLabel:SetPoint("TOPLEFT", 12, -16)
     nameLabel:SetText(L.addName)
-    local edit = W.Edit(add, "KodoTimesRaidSignupAddName", 150, 26)
+    local edit = W.Edit(add, "KodoTimesRaidSignupAddName", 140, 26)
     edit:SetPoint("TOPLEFT", 44, -10)
     edit:SetMaxLetters(48)
     add.name = edit
@@ -428,6 +559,18 @@ local function BuildTab(panel)
         b:SetPoint("LEFT", prev, "RIGHT", prev == edit and 10 or 6, 0)
         b:SetScript("OnClick", function() add:Pick(r, add.status) end)
         add.roles[r], prev = b, b
+    end
+    -- 0.12.6: the specs of the typed member's class as icons (the name on hover), after the roles; none until the
+    -- name is a guild member's
+    add.specs = {}
+    for i = 1, ADD_SPECS do
+        local b = W.Button(add, "", 26, 26, "KodoTimesRaidSignupAddSpec" .. i)
+        b.icon = W.Icon(b, 18, nil)
+        b.icon:SetPoint("CENTER")
+        b:SetPoint("LEFT", prev, "RIGHT", i == 1 and 8 or 4, 0)
+        b:SetScript("OnClick", function(self) add:PickSpec(add.spec ~= self.specId and self.specId or nil) end)
+        b:Hide()
+        add.specs[i], prev = b, b
     end
     prev = nil
     for _, st in ipairs(ADD_STATUSES) do
@@ -450,13 +593,37 @@ local function BuildTab(panel)
         for k, b in pairs(self.roles) do b:SetActive(k == r) end
         for k, b in pairs(self.statuses) do b:SetActive(k == st) end
     end
+    -- 0.12.6: the picked spec is the active icon (picking it again picks none)
+    function add:PickSpec(id)
+        self.spec = S.SpecOf(self.class, id) and id or nil
+        for _, b in ipairs(self.specs) do b:SetActive(b.specId ~= nil and b.specId == self.spec) end
+    end
+    -- the typed name's class (its signup's, else the guild roster's) gives the spec icons; a new class starts from the
+    -- member's signup's spec, the same class keeps the picked one
+    function add:Resolve()
+        local RR = ns.RaidRoster
+        local text = self.name:GetText() or ""
+        local player = RR and RR.ResolveMember and Raid.Trim(text) ~= "" and RR.ResolveMember(text) or nil
+        local class = player and RR.ClassOf and (RR.ClassOf(self.eventId, player)) or nil
+        if class == self.class and player == self.player then return end
+        self.class, self.player = class, player
+        for i, b in ipairs(self.specs) do
+            local sp = S.SpecsOf(class)[i]
+            b.specId, b.tip = sp and sp.id or nil, sp and { sp.label } or nil
+            if sp then W.SetIcon(b.icon, sp.icon) end
+            b:SetShown(sp ~= nil)
+        end
+        local old = player and self.eventId and Raid.Get("signup", S.Id(self.eventId, player))
+        self:PickSpec(old and type(old.data) == "table" and old.data.spec or nil)
+    end
     function add:Message(text, color)
         self.msg:SetText(text or "")
         self.msg:SetTextColor(unpack(color or C.sub))
     end
     function add:Submit()
         self.name:ClearFocus()
-        local rec, errs = S.SubmitFor(self.eventId, self.name:GetText() or "", self.status, self.role)
+        self:Resolve()
+        local rec, errs = S.SubmitFor(self.eventId, self.name:GetText() or "", self.status, self.role, nil, self.spec)
         if not rec then
             local msg
             for _, m in pairs(errs or {}) do msg = m end
@@ -471,6 +638,7 @@ local function BuildTab(panel)
     end
     send:SetScript("OnClick", function() add:Submit() end)
     edit:SetScript("OnEnterPressed", function() add:Submit() end)
+    edit:SetScript("OnTextChanged", function() add:Resolve() end)
     add:Pick("DPS", "Attending")
     add:Hide()
     panel.add = add
@@ -492,10 +660,15 @@ local function BuildTab(panel)
         row:SetHeight(ROW_H)
         row:SetPoint("TOPLEFT", 0, -30 - (i - 1) * ROW_H)
         row:SetPoint("TOPRIGHT", 0, -30 - (i - 1) * ROW_H)
+        -- 0.12.6: the spec's icon, the name after it
+        row.spec = W.Icon(row, SPEC_ICON, nil)
+        row.spec:SetPoint("LEFT", COLS[1][2], 0)
+        row.spec:Hide()
         for _, col in ipairs(COLS) do
             local fs = ns.Font(row, col[1] == "name" and "bold" or "body", 13, C.text)
-            fs:SetPoint("LEFT", col[2], 0)
-            if col[3] then fs:SetWidth(col[3] - 6) else fs:SetPoint("RIGHT", -12, 0) end
+            local shift = col[1] == "name" and SPEC_ICON + 4 or 0
+            fs:SetPoint("LEFT", col[2] + shift, 0)
+            if col[3] then fs:SetWidth(col[3] - 6 - shift) else fs:SetPoint("RIGHT", -12, 0) end
             row[col[1]] = fs
         end
         row:Hide()
@@ -523,6 +696,7 @@ local function BuildTab(panel)
                 row.name:SetText(L.withdrawn)
                 row.name:SetTextColor(unpack(C.goldSoft))
                 for _, k in ipairs({ "level", "role", "status", "note" }) do row[k]:SetText("") end
+                row.spec:Hide()
                 row:Show()
             elseif rec then
                 local d = rec.data
@@ -535,7 +709,16 @@ local function BuildTab(panel)
                 row.role:SetText(L.roles[d.role] or "?")
                 row.status:SetText(L.status[d.status] or "?")
                 row.note:SetText(W.Plain(d.note or ""))
-                if d.status == "Withdrawn" or not S.Eligible(rec) then
+                -- 0.12.6: the spec's icon before the name (none without a spec), greyed with the row
+                local grey = d.status == "Withdrawn" or not S.Eligible(rec)
+                local icon = S.SpecIcon(d.class, d.spec)
+                if icon then
+                    W.SetIcon(row.spec, icon)
+                    if row.spec.SetDesaturated then row.spec:SetDesaturated(grey) end
+                    row.spec:SetAlpha(grey and 0.45 or 1)
+                end
+                row.spec:SetShown(icon ~= nil)
+                if grey then
                     for _, k in ipairs({ "name", "level", "role", "status", "note" }) do
                         row[k]:SetTextColor(unpack(C.muted))
                     end
@@ -585,6 +768,7 @@ local function ShowTab(panel, ev)
         SetUsable(add.send, open)
         for _, b in pairs(add.roles) do SetUsable(b, open) end
         for _, b in pairs(add.statuses) do SetUsable(b, open) end
+        for _, b in ipairs(add.specs) do SetUsable(b, open) end
         if not open then add.name:ClearFocus() end
         if why then add:Message(why, C.kill)
         elseif add.error then add:Message(add.error, C.kill)
