@@ -7,6 +7,10 @@ out and says why. A signup from the guild for someone else, under someone else's
 closed or unknown event, or a signup tombstone is dropped. The Jelentkezők tab counts everyone but the Withdrawn and
 its role summary (and Áttekintés' Roster állapot) counts Attending and Tentative per Tank / Gyógyító / DPS against the
 targets (DPS = melee + ranged). More Attending signups than the size are taken, and nobody is put on a roster.
+0.12.3: an officer types a guild member's name on the Jelentkezők tab, picks a role and a status and adds (or changes)
+the member's signup; every client takes it (one that syncs after Lezárás too), it is in the list and the role summary,
+and the member changes it later as their own. Members see no add panel; their signup for someone else is still dropped,
+as is an officer's for someone outside the guild, and nothing is added to a closed event.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_signups.py
 """
@@ -48,11 +52,18 @@ function CreateFrame(...)
     return f
 end
 function Color(fs) local c = fs.__color or {} return c[1], c[2], c[3] end
+-- the guild roster with level and class (GetGuildRosterInfo's 4th and 11th value), as tools/check_raid_roster.py
+function GetGuildRosterInfo(i)
+    local m = roster[i]
+    if m then return m[1], "Rang", m[2], m[4], "Class", "Zone", "", "", true, 0, m[3] end
+end
 '''
 FILES = [line.strip() for line in (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8').splitlines()
          if line.strip() and not line.startswith('#')]
 ROSTER = [('Gm-Forever', 0), ('Tiszt-Forever', 1), ('Tag-Forever', 4), ('Uj-Forever', 4)] + \
          [(f'Sok{i}-Forever', 4) for i in range(1, 13)]
+# class and level in the guild roster (0.12.3: an officer-added signup takes them from there)
+ROSTER_CLASS = {'Uj-Forever': ('MAGE', 10), 'Sok7-Forever': ('WARRIOR', 58), 'Sok8-Forever': ('PRIEST', 60)}
 BASE = 1765000000
 START = BASE + 3 * 86400
 DEADLINE = START - 3600
@@ -83,7 +94,7 @@ class Client:
         self.lua.execute(f'math.randomseed({seed})')
         self.g = self.lua.globals()
         self.g.myName, self.g.rankIndex = name, rank
-        self.g.SetRoster(to_lua(self.lua, [[n, r] for n, r in ROSTER]))
+        self.g.SetRoster(to_lua(self.lua, [[n, r, *ROSTER_CLASS.get(n, ())] for n, r in ROSTER]))
         for file in FILES:
             self.g.LoadAddonFile((ADDON / file).read_text(encoding='utf-8'), file)
         self.g.FireEvent('ADDON_LOADED', 'KodoTimes')
@@ -377,6 +388,173 @@ check(tag.ns.Raid.Get('event', small.id).data.roster is None and tag.ns.Raid.Get
       'the event got a roster')
 
 # ---------------------------------------------------------------------------------------------------------------
+# 0.12.3 (#37): an officer types a guild member's name on the Jelentkezők tab, picks a role and a status, Hozzáadás:
+# the signup is saved in the member's name, goes to the guild and every client takes it; the member is in the list and
+# the role summary, and can change it later as their own. A member's forged signup for someone else is still dropped,
+# and nothing is added to a closed event (a late client keeps what was added while it was open).
+oev = gm.event(name='Officer teszt')
+net.run(2)
+oid = oev.id
+
+
+def signups_tab(c, event_id):
+    c.open_event(event_id)
+    c.g.Click(c.g.KodoTimesRaidEventTab_signups)
+    return c.g.KodoTimesRaidFrame.eventPanels.signups
+
+
+def add_state(c):
+    """The officer's add panel: shown, its message and which of its controls can be used."""
+    add = c.g.KodoTimesRaidFrame.eventPanels.signups.add
+    names = ['KodoTimesRaidSignupAddName', 'KodoTimesRaidSignupAdd'] + \
+        [f'KodoTimesRaidSignupAddRole_{r}' for r in ('TANK', 'HEALER', 'DPS')] + \
+        [f'KodoTimesRaidSignupAddStatus_{s}' for s in ('Attending', 'Tentative', 'Declined')]
+    return add.__shown, add.msg.__text, {n: c.g[n].__enabled is not False for n in names}
+
+
+def add_via_tab(c, name, role, status):
+    c.g.KodoTimesRaidSignupAddName.SetText(c.g.KodoTimesRaidSignupAddName, name)
+    c.click(f'KodoTimesRaidSignupAddRole_{role}')
+    c.click(f'KodoTimesRaidSignupAddStatus_{status}')
+    c.click('KodoTimesRaidSignupAdd')
+
+
+# a member sees no add panel, and the list keeps its 12 rows
+panel = signups_tab(tag, oid)
+check(not panel.add.__shown and panel.list.visible == 12, 'a member sees the officer\'s add panel on Jelentkezők')
+# the Guild Master (rank 0, always an officer) does, every control usable on an open event
+gm.lua.execute('texts = {}')
+panel = signups_tab(gm, oid)
+shown, msg, usable = add_state(gm)
+check(shown and msg == '' and all(usable.values()) and panel.list.visible == 9,
+      f'the officer\'s add panel: shown {shown}, message {msg!r}, usable {usable}, rows {panel.list.visible}')
+check(gm.g.KodoTimesRaidSignupAddRole_DPS.label.__text == 'DPS'
+      and gm.g.KodoTimesRaidSignupAddStatus_Attending.label.__text == 'Jön'
+      and gm.g.KodoTimesRaidSignupAddStatus_Tentative.label.__text == 'Talán'
+      and gm.g.KodoTimesRaidSignupAddStatus_Declined.label.__text == 'Nem jön'
+      and gm.g.KodoTimesRaidSignupAdd.label.__text == 'Hozzáadás', 'the add panel\'s buttons are not labelled as designed')
+# an empty or unknown name: refused, nothing sent
+before = len(gm.sent())
+add_via_tab(gm, '   ', 'TANK', 'Attending')
+check(add_state(gm)[1] == 'Írj be egy nevet.', f'an empty name says {add_state(gm)[1]!r}')
+add_via_tab(gm, 'Idegen', 'TANK', 'Attending')
+check(add_state(gm)[1] == 'Idegen nem guildtag.' and len(gm.sent()) == before
+      and gm.ns.Raid.Records()[f'signup:{oid}:Idegen'] is None, f'a name outside the guild says {add_state(gm)[1]!r}')
+# Uj (typed in lower case) as Talán, Tank: saved in Uj's name, class and level from the guild roster, sent as a REC
+add_via_tab(gm, 'uj', 'TANK', 'Tentative')
+rec = gm.mine(oid, 'Uj')
+check(rec is not None and rec.v == 1 and rec.author == 'Gm' and rec.id == f'{oid}:Uj' and rec.data.player == 'Uj'
+      and rec.data.role == 'TANK' and rec.data.status == 'Tentative' and rec.data['class'] == 'MAGE'
+      and rec.data.level == 10 and rec.data.note == '', f'Hozzáadás stored {rec and dict(rec.data)}')
+check(add_state(gm)[1] == 'Mentve: Uj · Talán · Tank' and gm.g.KodoTimesRaidSignupAddName.GetText(
+      gm.g.KodoTimesRaidSignupAddName) == '', f'after Hozzáadás the panel says {add_state(gm)[1]!r}')
+recs = [gm.ns.Raid.DecodeRecord(p[2:]) for p in gm.payloads(before) if p.startswith('R~')]
+check(len(recs) == 1 and recs[0].type == 'signup' and recs[0].id == f'{oid}:Uj' and recs[0].author == 'Gm',
+      f'Hozzáadás sent {len(recs)} signup REC(s)')
+# Sok7 as Jön, DPS
+add_via_tab(gm, 'Sok7', 'DPS', 'Attending')
+dropped = {c.name: c.ns.RaidSync.stats.dropped for c in (tag, uj, tiszt)}
+net.run(3)
+for c in (tag, uj, tiszt):
+    u, s7 = c.mine(oid, 'Uj'), c.mine(oid, 'Sok7')
+    check(u is not None and u.author == 'Gm' and u.data.status == 'Tentative' and u.data.role == 'TANK'
+          and s7 is not None and s7.data.status == 'Attending' and s7.data.role == 'DPS'
+          and s7.data['class'] == 'WARRIOR' and s7.data.level == 58
+          and c.ns.RaidSync.stats.dropped == dropped[c.name], f'{c.name} did not take the officer-added signups')
+    summary = c.S.RoleSummary(c.ns.Raid.Get('event', oid))
+    check(summary.tank.have == 1 and summary.dps.have == 1 and summary.have == 2 and summary.tentative == 1
+          and c.S.Count(oid) == 2, f'{c.name}: the role summary does not count the officer-added signups')
+# on a member's client: in the list (class colour, level) and the role summary, the tab titled Jelentkezők (2)
+panel = signups_tab(tag, oid)
+rows = [(r.name.__text, r.level.__text, r.role.__text, r.status.__text) for r in panel.list.rows.values() if r.__shown]
+check(rows == [('Sok7', '58', 'DPS', 'Jön'), ('Uj', '10', 'Tank', 'Talán')], f'the member\'s list shows {rows}')
+cells = {k: panel.summary.cells[k].__text for k in ('tank', 'healer', 'dps', 'total')}
+check(cells == {'tank': 'Tank  1 / 2', 'healer': 'Gyógyító  0 / 4', 'dps': 'DPS  1 / 14', 'total': 'Összesen  2 / 20'},
+      f'the member\'s role summary shows {cells}')
+check(tag.g.KodoTimesRaidEventTab_signups.label.__text == 'Jelentkezők (2)',
+      f'the tab is titled {tag.g.KodoTimesRaidEventTab_signups.label.__text!r}')
+# the officer changes it: the same record, a new version (the role picked stays Tank)
+signups_tab(gm, oid)
+add_via_tab(gm, 'Uj', 'TANK', 'Attending')
+net.run(3)
+for c in (gm, tag, uj):
+    u = c.mine(oid, 'Uj')
+    keys = [k for k in c.ns.Raid.Records().keys() if k.startswith(f'signup:{oid}:')]
+    check(u.v == 2 and u.base == 1 and u.data.status == 'Attending' and u.data.role == 'TANK' and len(keys) == 2,
+          f'{c.name}: the officer\'s change is v{u.v} {dict(u.data)}, {len(keys)} signups')
+# the member sees it as their own signup on the bar, and changes it there
+uj.open_event(oid)
+uj.g.Click(uj.g.KodoTimesRaidEventTab_overview)
+text, _ = bar_state(uj)
+check(text == 'Jelentkezésed: Jön · Tank', f'the member\'s bar says {text!r} for the signup an officer added')
+uj.g.KodoTimesRaidSignupNote.SetText(uj.g.KodoTimesRaidSignupNote, 'csak 22-ig')
+uj.click('KodoTimesRaidSignup_decline')
+net.run(3)
+for c in (gm, tag, tiszt):
+    u = c.mine(oid, 'Uj')
+    check(u.v == 3 and u.author == 'Uj' and u.data.status == 'Declined' and u.data.role == 'TANK'
+          and u.data.note == 'csak 22-ig', f'{c.name}: the member\'s own change is v{u.v} {dict(u.data)}')
+# a rank the Guild Master ticks as officer adds too, and every client takes it
+tiszt.g.rankIndex = 1   # Tiszt is rank 1 in the roster; its client has said 4 so far (a plain member above)
+gm.ns.RaidAdmin.SetOfficerRanks(gm.lua.table_from([1]))
+net.run(3)
+check(tiszt.ns.Raid.CanOfficer(), 'rank 1 did not become an officer')
+rec, errs = tiszt.g.Try(tiszt.S.SubmitFor, oid, 'Sok8', 'Tentative', 'HEALER', None)
+net.run(3)
+for c in (gm, tag, uj):
+    s8 = c.mine(oid, 'Sok8')
+    check(s8 is not None and s8.author == 'Tiszt' and s8.data.status == 'Tentative' and s8.data.role == 'HEALER',
+          f'{c.name} did not take the signup a rank 1 officer added ({errs and dict(errs)})')
+# a member still cannot: not locally, and a forged REC is dropped everywhere
+rec, errs = tag.g.Try(tag.S.SubmitFor, oid, 'Sok9', 'Attending', 'DPS', None)
+check(rec is None and dict(errs.items()) == {'_': 'Ehhez nincs jogosultságod.'}, 'a member added someone else\'s signup')
+rec, errs = tag.g.Try(tag.ns.Raid.Save, 'signup', f'{oid}:Sok9', tag.lua.table_from(
+    {'event': oid, 'player': 'Sok9', 'role': 'DPS', 'status': 'Attending', 'note': ''}), None)
+check(rec is None, 'a member saved a signup in someone else\'s name')
+# (forge is a function of Uj's client: the RECs below go out from there, whoever they name as author)
+forged = forge(f'{oid}:Sok9', 'Tag', 'Sok9', oid, BASE + int(uj.g.now), False)
+before = {c.name: c.ns.RaidSync.stats.dropped for c in (gm, tag, tiszt)}
+uj.ns.RaidSync.Broadcast(forged)
+net.run(3)
+for c in (gm, tag, tiszt):
+    check(c.ns.Raid.Records()[f'signup:{oid}:Sok9'] is None and c.ns.RaidSync.stats.dropped == before[c.name] + 1,
+          f'{c.name} took a member\'s signup for someone else')
+# an officer's signup for someone outside the guild is dropped too
+forged = forge(f'{oid}:Idegen', 'Gm', 'Idegen', oid, BASE + int(uj.g.now), False)
+before = {c.name: c.ns.RaidSync.stats.dropped for c in (gm, tag, tiszt)}
+uj.ns.RaidSync.Broadcast(forged)
+net.run(3)
+for c in (gm, tag, tiszt):
+    check(c.ns.Raid.Records()[f'signup:{oid}:Idegen'] is None and c.ns.RaidSync.stats.dropped == before[c.name] + 1,
+          f'{c.name} took an officer\'s signup for someone outside the guild')
+# closed: the add panel is greyed out and says why, and nothing is added
+check(gm.ns.RaidAdmin.SetStatus(oid, 'SignupsClosed') is not None, 'Lezárás failed')
+net.run(3)
+panel = signups_tab(gm, oid)
+shown, msg, usable = add_state(gm)
+check(shown and msg == 'A jelentkezés lezárva' and not any(usable.values()),
+      f'on a closed event the add panel says {msg!r}, usable {usable}')
+before = len(gm.sent())
+gm.g.KodoTimesRaidSignupAddName.SetText(gm.g.KodoTimesRaidSignupAddName, 'Sok10')
+gm.click('KodoTimesRaidSignupAdd')
+rec, errs = gm.g.Try(gm.S.SubmitFor, oid, 'Sok10', 'Attending', 'DPS', None)
+check(rec is None and dict(errs.items()) == {'_': 'A jelentkezés lezárva'} and len(gm.sent()) == before
+      and gm.ns.Raid.Records()[f'signup:{oid}:Sok10'] is None, 'an officer added a signup to a closed event')
+# a client that syncs after Lezárás keeps the signups officers added while it was open
+late = Client('Sok2', 4, 6)
+net.clients.append(late)
+late.ns.RaidSync.Resync()
+net.run(40)
+s7, s8 = late.mine(oid, 'Sok7'), late.mine(oid, 'Sok8')
+check(late.ns.Raid.Get('event', oid).data.status == 'SignupsClosed' and s7 is not None and s7.author == 'Gm'
+      and s8 is not None and s8.author == 'Tiszt' and late.S.Count(oid) == 3,
+      f'the late client has {late.S.Count(oid)} signups of the closed event (Sok7 {s7 is not None}, Sok8 {s8 is not None})')
+on_screen = [t for t in gm.g.texts.values() if isinstance(t, str)]
+english = sorted({m.group(0) for t in on_screen for m in ENGLISH.finditer(t)})
+check(not english, f'English words on the officer\'s Jelentkezők tab: {english}')
+net.clients.remove(late)
+
+# ---------------------------------------------------------------------------------------------------------------
 # AC3: when the event is not SignupsOpen, or after the deadline, the bar is greyed out and says why
 gm.open_event(draft.id)   # the draft is listed for the officer
 gm.g.Click(gm.g.KodoTimesRaidEventTab_overview)
@@ -421,9 +599,15 @@ readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
 entry = re.search(r'^0\.11\.1:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
 check(tuple(int(x) for x in version.split('.')) >= (0, 11, 1) and entry and 'Jelentkez' in entry.group(0),
       f'README.txt has no 0.11.1 signup changelog entry (version {version})')
+# the officer's add came with 0.12.3
+entry = re.search(r'^0\.12\.3:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in version.split('.')) >= (0, 12, 3) and entry and 'Hozzáadás' in entry.group(0),
+      f'README.txt has no 0.12.3 changelog entry for the officer\'s add (version {version})')
 tests = readme.split('KÉZI TESZTEK')[1].split('TUDNIVALÓK')[0] if 'KÉZI TESZTEK' in readme else ''
 check('Jelentkezem' in tests and 'Visszavonom' in tests and 'Lejárt a határidő' in tests,
       'README.txt has no manual Member signup test')
+check('Officer felvesz egy jelentkezőt' in tests and 'Hozzáadás' in tests,
+      'README.txt has no manual test of the officer\'s add')
 code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidSignups.lua').read_text(encoding='utf-8').splitlines())
 for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture('):
     check(banned not in code, f'RaidSignups.lua uses {banned}')
@@ -439,4 +623,7 @@ print('PASS: a member signs up Attending / Tentative / Declined with role and no
       'deadline, to a draft or unknown event, a tombstone or from outside the guild is dropped; Jelentkezők (N) counts '
       'all but Withdrawn, the role summary and Roster állapot count Attending + Tentative against Tank / Gyógyító / '
       'DPS (melee + ranged); 12 Attending on a 10-player event taken, no roster; the bar is greyed out with '
-      '"A jelentkezés lezárva" / "Lejárt a határidő"; TOC, version, README')
+      '"A jelentkezés lezárva" / "Lejárt a határidő"; 0.12.3: an officer adds or changes a guild member\'s signup '
+      'from Jelentkezők, every client (a late one after Lezárás too) takes it, list and role summary count it, the '
+      'member changes it as their own; no add panel for members, their forged signups and an officer\'s for an '
+      'outsider dropped, no add to a closed event; TOC, version, README')

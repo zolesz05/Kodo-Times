@@ -1,4 +1,4 @@
-Kodo Times 0.12.2 - WoW Forever (Interface 16001)
+Kodo Times 0.12.3 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -105,12 +105,17 @@ RAID MANAGEMENT (0.11.0)
     Nem jövök / Visszavonom. A név, a class és a szint magától kitöltődik. A határidőig bármikor módosítható (szerep,
     megjegyzés, státusz), és Visszavonom-mal visszavonható; játékosonként és eseményenként egy jelentkezés van.
     Határidő után vagy ha az esemény nem "Jelentkezés nyitva", a sáv szürke, és kiírja az okát ("Lejárt a határidő",
-    "A jelentkezés lezárva"). Mindenki csak a saját nevében jelentkezhet; a más nevében küldött, vagy a határidő után
-    keltezett jelentkezést minden kliens eldobja. A lezárás előtt leadott jelentkezést a később szinkronizáló kliens
+    "A jelentkezés lezárva"). Mindenki csak a saját nevében jelentkezhet (kivéve az officert, lásd lent); a más nevében
+    küldött, vagy a határidő után keltezett jelentkezést minden kliens eldobja. A lezárás előtt leadott jelentkezést a később szinkronizáló kliens
     is megtartja (0.11.2). A méretnél több "Jön" is lehet, a rosterbe nem kerül senki magától.
   - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma. Felül a role-összesítő (Tank, Gyógyító, DPS a
     célokhoz képest, a DPS cél = közelharci + távolsági; a "Jön" és a "Talán" számít, a "Nem jön" és a visszavont
     nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető).
+    Officer felvétele (0.12.3): az officer a fülön egy guildtag nevét beírva (kétrészes névnél elég az első rész),
+    szerepet (Tank / Gyógyító / DPS) és státuszt (Jön / Talán / Nem jön) választva, Hozzáadás-sal felveszi vagy
+    módosítja a tag jelentkezését (például aki chatben vagy Discordon szólt). A class és a szint a guild rosterből jön;
+    minden kliens elfogadja, és a tag később a saját sávjáról módosíthatja. Nem guildtag nevére "... nem guildtag.",
+    lezárt eseményen vagy a határidő után a mező szürke, és kiírja az okát.
   - Roster (0.12.0): az esemény Roster (x/méret) fülén az officer összeállítja a csapatokat (méret / 5 csapat, egyenként
     legfeljebb 5 fő) és a tartalékot. Bal oldalt a még be nem osztott Jön / Talán jelentkezők; a Név mezőbe írva és
     Felvétel gombbal bármelyik guildtag felvehető, jelentkezés nélkül is (a nem guildtag nem). A kijelölt játékos
@@ -162,6 +167,14 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        megnyitva vagy másik eseményre és vissza kattintva): a sáv szürke, "Lejárt a határidő",
        a gombok nem csinálnak semmit; a GM-nél a jelentkezés változatlan.
     5. A GM vázlatán (csak neki látszik) a sáv szürke: "A jelentkezés lezárva".
+  Officer felvesz egy jelentkezőt (0.12.3; GM és egy Member két gépen, a Member még nem jelentkezett):
+    1. A Member gépén a Jelentkezők fülön nincs Név mező és Hozzáadás gomb.
+    2. A GM a Jelentkezők fülön a Név mezőbe egy nem létező nevet ír, Hozzáadás: "... nem guildtag.", semmi nem változik.
+    3. A GM beírja a Member nevét, Tank, Talán, Hozzáadás: "Mentve: <név> · Talán · Tank", a Név mező kiürül, a
+       listában a név class-színnel és szinttel, a role-összesítőben a Tank 1 / ..., a fül címe Jelentkezők (1). Pár
+       mp-en belül a Member gépén is így látszik, és az Áttekintés sávja: "Jelentkezésed: Talán · Tank".
+    4. A Member a saját sávján Nem jövök: a GM-nél a sor "Nem jön" lesz (nem lesz második sor).
+    5. A GM Lezárás után a Jelentkezők fülön: a Név mező és a gombok szürkék, "A jelentkezés lezárva".
   GM és Officer (rangbeállítás és az esemény életútja, 0.11.2; egy GM és egy rank 1-es tag két gépen):
     1. Beállítások fül a rank 1-es tagnál: a rangok listája szürke, nem kattintható, alatta "Csak a Guild Master
        módosíthatja". Nincs Új raid esemény gomb.
@@ -406,3 +419,8 @@ TUDNIVALÓK
         tool csak guildtagoknak érhető el: lépj be egy guildbe." Guildbe lépéskor a gomb újratöltés nélkül megjelenik,
         kilépéskor eltűnik és a nyitott raid ablak bezárul. Guild nélkül is megmarad a /kodo test, az üdvözlőablak, a
         weed / fény, a hang és a beállítások. A régi (0.9.x) kliensek suttogott hírei nem jönnek át többé: frissítsetek.
+0.12.3: Az officer felveheti egy guildtag jelentkezését: a Jelentkezők fülön Név, szerep (Tank / Gyógyító / DPS),
+        státusz (Jön / Talán / Nem jön) és Hozzáadás; egy meglévő jelentkezést ugyanígy módosít. A jelentkezés a tag
+        nevén megy ki, minden kliens elfogadja (a lezárás után szinkronizáló is), a listában és a role-összesítőben
+        megjelenik, és a tag később a saját sávjáról módosíthatja. Nem officer továbbra is csak magát jelentkezteti;
+        a más nevében küldött jelentkezést minden kliens eldobja.
