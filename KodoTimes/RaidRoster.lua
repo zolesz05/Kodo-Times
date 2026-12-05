@@ -211,6 +211,14 @@ local function Guild()
 end
 function R.ForgetGuild() guildCache = nil end
 
+-- 0.12.4: RaidSignups' level rule asks for a guild member's level now (nil when the guild roster does not know it)
+if S then
+    S.MemberLevel = function(name)
+        local hit = Guild().byName[Norm(name)]
+        return hit and hit.level or nil
+    end
+end
+
 -- a guild member's name as the roster stores it (realm dropped), or nil when nobody in the guild has it. A name that
 -- matches only the first part of exactly one member's name counts (characters here may have two-part names).
 function R.ResolveMember(name)

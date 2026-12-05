@@ -11,6 +11,10 @@ targets (DPS = melee + ranged). More Attending signups than the size are taken, 
 the member's signup; every client takes it (one that syncs after Lezárás too), it is in the list and the role summary,
 and the member changes it later as their own. Members see no add panel; their signup for someone else is still dropped,
 as is an officer's for someone outside the guild, and nothing is added to a closed event.
+0.12.4: only a level 60 character signs up. At level 59 every control of the bar is greyed out with "Csak 60-as
+karakter jelentkezhet." (a closed event or a passed deadline still says that instead) and Submit refuses every status;
+at 60 it works as before. A level 59 signup from the guild is taken and listed grey with the level now, but Jelentkezők
+(N), the role summaries and the buff sources leave it out until the guild roster says 60 (then it counts, unchanged).
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_signups.py
 """
@@ -61,9 +65,11 @@ end
 FILES = [line.strip() for line in (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8').splitlines()
          if line.strip() and not line.startswith('#')]
 ROSTER = [('Gm-Forever', 0), ('Tiszt-Forever', 1), ('Tag-Forever', 4), ('Uj-Forever', 4)] + \
-         [(f'Sok{i}-Forever', 4) for i in range(1, 13)]
-# class and level in the guild roster (0.12.3: an officer-added signup takes them from there)
-ROSTER_CLASS = {'Uj-Forever': ('MAGE', 10), 'Sok7-Forever': ('WARRIOR', 58), 'Sok8-Forever': ('PRIEST', 60)}
+         [(f'Sok{i}-Forever', 4) for i in range(1, 13)] + [('Kicsi-Forever', 4), ('Higgsbozon Lightchaser-Forever', 4)]
+# class and level in the guild roster (0.12.3: an officer-added signup takes them from there; 0.12.4: whose signup
+# counts is decided by this level, so the members of the checks above the 0.12.4 one are 60)
+ROSTER_CLASS = {'Uj-Forever': ('MAGE', 60), 'Sok7-Forever': ('WARRIOR', 60), 'Sok8-Forever': ('PRIEST', 60),
+                'Kicsi-Forever': ('WARRIOR', 59), 'Higgsbozon Lightchaser-Forever': ('PRIEST', 59)}
 BASE = 1765000000
 START = BASE + 3 * 86400
 DEADLINE = START - 3600
@@ -207,7 +213,7 @@ tag.click('KodoTimesRaidSignup_attend')
 rec = tag.mine(eid)
 check(rec is not None and rec.v == 1 and rec.data.status == 'Attending' and rec.data.role == 'HEALER'
       and rec.data.note == '10 percet késem | bocs' and rec.data.player == 'Tag' and rec.data['class'] == 'MAGE'
-      and rec.data.level == 10 and rec.data.event == eid and rec.author == 'Tag' and rec.id == f'{eid}:Tag',
+      and rec.data.level == 60 and rec.data.event == eid and rec.author == 'Tag' and rec.id == f'{eid}:Tag',
       f'Jelentkezem stored {rec and dict(rec.data)}')
 recs = [tag.ns.Raid.DecodeRecord(p[2:]) for p in tag.payloads(before) if p.startswith('R~')]
 check(len(recs) == 1 and recs[0].type == 'signup' and recs[0].id == f'{eid}:Tag' and recs[0].data.role == 'HEALER'
@@ -357,7 +363,7 @@ check(shown == [('Uj', 'Gyógyító', 'Jön', ''), ('Tag', 'DPS', 'Jön', 'mégi
                 ('Tiszt', 'DPS', 'Nem jön', 'nem érek rá'), ('Sok1', 'Gyógyító', 'Visszavonta', '')],
       f'the list shows {shown}')
 check(tag.g.Color(rows[1].name) == (0.25, 0.78, 0.92), f'the name is not in the class colour: {tag.g.Color(rows[1].name)}')
-check(rows[1].level.__text == '10', 'the level is not listed')
+check(rows[1].level.__text == '60', 'the level is not listed')
 # a "|" in a note is shown as typed
 tag.submit(eid, 'Attending', 'DPS', 'a | b')
 net.run(1)
@@ -445,7 +451,7 @@ add_via_tab(gm, 'uj', 'TANK', 'Tentative')
 rec = gm.mine(oid, 'Uj')
 check(rec is not None and rec.v == 1 and rec.author == 'Gm' and rec.id == f'{oid}:Uj' and rec.data.player == 'Uj'
       and rec.data.role == 'TANK' and rec.data.status == 'Tentative' and rec.data['class'] == 'MAGE'
-      and rec.data.level == 10 and rec.data.note == '', f'Hozzáadás stored {rec and dict(rec.data)}')
+      and rec.data.level == 60 and rec.data.note == '', f'Hozzáadás stored {rec and dict(rec.data)}')
 check(add_state(gm)[1] == 'Mentve: Uj · Talán · Tank' and gm.g.KodoTimesRaidSignupAddName.GetText(
       gm.g.KodoTimesRaidSignupAddName) == '', f'after Hozzáadás the panel says {add_state(gm)[1]!r}')
 recs = [gm.ns.Raid.DecodeRecord(p[2:]) for p in gm.payloads(before) if p.startswith('R~')]
@@ -459,7 +465,7 @@ for c in (tag, uj, tiszt):
     u, s7 = c.mine(oid, 'Uj'), c.mine(oid, 'Sok7')
     check(u is not None and u.author == 'Gm' and u.data.status == 'Tentative' and u.data.role == 'TANK'
           and s7 is not None and s7.data.status == 'Attending' and s7.data.role == 'DPS'
-          and s7.data['class'] == 'WARRIOR' and s7.data.level == 58
+          and s7.data['class'] == 'WARRIOR' and s7.data.level == 60
           and c.ns.RaidSync.stats.dropped == dropped[c.name], f'{c.name} did not take the officer-added signups')
     summary = c.S.RoleSummary(c.ns.Raid.Get('event', oid))
     check(summary.tank.have == 1 and summary.dps.have == 1 and summary.have == 2 and summary.tentative == 1
@@ -467,7 +473,7 @@ for c in (tag, uj, tiszt):
 # on a member's client: in the list (class colour, level) and the role summary, the tab titled Jelentkezők (2)
 panel = signups_tab(tag, oid)
 rows = [(r.name.__text, r.level.__text, r.role.__text, r.status.__text) for r in panel.list.rows.values() if r.__shown]
-check(rows == [('Sok7', '58', 'DPS', 'Jön'), ('Uj', '10', 'Tank', 'Talán')], f'the member\'s list shows {rows}')
+check(rows == [('Sok7', '60', 'DPS', 'Jön'), ('Uj', '60', 'Tank', 'Talán')], f'the member\'s list shows {rows}')
 cells = {k: panel.summary.cells[k].__text for k in ('tank', 'healer', 'dps', 'total')}
 check(cells == {'tank': 'Tank  1 / 2', 'healer': 'Gyógyító  0 / 4', 'dps': 'DPS  1 / 14', 'total': 'Összesen  2 / 20'},
       f'the member\'s role summary shows {cells}')
@@ -555,6 +561,147 @@ check(not english, f'English words on the officer\'s Jelentkezők tab: {english}
 net.clients.remove(late)
 
 # ---------------------------------------------------------------------------------------------------------------
+# 0.12.4 (#39): a raid is for level 60 characters. Below 60 the signup bar is greyed out with the reason and S.Submit
+# refuses every status; a signup of a player below 60 from the guild (an older client sent it) is taken and listed
+# grey with the level now, but Jelentkezők (N), the role summaries and the buffs leave it out until the guild roster
+# says 60, without a new signup.
+LOW = 'Csak 60-as karakter jelentkezhet.'
+lev = gm.event(name='Szint teszt')
+net.run(2)
+lid = lev.id
+gm.submit(lid, 'Attending', 'TANK', '')
+kicsi = Client('Kicsi', 4, 7)
+kicsi.g.myLevel = 59
+net.clients.append(kicsi)
+kicsi.ns.RaidSync.Resync()
+net.run(40)
+check(kicsi.ns.Raid.Get('event', lid) is not None and kicsi.mine(lid, 'Gm') is not None,
+      'the level 59 client did not sync the event and its signups')
+# the rule: 60 and above may, below it or unknown may not
+S = gm.S
+check(S.LEVEL_MIN == 60 and S.LevelReason(59) == LOW and S.LevelReason(60) is None and S.LevelReason(70) is None
+      and S.LevelReason(None) == LOW, f'LevelReason: 59 {S.LevelReason(59)!r}, 60 {S.LevelReason(60)!r}, '
+      f'nil {S.LevelReason(None)!r}')
+# the level now: ours from the game, a guild member's from the guild roster (two-part names too), else the one saved
+def level_of(c, player, saved):
+    return c.S.LevelOf(c.lua.table_from({'data': c.lua.table_from({'player': player, 'level': saved})}))
+check(level_of(gm, 'Gm', 10) == 60, f'our own level is {level_of(gm, "Gm", 10)}, not the game\'s 60')
+gm.g.myLevel = 59
+check(level_of(gm, 'Gm', 60) == 59, f'our own level is {level_of(gm, "Gm", 60)}, not the game\'s 59')
+gm.g.myLevel = None
+check(level_of(gm, 'Kicsi', 60) == 59 and level_of(gm, 'Higgsbozon Lightchaser', 60) == 59,
+      f'a guild member\'s level is {level_of(gm, "Kicsi", 60)} / {level_of(gm, "Higgsbozon Lightchaser", 60)}, not the '
+      f'guild roster\'s 59')
+check(level_of(gm, 'Tag', 60) == 60 and level_of(gm, 'Idegen', 42) == 42 and level_of(gm, 'Idegen', None) is None,
+      'without a level in the game or the guild roster the saved one does not decide')
+# the bar of a level 59 character: every control greyed out, the reason shown
+kicsi.lua.execute('texts = {}')
+kicsi.open_event(lid)
+text, usable = bar_state(kicsi)
+check(text == LOW and not any(usable.values()), f'at level 59 the bar says {text!r}, usable {usable}')
+check(kicsi.g.Color(kicsi.g.KodoTimesRaidFrame.eventPanels.overview.bar.state) == tuple(kicsi.ns.C.kill.values())[:3],
+      'the level reason is not in the kill colour')
+before = len(kicsi.sent())
+for b in ('attend', 'tentative', 'decline', 'withdraw'):
+    kicsi.click('KodoTimesRaidSignup_' + b)
+for status in ('Attending', 'Tentative', 'Declined', 'Withdrawn'):
+    rec, errs = kicsi.submit(lid, status, 'DPS', '')
+    check(rec is None and errs is not None and dict(errs.items()) == {'_': LOW},
+          f'at level 59 Submit({status}) gave {rec is not None}, {errs and dict(errs.items())}')
+check(len(kicsi.sent()) == before and kicsi.mine(lid) is None, 'at level 59 a signup was saved or sent')
+# closed or past the deadline: the event's reason comes first (the deadline: AC3 below)
+kicsi.lua.execute(f'NS.Raid.Get("event", "{lid}").data.status = "SignupsClosed"')
+kicsi.ns.RaidUI.Refresh()
+text, usable = bar_state(kicsi)
+check(text == 'A jelentkezés lezárva' and not any(usable.values()), f'closed, at level 59 the bar says {text!r}')
+kicsi.lua.execute(f'NS.Raid.Get("event", "{lid}").data.status = "SignupsOpen"')
+kicsi.ns.RaidUI.Refresh()
+# a signup at level 59 from an older client: every client takes it, it is listed grey with the level now
+dropped = {c.name: c.ns.RaidSync.stats.dropped for c in (gm, tag)}
+rec, errs = kicsi.g.Try(kicsi.ns.Raid.Save, 'signup', f'{lid}:Kicsi', to_lua(kicsi.lua, {
+    'event': lid, 'player': 'Kicsi', 'class': 'WARRIOR', 'level': 59, 'role': 'DPS', 'status': 'Attending', 'note': ''}),
+    None)
+check(rec is not None, f'the older client\'s level 59 signup was not saved: {errs and dict(errs.items())}')
+net.run(3)
+MUTED = tuple(gm.ns.C.muted.values())[:3]
+
+
+def counted(c):
+    """What the event's signups count on c: Jelentkezők (N), the role summary and the buff sources."""
+    ev = c.ns.Raid.Get('event', lid)
+    summary = c.S.RoleSummary(ev)
+    sources, _ = c.ns.RaidBuffs.Sources(ev)
+    return (c.S.Count(lid), (summary.tank.have, summary.healer.have, summary.dps.have, summary.have),
+            sorted(p.name for p in sources.values()))
+
+
+for c in (gm, tag):
+    got = c.mine(lid, 'Kicsi')
+    check(got is not None and got.data.level == 59 and c.ns.RaidSync.stats.dropped == dropped[c.name],
+          f'{c.name} did not take the level 59 signup from the guild')
+    check(counted(c) == (1, (1, 0, 0, 1), ['Gm']), f'{c.name}: a level 59 signup counts: {counted(c)}')
+panel = signups_tab(gm, lid)
+rows = {r.name.__text: r for r in panel.list.rows.values() if r.__shown}
+low = rows.get('Kicsi')
+check(low is not None and low.level.__text == '59' and all(
+      gm.g.Color(low[k]) == MUTED for k in ('name', 'level', 'role', 'status', 'note')),
+      f'the level 59 row is not all grey: {low and [gm.g.Color(low[k]) for k in ("name", "level", "role", "status", "note")]}')
+check('Gm' in rows and gm.g.Color(rows['Gm'].status) == tuple(gm.ns.C.green.values())[:3]
+      and gm.g.Color(rows['Gm'].name) != MUTED and gm.g.Color(rows['Gm'].role) != MUTED,
+      'a level 60 row is grey')
+check(gm.g.KodoTimesRaidEventTab_signups.label.__text == 'Jelentkezők (1)'
+      and panel.summary.cells.total.__text == 'Összesen  1 / 20' and panel.summary.cells.dps.__text == 'DPS  0 / 14',
+      f'the tab counts the level 59 signup: {gm.g.KodoTimesRaidEventTab_signups.label.__text!r}, '
+      f'{panel.summary.cells.total.__text!r}')
+ov = tag.open_event(lid)
+tag.g.Click(tag.g.KodoTimesRaidEventTab_overview)
+check(ov.roster.total.__text == '1 / 20', f'Áttekintés\' Roster állapot counts the level 59 signup: {ov.roster.total.__text}')
+# the guild roster says 60: the same signup (no new one) counts everywhere, listed in colour with the level now
+for c in (gm, tag):
+    c.lua.execute('for _, m in ipairs(roster) do if m[1] == "Kicsi-Forever" then m[4] = 60 end end')
+    c.ns.RaidRoster.ForgetGuild()
+    check(c.mine(lid, 'Kicsi').v == 1 and counted(c) == (2, (1, 0, 1, 2), ['Gm', 'Kicsi']),
+          f'{c.name}: at guild roster level 60 the signup does not count: {counted(c)}')
+tag.ns.RaidUI.Refresh()
+check(ov.roster.total.__text == '2 / 20', f'at level 60 Áttekintés\' Roster állapot shows {ov.roster.total.__text}')
+gm.ns.RaidUI.Refresh()
+rows = {r.name.__text: r for r in panel.list.rows.values() if r.__shown}
+low = rows.get('Kicsi')
+check(low is not None and low.level.__text == '60' and gm.g.Color(low.name) == (0.78, 0.61, 0.43)
+      and gm.g.Color(low.status) == tuple(gm.ns.C.green.values())[:3] and gm.g.Color(low.role) != MUTED,
+      f'at guild roster level 60 the row is {low and (low.level.__text, gm.g.Color(low.name), gm.g.Color(low.status))}')
+check(gm.g.KodoTimesRaidEventTab_signups.label.__text == 'Jelentkezők (2)',
+      f'at level 60 the tab is titled {gm.g.KodoTimesRaidEventTab_signups.label.__text!r}')
+# at level 60 signing up, changing and withdrawing work as before
+kicsi.g.myLevel = 60
+lev60 = gm.event(name='Szint 60')
+net.run(3)
+kicsi.open_event(lev60.id)
+text, usable = bar_state(kicsi)
+check(text == 'Még nem jelentkeztél.' and all(usable[k] for k in usable if not k.endswith('withdraw')),
+      f'at level 60 the bar says {text!r}, usable {usable}')
+kicsi.click('KodoTimesRaidSignup_attend')
+first = kicsi.mine(lev60.id)
+rec, errs = kicsi.submit(lev60.id, 'Tentative', 'HEALER', 'késő')
+second = kicsi.mine(lev60.id)
+rec, errs = kicsi.submit(lev60.id, 'Withdrawn')
+net.run(3)
+got = gm.mine(lev60.id, 'Kicsi')
+check(first is not None and first.v == 1 and first.data.status == 'Attending' and first.data.level == 60
+      and second.v == 2 and second.data.role == 'HEALER' and second.data.note == 'késő'
+      and got is not None and got.v == 3 and got.data.status == 'Withdrawn',
+      f'at level 60 sign up / change / withdraw gave {first and first.v}, {second and second.v}, {got and dict(got.data)}')
+text, usable = bar_state(kicsi)
+check(text == 'Jelentkezésed: Visszavonta · Gyógyító' and usable['KodoTimesRaidSignup_attend'],
+      f'at level 60 after withdrawing the bar says {text!r}')
+kicsi.g.myLevel = 59
+on_screen = [t for t in kicsi.g.texts.values() if isinstance(t, str)]
+english = sorted({m.group(0) for t in on_screen for m in ENGLISH.finditer(t)})
+check(not english, f'English words on the level 59 bar: {english}')
+kicsi.open_event(lid)
+kicsi.g.Click(kicsi.g.KodoTimesRaidEventTab_overview)
+
+# ---------------------------------------------------------------------------------------------------------------
 # AC3: when the event is not SignupsOpen, or after the deadline, the bar is greyed out and says why
 gm.open_event(draft.id)   # the draft is listed for the officer
 gm.g.Click(gm.g.KodoTimesRaidEventTab_overview)
@@ -587,6 +734,10 @@ for b in ('attend', 'tentative', 'decline', 'withdraw'):
 rec, errs = tag.submit(eid, 'Declined')
 check(rec is None and dict(errs.items()) == {'_': 'Lejárt a határidő'} and len(tag.sent()) == before,
       'after the deadline a signup was saved or sent')
+# 0.12.4: at level 59 too the deadline is the reason shown
+kicsi.ns.RaidUI.Refresh()
+text, usable = bar_state(kicsi)
+check(text == 'Lejárt a határidő' and not any(usable.values()), f'after the deadline at level 59 the bar says {text!r}')
 
 # ---------------------------------------------------------------------------------------------------------------
 # AC7 and the window rules: the TOC loads RaidSignups.lua after RaidUI.lua; README.txt has the version, its changelog
@@ -608,6 +759,12 @@ check('Jelentkezem' in tests and 'Visszavonom' in tests and 'Lejárt a határid�
       'README.txt has no manual Member signup test')
 check('Officer felvesz egy jelentkezőt' in tests and 'Hozzáadás' in tests,
       'README.txt has no manual test of the officer\'s add')
+# the level rule came with 0.12.4: its changelog entry and a manual step with a level 59 character
+entry = re.search(r'^0\.12\.4:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in version.split('.')) >= (0, 12, 4) and entry and '60-as' in entry.group(0),
+      f'README.txt has no 0.12.4 changelog entry for the level 60 rule (version {version})')
+check('59-es' in tests and 'Csak 60-as' in tests, 'README.txt has no manual test with a level 59 character')
+check('Csak 60-as karakter jelentkezhet' in readme.split('KÉZI TESZTEK')[0], 'README.txt does not describe the level 60 rule')
 code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidSignups.lua').read_text(encoding='utf-8').splitlines())
 for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture('):
     check(banned not in code, f'RaidSignups.lua uses {banned}')
@@ -626,4 +783,7 @@ print('PASS: a member signs up Attending / Tentative / Declined with role and no
       '"A jelentkezés lezárva" / "Lejárt a határidő"; 0.12.3: an officer adds or changes a guild member\'s signup '
       'from Jelentkezők, every client (a late one after Lezárás too) takes it, list and role summary count it, the '
       'member changes it as their own; no add panel for members, their forged signups and an officer\'s for an '
-      'outsider dropped, no add to a closed event; TOC, version, README')
+      'outsider dropped, no add to a closed event; 0.12.4: at level 59 the bar is greyed out with the reason (closed / '
+      'deadline first) and Submit refuses all four statuses, at 60 sign up / change / withdraw work; a level 59 signup '
+      'from the guild is taken, listed grey with the level now and left out of Count, the role summaries and the buff '
+      'sources until the guild roster says 60; TOC, version, README')

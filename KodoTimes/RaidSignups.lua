@@ -9,6 +9,9 @@
 -- 0.12.3: an officer (Raid.CanOfficer) may also write the signup of any guild member, from the Jelentkezők tab (someone
 -- who said in chat they are coming); the member can change it later as their own.
 -- Nothing here puts anyone on the roster: any number of Attending signups is taken.
+-- 0.12.4: a raid is for level 60 characters. Below it the signup bar is greyed out (S.Submit refuses too), and a signup
+-- of a player below it (S.LevelOf: their level now, not the one saved) is listed grey but not counted (S.Eligible).
+-- Signups from the guild are still taken whatever their level: they count once the player is 60, without a new one.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format = string.format
@@ -18,6 +21,7 @@ local S = {
     ROLES = { "TANK", "HEALER", "DPS" },
     STATUSES = { "Attending", "Tentative", "Declined", "Withdrawn" },
     NOTE_MAX = 120,   -- bytes
+    LEVEL_MIN = 60,   -- 0.12.4: who may sign up, and whose signup counts
 }
 ns.RaidSignups = S
 
@@ -35,6 +39,7 @@ local L = {
     -- 0.12.3: an officer adds a guild member on the Jelentkezők tab
     noRight = "Ehhez nincs jogosultságod.", typeName = "Írj be egy nevet.", notMember = "%s nem guildtag.",
     addName = "Név", add = "Hozzáadás", added = "Mentve: %s · %s · %s",
+    lowLevel = "Csak 60-as karakter jelentkezhet.",   -- 0.12.4
 }
 S.L = L
 
@@ -57,6 +62,29 @@ function S.ClosedReason(ev, at)
     if not deadline or (tonumber(at) or Raid.Now()) > deadline then return L.late end
     return nil
 end
+
+-- 0.12.4: why a character of this level may not sign up (an unknown level may not either); nil at LEVEL_MIN and above
+function S.LevelReason(level)
+    if (tonumber(level) or 0) >= S.LEVEL_MIN then return nil end
+    return L.lowLevel
+end
+
+-- a guild member's level now, or nil when unknown. RaidRoster.lua (loaded after this file) sets it from the guild
+-- roster.
+function S.MemberLevel(name) return nil end
+
+-- the level now of the player a signup is for: ours from the game, anyone's from the guild roster, else the one saved
+function S.LevelOf(rec)
+    local d = rec and type(rec.data) == "table" and rec.data or {}
+    local level
+    if type(d.player) == "string" and Raid.IsMe(d.player) then level = tonumber(UnitLevel and UnitLevel("player")) end
+    if level == nil and type(d.player) == "string" then level = tonumber(S.MemberLevel(d.player)) end
+    if level == nil then level = tonumber(d.level) end
+    return level
+end
+
+-- does this signup count (Jelentkezők (N), the role summaries, the buffs): its player is LEVEL_MIN now
+function S.Eligible(rec) return S.LevelReason(S.LevelOf(rec)) == nil end
 
 -- nil when the signup is fine, else { field = message }
 function S.Validate(d)
@@ -122,11 +150,11 @@ function S.ForEvent(eventId)
     return list
 end
 
--- the signups the Jelentkezők tab counts: everyone but the Withdrawn
+-- the signups the Jelentkezők tab counts: everyone but the Withdrawn (0.12.4: and those below level 60 now)
 function S.Count(eventId)
     local n = 0
     for _, rec in ipairs(S.ForEvent(eventId)) do
-        if rec.data.status ~= "Withdrawn" then n = n + 1 end
+        if rec.data.status ~= "Withdrawn" and S.Eligible(rec) then n = n + 1 end
     end
     return n
 end
@@ -137,7 +165,8 @@ function S.Mine(eventId)
 end
 
 -- per role { have, want } (tank, healer, dps: its target is melee + ranged), have = everyone counted, size,
--- tentative = how many of them are Tentative. Attending and Tentative count; Declined and Withdrawn do not.
+-- tentative = how many of them are Tentative. Attending and Tentative count; Declined and Withdrawn do not, nor
+-- (0.12.4) a player below level 60 now.
 function S.RoleSummary(ev)
     local d = ev and type(ev.data) == "table" and ev.data or {}
     local t = type(d.targets) == "table" and d.targets or {}
@@ -147,7 +176,7 @@ function S.RoleSummary(ev)
     if not ev then return sum end
     for _, rec in ipairs(S.ForEvent(ev.id)) do
         local s, r = rec.data.status, sum[SUMMARY_KEY[rec.data.role] or ""]
-        if r and (s == "Attending" or s == "Tentative") then
+        if r and (s == "Attending" or s == "Tentative") and S.Eligible(rec) then
             r.have = r.have + 1
             sum.have = sum.have + 1
             if s == "Tentative" then sum.tentative = sum.tentative + 1 end
@@ -161,8 +190,9 @@ end
 ---------------------------------------------------------------------------
 -- sign up to an event, or change the signup: status, role (nil: the one we had) and note (nil: the one we had).
 -- Name, class and level come from the player. Returns the record, or nil and { field = message }.
+-- 0.12.4: nothing (not even Withdrawn) below level 60.
 function S.Submit(eventId, status, role, note)
-    local why = S.ClosedReason(Raid.Get("event", eventId))
+    local why = S.ClosedReason(Raid.Get("event", eventId)) or S.LevelReason(UnitLevel and UnitLevel("player"))
     if why then return nil, { _ = why } end
     local me = Raid.Me()
     local id = S.Id(eventId, me)
@@ -322,7 +352,8 @@ local function ShowBar(bar, ev)
         bar.note:SetText(mine and mine.data.note or "")
         bar.roleMenu:Hide()
     end
-    local why = S.ClosedReason(ev)
+    -- the event's reason first (closed, past the deadline), then ours (0.12.4: below level 60)
+    local why = S.ClosedReason(ev) or S.LevelReason(UnitLevel and UnitLevel("player"))
     local open = why == nil
     SetUsable(bar.roleButton, open)
     SetUsable(bar.note, open)
@@ -484,13 +515,19 @@ local function BuildTab(panel)
             local rec = i <= n and items[self.offset + i]
             if rec then
                 local d = rec.data
+                -- 0.12.4: the level now; a player below 60 is listed all grey (and not counted). Every colour is set
+                -- on each draw: the rows are reused.
+                local ok, level = S.Eligible(rec), S.LevelOf(rec)
                 row.name:SetText(W.Plain(d.player))
-                row.name:SetTextColor(ns.ClassColor(d.class))
-                row.level:SetText(d.level and tostring(d.level) or "")
+                if ok then row.name:SetTextColor(ns.ClassColor(d.class)) else row.name:SetTextColor(unpack(C.muted)) end
+                row.level:SetText(level and tostring(level) or "")
                 row.role:SetText(L.roles[d.role] or "?")
                 row.status:SetText(L.status[d.status] or "?")
-                row.status:SetTextColor(unpack(STATUS_COLOR[d.status] or C.sub))
+                row.status:SetTextColor(unpack(ok and (STATUS_COLOR[d.status] or C.sub) or C.muted))
                 row.note:SetText(W.Plain(d.note or ""))
+                for _, fs in ipairs({ row.level, row.role, row.note }) do
+                    fs:SetTextColor(unpack(ok and C.text or C.muted))
+                end
                 row:Show()
             else
                 row:Hide()
