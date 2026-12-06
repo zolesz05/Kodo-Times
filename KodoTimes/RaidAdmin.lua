@@ -222,18 +222,22 @@ end
 local function Step(status)
     return function(rec) Admin.SetStatus(rec.id, status, rec.v) end
 end
-UI.RegisterAction({ id = "close", label = L.close, tip = L.closeTip, order = 30, row = 2, width = 104, officer = true,
-    shown = function(rec) return Admin.CanStep(rec, "SignupsClosed") end, onClick = Step("SignupsClosed") })
-UI.RegisterAction({ id = "reopen", label = L.reopen, tip = L.reopenTip, order = 31, row = 2, width = 104, officer = true,
-    shown = function(rec) return Admin.CanStep(rec, "SignupsOpen") end, onClick = Step("SignupsOpen") })
-UI.RegisterAction({ id = "cancel", label = L.cancel, tip = L.cancelTip, order = 32, row = 2, width = 104, officer = true,
+-- 0.12.8: as wide as their labels (fit), Lezárás / Újranyitás with a key as in the design; the header wraps this line
+-- under the date and size when it does not fit next to them (RaidUI's PlaceHeader)
+UI.RegisterAction({ id = "close", label = L.close, tip = L.closeTip, order = 30, row = 2, fit = true, officer = true,
+    icon = UI.ICONS.lock, shown = function(rec) return Admin.CanStep(rec, "SignupsClosed") end,
+    onClick = Step("SignupsClosed") })
+UI.RegisterAction({ id = "reopen", label = L.reopen, tip = L.reopenTip, order = 31, row = 2, fit = true, officer = true,
+    icon = UI.ICONS.lock, shown = function(rec) return Admin.CanStep(rec, "SignupsOpen") end,
+    onClick = Step("SignupsOpen") })
+UI.RegisterAction({ id = "cancel", label = L.cancel, tip = L.cancelTip, order = 32, row = 2, fit = true, officer = true,
     tint = C.hordeDeep, shown = function(rec) return Admin.CanStep(rec, "Cancelled") end,
     onClick = function(rec)
         UI.Confirm(format(L.confirmCancel, W.Plain(rec.data.name)), L.cancel, function()
             Admin.SetStatus(rec.id, "Cancelled", rec.v)
         end)
     end })
-UI.RegisterAction({ id = "complete", label = L.complete, tip = L.completeTip, order = 33, row = 2, width = 104,
+UI.RegisterAction({ id = "complete", label = L.complete, tip = L.completeTip, order = 33, row = 2, fit = true,
     officer = true, shown = function(rec) return Admin.CanStep(rec, "Completed") end, onClick = Step("Completed") })
 
 ---------------------------------------------------------------------------

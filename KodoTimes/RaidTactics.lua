@@ -247,7 +247,8 @@ local function ShowInfo(panel, ev)
     panel.view:ShowTactic(ev.data.raid)
 end
 
-UI.RegisterTab("event", { id = "info", label = L.info, order = 50, build = BuildInfo, show = ShowInfo })
+UI.RegisterTab("event", { id = "info", label = L.info, order = 50, icon = UI.ICONS.tactics, build = BuildInfo,
+    show = ShowInfo })
 
 ---------------------------------------------------------------------------
 -- The Taktikák main tab: a raid of the catalogue (the selected event's at first) and its tactic

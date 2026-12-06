@@ -17,6 +17,9 @@
 -- (Áttekintés ...) is gold (C.gold, C.goldPale edge), as in the design. No violet, cyan or navy here.
 -- 0.12.1: icons as in the design (header portrait and banners, main tabs, the event's header, Roster állapot, Raid
 -- infó, the list headers' arrows, the signup bar), all of them game client textures named in UI.ICONS: nothing bundled.
+-- 0.12.8: the header's second line of actions never covers the date and size (PlaceHeader: it wraps under them, the
+-- header taller, when it does not fit), the event tabs share their bar's width (PlaceEventTabs), icons on the event
+-- tabs, the sync line and Újraszinkronizálás; tools/check_raid_layout.py places every region and sweeps for overlaps.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format, floor = string.format, math.floor
@@ -129,8 +132,25 @@ UI.ICONS = {
     food = "Interface\\Icons\\INV_Misc_Food_14",
     arrowUp = "Interface\\Buttons\\Arrow-Up-Up",                   -- the open list's header
     arrowDown = "Interface\\Buttons\\Arrow-Down-Up",               -- a folded list's header, the role menu
+    -- 0.12.8: the event tabs, the life actions, the Jelentkezők list's header, the sync line
+    overview = "Interface\\Icons\\INV_Misc_Spyglass_02",
+    signups = "Interface\\Icons\\INV_Letter_02",
+    rosterTab = "Interface\\Icons\\INV_Shield_06",
+    buffs = "Interface\\Icons\\Spell_Holy_WordFortitude",
+    lock = "Interface\\Icons\\INV_Misc_Key_03",                  -- Lezárás, Újranyitás
+    level = "Interface\\Icons\\Spell_ChargePositive",
+    note = "Interface\\Icons\\INV_Misc_Note_01",
+    refresh = "Interface\\Buttons\\UI-RefreshButton",            -- Újraszinkronizálás
+    classes = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes",   -- one sheet: UI.CLASS_COORDS
 }
 local ICONS = UI.ICONS
+-- 0.12.8: each class's square on ICONS.classes (as the game's CLASS_ICON_TCOORDS)
+UI.CLASS_COORDS = {
+    WARRIOR = { 0, 0.25, 0, 0.25 }, MAGE = { 0.25, 0.49609375, 0, 0.25 }, ROGUE = { 0.49609375, 0.7421875, 0, 0.25 },
+    DRUID = { 0.7421875, 0.98828125, 0, 0.25 }, HUNTER = { 0, 0.25, 0.25, 0.5 }, SHAMAN = { 0.25, 0.49609375, 0.25, 0.5 },
+    PRIEST = { 0.49609375, 0.7421875, 0.25, 0.5 }, WARLOCK = { 0.7421875, 0.98828125, 0.25, 0.5 },
+    PALADIN = { 0, 0.25, 0.5, 0.75 },
+}
 
 ---------------------------------------------------------------------------
 -- Widgets (Theme.lua pieces only)
@@ -163,6 +183,16 @@ local function SetIcon(t, path)
     t.path = path
 end
 
+-- 0.12.8: a class's icon (a UnitClass token); false for an unknown class (the texture is then left as it was)
+local function SetClassIcon(t, class)
+    local c = UI.CLASS_COORDS[class or ""]
+    if not c then return false end
+    t:SetTexture(ICONS.classes)
+    t:SetTexCoord(c[1], c[2], c[3], c[4])
+    t.path, t.class = ICONS.classes, class
+    return true
+end
+
 local function Icon(parent, size, path, layer)
     local t = ns.Tex(parent, layer or "ARTWORK")
     t:SetSize(size, size)
@@ -184,10 +214,25 @@ local function Button(parent, text, w, h, name, tint, icon, iconTop)
     elseif icon then
         local size = math.min(18, h - 10)
         b.icon = Icon(b, size, icon)
+        b.iconSize = size
         b.label:SetPoint("CENTER", floor((size + 6) / 2), 0)
         b.icon:SetPoint("RIGHT", b.label, "LEFT", -6, 0)
     else
         b.label:SetPoint("CENTER", 0, 0)
+    end
+    -- 0.12.8: the icon left of the label shown or not (the label centred either way)
+    function b:SetIconShown(on)
+        if not self.iconSize then return end
+        self.icon:SetShown(on and true or false)
+        self.label:ClearAllPoints()
+        self.label:SetPoint("CENTER", on and floor((self.iconSize + 6) / 2) or 0, 0)
+    end
+    -- 0.12.8: as wide as the label (and the icon left of it) with pad on each side; returns the width
+    function b:FitWidth(pad)
+        local iconW = self.iconSize and self.icon:IsShown() and self.iconSize + 6 or 0
+        local w = math.ceil((tonumber(self.label:GetStringWidth()) or 0) + iconW + 2 * (pad or 14))
+        self:SetWidth(w)
+        return w
     end
     b:SetScript("OnEnter", function(self)
         self.glass.line:SetColor(C.gold, 0.8)
@@ -257,7 +302,7 @@ end
 
 -- the same pieces for the files that extend the window (Button and RegisterTab / RegisterAction take a UI.ICONS icon)
 UI.Widgets = { Glass = Glass, Button = Button, Soon = Soon, SetSoon = SetSoon, Panel = Panel, Edit = Edit, Icon = Icon,
-               SetIcon = SetIcon, Tip = Tip, HideTip = HideTip, Plain = Plain }
+               SetIcon = SetIcon, SetClassIcon = SetClassIcon, Tip = Tip, HideTip = HideTip, Plain = Plain }
 
 ---------------------------------------------------------------------------
 -- Extension points
@@ -265,16 +310,19 @@ UI.Widgets = { Glass = Glass, Button = Button, Soon = Soon, SetSoon = SetSoon, P
 -- tabs: where = "main" (next to Raidek) or "event" (an event's page, next to Áttekintés)
 -- spec = { id, label, order, soon = true (greyed out), build(panel), show(panel, rec),
 --          title(rec) (an event tab's label for that event, as "Jelentkezők (14)"), icon (a UI.ICONS path),
---          width (an event tab's, default 116) }
+--          width (an event tab's, default 116; 0.12.8: the event tabs share the bar's width, each as wide as its
+--          label and icon at least) }
 local tabs = { main = {}, event = {} }
 -- actions: buttons in an event's header. spec = { id, label, order, officer = true, onClick(rec), shown(rec),
---   row = 1 (next to the title, default) or 2 (the line below), width (default 120), tip = { lines }, icon }
+--   row = 1 (next to the title, default) or 2 (the line below), width (default 120), tip = { lines }, icon,
+--   fit = true (0.12.8: as wide as the label and icon, pad px on each side, default 14) }
 local actions = {}
 local overviewBar  -- the strip at the bottom of Áttekintés: { height, build(bar), show(bar, rec) }
 local overviewHooks = {}  -- more on Áttekintés: { build(panel), show(panel, rec) }, after its own blocks
 local rosterSummary       -- fn(rec) -> the Roster állapot counts from a roster, or nil (then the signups count)
 local frame        -- the window, built on first open
 local Layout       -- (re)creates tab and action buttons once the window exists
+local PlaceEventTabs   -- 0.12.8: lays the event tabs out across their bar
 
 function UI.RegisterTab(where, spec)
     assert(tabs[where], "RegisterTab: where is main or event")
@@ -353,7 +401,10 @@ end
 -- Build
 ---------------------------------------------------------------------------
 local view = { selected = nil, eventTab = "overview", mainTab = "raids", form = nil, sideList = "upcoming" }
-local Refresh, ShowForm, ShowDetail, ShowEmpty
+local Refresh, ShowForm, ShowDetail, ShowEmpty, PlaceHeader
+-- 0.12.8: the event's header, and its height when the second line of actions does not fit next to the date and size
+-- (then that line wraps under them)
+local HEADER_H, HEADER_WRAP_H = 96, 134
 
 local function BuildHeader(f)
     local head = CreateFrame("Frame", nil, f)
@@ -470,6 +521,9 @@ local function BuildSidebar(f)
         r.when:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 8, 1)
         r.size = ns.Font(r, "body", 12, C.sub, "RIGHT")
         r.size:SetPoint("BOTTOMRIGHT", -8, 7)
+        -- 0.12.8: people before the size, as in the design
+        r.sizeIcon = Icon(r, 14, ICONS.people)
+        r.sizeIcon:SetPoint("RIGHT", r.size, "LEFT", -4, 0)
         r.flag = ns.Font(r, "bold", 14, C.kill, "RIGHT")
         r.flag:SetPoint("TOPRIGHT", -8, -6)
         -- Beosztva / Tartalék (UI.RowBadge): top right, left of the flag; the name then ends left of it
@@ -491,7 +545,8 @@ local function BuildSidebar(f)
     empty:SetWordWrap(true)
     f.emptyText = empty
 
-    local resync = Button(side, L.resync, SIDE_W - 24, 28, "KodoTimesRaidResync")
+    -- 0.12.8: a refresh icon on Újraszinkronizálás, the sync state after its icon (a check mark once synced: SyncLine)
+    local resync = Button(side, L.resync, SIDE_W - 24, 30, "KodoTimesRaidResync", nil, ICONS.refresh)
     resync:SetPoint("BOTTOM", 0, 12)
     resync:SetScript("OnClick", function() ns.RaidSync.Resync() end)
     f.resyncButton = resync
@@ -500,10 +555,12 @@ local function BuildSidebar(f)
     last:SetPoint("RIGHT", -12, 0)
     f.lastSyncText = last
     local st = ns.Font(side, "bold", 12, C.sub)
-    st:SetPoint("BOTTOMLEFT", last, "TOPLEFT", 0, 4)
+    st:SetPoint("BOTTOMLEFT", last, "TOPLEFT", 20, 4)
     st:SetPoint("RIGHT", -12, 0)
     st:SetWordWrap(true)
     f.syncText = st
+    f.syncIcon = Icon(side, 14, ICONS.check)
+    f.syncIcon:SetPoint("RIGHT", st, "LEFT", -6, 0)
 end
 
 -- the content area: an empty note, an event's page or the form
@@ -524,9 +581,9 @@ local function BuildContent(f)
     d:SetAllPoints(c)
     f.detail = d
     local hd = Panel(d)
-    hd:SetPoint("TOPLEFT"); hd:SetPoint("TOPRIGHT"); hd:SetHeight(96)
+    hd:SetPoint("TOPLEFT"); hd:SetPoint("TOPRIGHT"); hd:SetHeight(HEADER_H)
     hd.icon = Icon(hd, 72, nil)
-    hd.icon:SetPoint("LEFT", 12, 0)
+    hd.icon:SetPoint("TOPLEFT", 12, -12)   -- 0.12.8: from the top, so a taller header (PlaceHeader) keeps it in place
     hd.name = ns.Font(hd, "title", 24, C.text)
     hd.name:SetPoint("TOPLEFT", hd.icon, "TOPRIGHT", 14, -4)
     -- the date next to a calendar icon, the size next to a people icon (0.12.1)
@@ -550,6 +607,8 @@ local function BuildContent(f)
     hd.actionBar = CreateFrame("Frame", nil, hd)
     hd.actionBar:SetPoint("TOPRIGHT", -12, -12)
     hd.actionBar:SetSize(10, 30)
+    -- 0.12.8: placed again when the window is resized (the second line of actions may have to wrap or may unwrap)
+    hd:SetScript("OnSizeChanged", function(self) if self.rec and self:IsShown() then PlaceHeader(self.rec) end end)
     f.actionButtons = {}
     f.header = hd
 
@@ -557,6 +616,7 @@ local function BuildContent(f)
     bar:SetPoint("TOPLEFT", hd, "BOTTOMLEFT", 0, -10)
     bar:SetPoint("TOPRIGHT", hd, "BOTTOMRIGHT", 0, -10)
     bar:SetHeight(30)
+    bar:SetScript("OnSizeChanged", function() PlaceEventTabs() end)
     f.eventTabBar, f.eventTabButtons, f.eventPanels = bar, {}, {}
     local body = CreateFrame("Frame", nil, d)
     body:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -10)
@@ -650,10 +710,11 @@ local function BuildForm(f)
     end
     Row("size", L.fSize, -146, sizeBox)
 
-    Row("start", L.fStart, -196, Edit(p, "KodoTimesRaidFormStart", 150, 26))
-    local dl = Edit(p, "KodoTimesRaidFormDeadline", 150, 26)
-    Label(p, L.fDeadline, fields.start, 170, -6)
-    dl:SetPoint("TOPLEFT", fields.start, "TOPLEFT", 250, 0)
+    -- 0.12.8: the date fields 140 wide and closer together, so the hint after Határidő fits the default window
+    Row("start", L.fStart, -196, Edit(p, "KodoTimesRaidFormStart", 140, 26))
+    local dl = Edit(p, "KodoTimesRaidFormDeadline", 140, 26)
+    Label(p, L.fDeadline, fields.start, 154, -6)
+    dl:SetPoint("TOPLEFT", fields.start, "TOPLEFT", 222, 0)
     dl.err = ErrText(p, dl)
     dl.key = "deadline"
     fields.deadline = dl
@@ -661,10 +722,10 @@ local function BuildForm(f)
     hint:SetPoint("TOPLEFT", dl, "TOPRIGHT", 10, -7)
     hint:SetText(L.dateHint)
     -- the expected end and the invite time (0.11.3): on a new event both follow the start until edited by hand
-    Row("end", L.fEnd, -242, Edit(p, "KodoTimesRaidFormEnd", 150, 26))
-    local inv = Edit(p, "KodoTimesRaidFormInvite", 150, 26)
-    Label(p, L.fInvite, fields["end"], 166, -6)
-    inv:SetPoint("TOPLEFT", fields["end"], "TOPLEFT", 276, 0)
+    Row("end", L.fEnd, -242, Edit(p, "KodoTimesRaidFormEnd", 140, 26))
+    local inv = Edit(p, "KodoTimesRaidFormInvite", 140, 26)
+    Label(p, L.fInvite, fields["end"], 154, -6)
+    inv:SetPoint("TOPLEFT", fields["end"], "TOPLEFT", 262, 0)
     inv.err = ErrText(p, inv)
     inv.key = "invite"
     fields.invite = inv
@@ -688,8 +749,9 @@ local function BuildForm(f)
         tb.boxes[role] = e
     end
     Row("targets", L.fTargets, -288, tb)
+    -- 0.12.8: under the Role-célok label (right of the boxes it ran past the default window's edge)
     tb.total = ns.Font(p, "body", 12, C.muted)
-    tb.total:SetPoint("LEFT", tb, "RIGHT", 10, 0)
+    tb.total:SetPoint("TOPLEFT", p, "TOPLEFT", LX, -288 - 26)
 
     local desc = Edit(p, "KodoTimesRaidFormDesc", 460, 70, true)
     desc:SetMaxBytes(ns.Raid.DESC_MAX)
@@ -995,6 +1057,38 @@ local function TabButton(parent, spec, name, w, h, opts)
     return b
 end
 
+-- 0.12.8: the event tabs fill their bar: each as wide as its label and icon, what is left shared evenly. When the
+-- labels are too long for the bar (a narrow window, "Jelentkezők (14) · +3"), the icons go first. Before the window is
+-- laid out (no width yet) each tab is its registered width (default 116).
+local TAB_GAP, TAB_PAD = 6, 10
+function PlaceEventTabs()
+    local f = frame
+    local list = {}
+    for _, spec in ipairs(tabs.event) do list[#list + 1] = f.eventTabButtons[spec.id] end
+    if #list == 0 then return end
+    local width = tonumber(f.eventTabBar:GetWidth()) or 0
+    local function Natural(icons)
+        local sum = (#list - 1) * TAB_GAP
+        for _, b in ipairs(list) do
+            b:SetIconShown(icons)
+            b.natural = b:FitWidth(TAB_PAD)
+            sum = sum + b.natural
+        end
+        return sum
+    end
+    local total = Natural(true)
+    if width > 0 and total > width then total = Natural(false) end
+    local extra = width > 0 and math.max(0, floor((width - total) / #list)) or 0
+    local x = 0
+    for _, b in ipairs(list) do
+        local w = width > 0 and b.natural + extra or math.max(b.natural, b.spec.width or 116)
+        b:SetWidth(w)
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", f.eventTabBar, "TOPLEFT", x, 0)
+        x = x + w + TAB_GAP
+    end
+end
+
 function Layout()
     local f = frame
     -- main tabs, right-aligned in the header: Raidek first
@@ -1011,21 +1105,17 @@ function Layout()
         b:SetPoint("TOPRIGHT", f.mainTabBar, "TOPRIGHT", -x, 0)
         x = x + 100
     end
-    -- event tabs
-    x = 0
+    -- event tabs (placed by PlaceEventTabs)
     for _, spec in ipairs(tabs.event) do
         local b = f.eventTabButtons[spec.id]
         if not b then
-            -- five tabs fit next to each other in the default window (920 px; with Jelentkezők 136 px wide too)
             b = TabButton(f.eventTabBar, spec, "KodoTimesRaidEventTab_" .. spec.id, spec.width or 116, 30,
                 { activeTint = C.gold })
             if not spec.soon then b:SetScript("OnClick", function() view.eventTab = spec.id; Refresh() end) end
             f.eventTabButtons[spec.id] = b
         end
-        b:ClearAllPoints()
-        b:SetPoint("TOPLEFT", f.eventTabBar, "TOPLEFT", x, 0)
-        x = x + (spec.width or 116) + 6
     end
+    PlaceEventTabs()
     -- header actions, right-aligned
     for _, spec in ipairs(actions) do
         if not f.actionButtons[spec.id] then
@@ -1050,6 +1140,7 @@ local function ShowEventTab(rec)
         if b.spec.title then b:SetLabel(b.spec.title(rec)) end
         b:SetActive(id == active and not b.soon)
     end
+    PlaceEventTabs()   -- the titles may have changed their widths
     for id, panel in pairs(f.eventPanels) do panel:SetShown(id == active) end
     if not spec then return end
     local panel = f.eventPanels[spec.id]
@@ -1112,8 +1203,20 @@ function ShowDetail(rec)
         hd.conflict.tip = nil
         hd.conflict:Hide()
     end
-    -- actions: officer ones only for officers; right-aligned, in two lines
-    local officer, x = IsOfficer(), { 0, 0 }
+    hd.rec = rec
+    PlaceHeader(rec)
+    ShowEventTab(rec)
+end
+
+-- the header's actions (officer ones only for officers), right-aligned in two lines: the first next to the title, the
+-- second next to the date and size. 0.12.8: an action registered with fit = true is as wide as its label; the
+-- second line never covers the date and size: when it would, it wraps under them and the header grows (a narrow
+-- window, a long date). The title ends left of the first line's pill and buttons (cut short with "...").
+local ACTION_GAP, META_GAP = 8, 14
+function PlaceHeader(rec)
+    local f = frame
+    local hd = f.header
+    local officer, x, shownRow = IsOfficer(), { 0, 0 }, { {}, {} }
     for i = #actions, 1, -1 do
         local spec = actions[i]
         local b = f.actionButtons[spec.id]
@@ -1122,18 +1225,47 @@ function ShowDetail(rec)
         b.rec = rec
         b:SetShown(shown and true or false)
         if shown then
-            b:ClearAllPoints()
-            b:SetPoint("TOPRIGHT", hd.actionBar, "TOPRIGHT", -x[row], (1 - row) * 44)
-            x[row] = x[row] + (spec.width or 120) + 8
+            local w = spec.fit and b:FitWidth(spec.pad) or (spec.width or 120)
+            b.row, b.x = row, x[row]
+            x[row] = x[row] + w + ACTION_GAP
+            table.insert(shownRow[row], b)
         end
     end
-    ShowEventTab(rec)
+    -- the header's inner width; unknown (0) before the window is laid out: then nothing wraps or is cut
+    local width = tonumber(hd:GetWidth()) or 0
+    local metaRight = 12 + 72 + 14 + 18 + 6 + (tonumber(hd.when:GetStringWidth()) or 0) + 22 + 18 + 6
+        + (tonumber(hd.size:GetStringWidth()) or 0)
+    local wrap = width > 0 and #shownRow[2] > 0 and metaRight + META_GAP > width - 12 - (x[2] - ACTION_GAP)
+    for row = 1, 2 do
+        for _, b in ipairs(shownRow[row]) do
+            b:ClearAllPoints()
+            local y = row == 1 and 0 or wrap and -(HEADER_H - 14) or -44
+            b:SetPoint("TOPRIGHT", hd.actionBar, "TOPRIGHT", -b.x, y)
+        end
+    end
+    local h = wrap and HEADER_WRAP_H or HEADER_H
+    if hd:GetHeight() ~= h then hd:SetHeight(h) end
+    hd.wrapped = wrap and true or false
+    -- the title: up to the pill (and the conflict pill), which end left of the first line of actions
+    hd.name:SetWidth(0)
+    if width > 0 then
+        local room = width - 12 - (x[1] > 0 and x[1] - ACTION_GAP + 14 or 0) - (12 + 72 + 14)
+            - 14 - (tonumber(hd.status:GetWidth()) or 0) - (hd.conflict:IsShown() and 8 + (tonumber(hd.conflict:GetWidth()) or 0) or 0)
+        local nameW = tonumber(hd.name:GetStringWidth()) or 0
+        if nameW > room then hd.name:SetWidth(math.max(40, room)) end
+    end
 end
 
 local function SyncLine()
     local st = ns.RaidSync.Status()
     frame.syncText:SetText(L.state[st.state] or L.state.idle)
     frame.syncText:SetTextColor(unpack(st.state == "noSource" and C.loot or st.state == "synced" and C.green or C.sub))
+    -- 0.12.8: a check mark once synced, a cross without a source or a guild, the refresh arrows otherwise
+    local icon = st.state == "synced" and ICONS.check or (st.state == "noSource" or st.state == "noGuild") and ICONS.cross
+        or ICONS.refresh
+    SetIcon(frame.syncIcon, icon)
+    local ic = st.state == "synced" and C.green or { 1, 1, 1 }
+    frame.syncIcon:SetVertexColor(ic[1], ic[2], ic[3], 1)
     frame.lastSyncText:SetText(st.lastSync and format(L.lastSync, UI.FormatWhen(st.lastSync)) or L.never)
     frame.syncState = st.state
 end
@@ -1366,10 +1498,11 @@ end
 UI.RegisterTab("main", { id = "raids", label = "Raidek", order = 10, icon = ICONS.raids })
 UI.RegisterTab("main", { id = "roster", label = "Roster", order = 20, soon = true, icon = ICONS.roster })
 UI.RegisterTab("main", { id = "tactics", label = "Taktikák", order = 30, soon = true, icon = ICONS.tactics })
-UI.RegisterTab("event", { id = "overview", label = "Áttekintés", order = 10, build = BuildOverview, show = ShowOverview })
-UI.RegisterTab("event", { id = "roster", label = "Roster", order = 30, soon = true })
-UI.RegisterTab("event", { id = "buffs", label = "Buffok", order = 40, soon = true })
-UI.RegisterTab("event", { id = "info", label = "Infó / Taktika", order = 50, soon = true })
+UI.RegisterTab("event", { id = "overview", label = "Áttekintés", order = 10, icon = ICONS.overview, build = BuildOverview,
+    show = ShowOverview })
+UI.RegisterTab("event", { id = "roster", label = "Roster", order = 30, soon = true, icon = ICONS.rosterTab })
+UI.RegisterTab("event", { id = "buffs", label = "Buffok", order = 40, soon = true, icon = ICONS.buffs })
+UI.RegisterTab("event", { id = "info", label = "Infó / Taktika", order = 50, soon = true, icon = ICONS.tactics })
 
 UI.RegisterAction({ id = "edit", label = "Szerkesztés", order = 10, officer = true, icon = ICONS.edit,
     onClick = function(rec) ShowForm(rec) end })

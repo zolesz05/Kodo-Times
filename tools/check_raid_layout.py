@@ -1,0 +1,650 @@
+"""Check the Raid Management window's layout (0.12.8): nothing overlaps or sticks out at the default 920 x 740 size.
+
+The addon runs in Lua 5.1 with the stub WoW API of tools/check_raid_data.py; the stub frames remember their points
+and sizes, and this check adds what a layout needs: SetAllPoints, the font and size of a font string (its width is
+measured with the advance widths of the bundled TTF fonts, read here with the standard library), its justification
+and word wrap, and a texture's draw layer. From these it places every region on the screen as WoW does (two points
+on an axis stretch it, one point and a size place it) and sweeps the window: no two visible controls (buttons, edit
+boxes, pills, texts, icons) overlap unless one holds the other, and every one of them stays inside the button, edit
+box, pill or panel that holds it (a button's label in the button, a list row in its panel ...).
+Swept as an officer (the Guild Master) and as a member, on an event taking signups with 8 signups (Lezárás, Lemondás
+and Befejezés in the header's second line): every event tab (Áttekintés, Jelentkezők, Roster, Buffok, Infó /
+Taktika), the main tabs (Roster, Taktikák, Beállítások), the event form, and the header of a closed event
+(Újranyitás). The header's second line of actions starts right of "10 fő".
+0.12.8, the look of the design: icons on the event tabs and the life actions (Lezárás with a lock), the Jelentkezők
+tab's role summary with an icon per role and Összesen and separators between them, evenly spread; its add panel
+titled "Jelentkezés" with wider role and status buttons, evenly spaced; the list's header with an icon per column,
+a class icon before each name, the role's icon, a check mark before "Jön", striped rows; the sidebar's sync line with
+a check mark when synced, Újraszinkronizálás with a refresh icon.
+Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
+"""
+from pathlib import Path
+import ast
+import struct
+import sys
+
+try:
+    from lupa import lua51
+except ImportError:
+    sys.exit('FAIL: needs lupa (Lua 5.1 for Python). Run: uv run --with lupa python tools/check_raid_layout.py')
+
+root = Path(__file__).resolve().parents[1]
+ADDON = root / 'KodoTimes'
+
+
+def assigned(script, name):
+    return next(node.value for node in ast.parse((root / 'tools' / script).read_text(encoding='utf-8')).body
+                if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', None) == name)
+
+
+STUBS = assigned('check_volume.py', 'STUBS').value
+RAID_STUBS = assigned('check_raid_data.py', 'RAID_STUBS').value
+FILES = [line.strip() for line in (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8').splitlines()
+         if line.strip() and not line.startswith('#')]
+FONTS = ['Marcellus-Regular.ttf', 'Barlow-Regular.ttf', 'Barlow-SemiBold.ttf']
+
+
+def advance_widths(data):
+    """{code point: advance width in em} of a TrueType font: its cmap (formats 4 and 12), hmtx, hhea and head."""
+    tables = {}
+    for i in range(struct.unpack_from('>H', data, 4)[0]):
+        tag, _, offset, length = struct.unpack_from('>4sIII', data, 12 + 16 * i)
+        tables[tag] = offset
+    units = struct.unpack_from('>H', data, tables[b'head'] + 18)[0]
+    metrics = struct.unpack_from('>H', data, tables[b'hhea'] + 34)[0]
+    advances = [struct.unpack_from('>H', data, tables[b'hmtx'] + 4 * i)[0] for i in range(metrics)]
+    base = tables[b'cmap']
+    glyphs = {}
+    for i in range(struct.unpack_from('>H', data, base + 2)[0]):
+        platform, encoding, offset = struct.unpack_from('>HHI', data, base + 4 + 8 * i)
+        if platform not in (0, 3):
+            continue
+        sub = base + offset
+        fmt = struct.unpack_from('>H', data, sub)[0]
+        if fmt == 4:
+            segs = struct.unpack_from('>H', data, sub + 6)[0] // 2
+            ends = struct.unpack_from(f'>{segs}H', data, sub + 14)
+            starts = struct.unpack_from(f'>{segs}H', data, sub + 16 + 2 * segs)
+            deltas = struct.unpack_from(f'>{segs}h', data, sub + 16 + 4 * segs)
+            ro_at = sub + 16 + 6 * segs
+            ranges = struct.unpack_from(f'>{segs}H', data, ro_at)
+            for s in range(segs):
+                for cp in range(starts[s], ends[s] + 1):
+                    if cp == 0xFFFF:
+                        continue
+                    if ranges[s] == 0:
+                        gid = (cp + deltas[s]) & 0xFFFF
+                    else:
+                        at = ro_at + 2 * s + ranges[s] + 2 * (cp - starts[s])
+                        gid = struct.unpack_from('>H', data, at)[0]
+                        gid = (gid + deltas[s]) & 0xFFFF if gid else 0
+                    if gid:
+                        glyphs.setdefault(cp, gid)
+        elif fmt == 12:
+            for g in range(struct.unpack_from('>I', data, sub + 12)[0]):
+                start, end, gid = struct.unpack_from('>III', data, sub + 16 + 12 * g)
+                for cp in range(start, end + 1):
+                    glyphs.setdefault(cp, gid + cp - start)
+    return {cp: advances[min(gid, metrics - 1)] / units for cp, gid in glyphs.items()}
+
+
+# The layout: fonts, justification, wrap, all points and layers remembered; regions placed on a 1920 x 1080 screen
+LAYOUT = r'''
+FONT_W = FONT_W or {}
+RAID_CLASS_COLORS = {
+    WARRIOR = { r = 0.78, g = 0.61, b = 0.43 }, PALADIN = { r = 0.96, g = 0.55, b = 0.73 },
+    HUNTER = { r = 0.67, g = 0.83, b = 0.45 }, ROGUE = { r = 1, g = 0.96, b = 0.41 },
+    PRIEST = { r = 1, g = 1, b = 1 }, SHAMAN = { r = 0, g = 0.44, b = 0.87 }, MAGE = { r = 0.25, g = 0.78, b = 0.92 },
+    WARLOCK = { r = 0.53, g = 0.53, b = 0.93 }, DRUID = { r = 1, g = 0.49, b = 0.04 },
+}
+function GetGuildRosterInfo(i)
+    local m = roster[i]
+    if m then return m[1], "Rang", m[2], m[4] or 60, "Class", "Zone", "", "", true, 0, m[3] or "WARRIOR" end
+end
+
+-- the width of a text in a font (a path ending in one of the bundled TTF files) at a size; WoW's escapes left out
+function Measure(path, size, text)
+    local file = tostring(path or ""):match("([^\\/]+)$") or ""
+    local w = FONT_W[file] or FONT_W["Barlow-Regular.ttf"] or {}
+    text = tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("||", "|")
+    local sum = 0
+    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        local cp, n = ch:byte(1), #ch
+        if n == 2 then cp = (cp % 32) * 64 + ch:byte(2) % 64
+        elseif n == 3 then cp = (cp % 16) * 4096 + (ch:byte(2) % 64) * 64 + ch:byte(3) % 64
+        elseif n == 4 then cp = (cp % 8) * 262144 + (ch:byte(2) % 64) * 4096 + (ch:byte(3) % 64) * 64 + ch:byte(4) % 64 end
+        sum = sum + (w[cp] or 0.55)
+    end
+    return sum * (size or 12) * (FONT_SCALE or 1)
+end
+
+local function Patch(r, layer)
+    r.__layer = layer
+    r.SetAllPoints = function(self, rel)
+        rel = rel or self.__parent
+        self.__points = { { "TOPLEFT", rel, "TOPLEFT", 0, 0 }, { "BOTTOMRIGHT", rel, "BOTTOMRIGHT", 0, 0 } }
+    end
+    r.SetFont = function(self, path, size) self.__font, self.__size = path, size; return true end
+    r.GetFont = function(self) return self.__font, self.__size end
+    r.SetJustifyH = function(self, j) self.__justifyH = j end
+    r.SetJustifyV = function(self, j) self.__justifyV = j end
+    r.SetWordWrap = function(self, on) self.__wrap = on and true or false end
+    r.SetClipsChildren = function(self, on) self.__clips = on and true or false end
+    r.GetStringWidth = function(self) return Measure(self.__font, self.__size, self.__text) end
+    r.GetObjectType = function(self) return self.__kind end
+    -- as WoW: an anchored region's size is where its points put it
+    r.GetWidth = function(self)
+        cache = {}
+        local l, _, rt = Rect(self)
+        return l and rt - l or self.__w
+    end
+    r.GetHeight = function(self)
+        cache = {}
+        local l, b, _, t = Rect(self)
+        return l and t - b or self.__h
+    end
+    -- a scroll child hangs from its scroll frame's top left (scrolled up by the vertical scroll)
+    r.SetScrollChild = function(self, child)
+        self.__child = child
+        child.__points = { { "TOPLEFT", self, "TOPLEFT", 0, 0 } }
+    end
+    r.SetVerticalScroll = function(self, v)
+        self.__scroll = v
+        if self.__child then self.__child.__points = { { "TOPLEFT", self, "TOPLEFT", 0, v } } end
+    end
+    r.GetVerticalScroll = function(self) return self.__scroll or 0 end
+    local createFontString, createTexture = r.CreateFontString, r.CreateTexture
+    if createFontString then
+        r.CreateFontString = function(self, name, fsLayer, ...)
+            local fs = createFontString(self, name, fsLayer, ...)
+            fs.__kind = "FontString"
+            return Patch(fs, fsLayer or "ARTWORK")
+        end
+    end
+    if createTexture then
+        r.CreateTexture = function(self, name, texLayer, ...)
+            local t = createTexture(self, name, texLayer, ...)
+            t.__kind = "Texture"
+            local setTexture = t.SetTexture
+            t.SetTexture = function(s, path) setTexture(s, path) end
+            return Patch(t, texLayer or "ARTWORK")
+        end
+    end
+    return r
+end
+local layoutCreateFrame = CreateFrame
+function CreateFrame(kind, ...)
+    local f = layoutCreateFrame(kind, ...)
+    f.__kind = kind
+    return Patch(f)
+end
+
+SCREEN_W, SCREEN_H = 1920, 1080
+cache = {}
+SLOTS = { "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }
+local function H(point) return point:find("LEFT") and "L" or point:find("RIGHT") and "R" or "C" end
+local function V(point) return point:find("TOP") and "T" or point:find("BOTTOM") and "B" or "C" end
+
+-- the text's lines and its width: wrapped into the box's width, or cut at it
+local function TextSize(r, boxW)
+    local tw, lines = r:GetStringWidth(), 1
+    if boxW and boxW > 0 and tw > boxW then
+        if r.__wrap then lines = math.ceil(tw / boxW) end
+        tw = boxW
+    end
+    return tw, lines
+end
+
+-- left, bottom, right, top of a region on the screen; nil when it is not anchored (up to the screen)
+function Rect(r, depth)
+    if r == nil then return nil end
+    if rawequal(r, UIParent) then return 0, 0, SCREEN_W, SCREEN_H end
+    if cache[r] then return unpack(cache[r]) end
+    depth = (depth or 0) + 1
+    if depth > 60 or type(r) ~= "table" or not rawget(r, "__points") or #r.__points == 0 then return nil end
+    -- as WoW: one anchor per point (set again, it replaces the old one); two anchors giving the same edge or centre
+    -- (LEFT and RIGHT both give the vertical centre) - the first in SLOTS order counts
+    local byPoint = {}
+    for _, p in ipairs(r.__points) do byPoint[p[1]] = p end
+    local x, y = {}, {}
+    for _, slot in ipairs(SLOTS) do
+        local p = byPoint[slot]
+        if p then
+        local point, rel, relPoint, ox, oy = p[1], p[2], p[3], p[4], p[5]
+        if type(rel) == "number" then rel, relPoint, ox, oy = nil, nil, rel, relPoint
+        elseif type(relPoint) == "number" then relPoint, ox, oy = nil, relPoint, ox end
+        if type(rel) == "string" then rel = _G[rel] end
+        rel = rel or r.__parent
+        relPoint = relPoint or point
+        local l, b, rt, t = Rect(rel, depth)
+        if not l then return nil end
+        local h, v = H(relPoint), V(relPoint)
+        local ax = (h == "L" and l) or (h == "R" and rt) or (l + rt) / 2
+        local ay = (v == "T" and t) or (v == "B" and b) or (b + t) / 2
+        x[H(point)] = x[H(point)] or ax + (ox or 0)
+        y[V(point)] = y[V(point)] or ay + (oy or 0)
+        end
+    end
+    local fs = r.__kind == "FontString"
+    local w = (x.L and x.R) and (x.R - x.L) or (r.__w or 0)
+    local lines = 1
+    if fs and not (x.L and x.R) and w == 0 then w = r:GetStringWidth() end
+    if fs then local _; _, lines = TextSize(r, w) end
+    local h = (y.T and y.B) and (y.T - y.B) or (r.__h or 0)
+    if fs and not (y.T and y.B) and h == 0 then h = (r.__size or 12) * lines end
+    local L = x.L or (x.R and x.R - w) or (x.C and x.C - w / 2)
+    local T = y.T or (y.B and y.B + h) or (y.C and y.C + h / 2)
+    if not L or not T then return nil end
+    cache[r] = { L, T - h, L + w, T }
+    return L, T - h, L + w, T
+end
+
+-- what is seen of a region: cut by the scroll frames above it (nil when nothing is)
+local function Clip(r, l, b, rt, t)
+    local p = r.__parent
+    while l and type(p) == "table" and not rawequal(p, UIParent) do
+        if p.__kind == "ScrollFrame" then
+            local pl, pb, pr, pt = Rect(p)
+            if pl then
+                l, b, rt, t = math.max(l, pl), math.max(b, pb), math.min(rt, pr), math.min(t, pt)
+                if rt - l < 1 or t - b < 1 then return nil end
+            end
+        end
+        p = rawget(p, "__parent")
+    end
+    return l, b, rt, t
+end
+
+-- where a font string's text is drawn: its box narrowed to the text (justified), its lines from the top or middle
+function Ink(r)
+    local l, b, rt, t = Rect(r)
+    if not l then return nil end
+    if r.__kind ~= "FontString" then return Clip(r, l, b, rt, t) end
+    local tw, lines = TextSize(r, rt - l)
+    local j = r.__justifyH or "CENTER"
+    if j == "LEFT" then rt = l + tw elseif j == "RIGHT" then l = rt - tw
+    else l = (l + rt - tw) / 2; rt = l + tw end
+    local th = math.min(t - b, (r.__size or 12) * lines)
+    if r.__justifyV == "TOP" then b = t - th
+    elseif r.__justifyV == "BOTTOM" then t = b + th
+    else b = (b + t - th) / 2; t = b + th end
+    return Clip(r, l, b, rt, t)
+end
+
+function Visible(r)
+    while type(r) == "table" do
+        if not rawget(r, "__shown") then return false end
+        if rawequal(r, KodoTimesRaidFrame) then return true end
+        r = rawget(r, "__parent")
+    end
+    return false
+end
+
+local function Text(r) return r.__text and tostring(r.__text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or "" end
+-- a control: a button, an edit box, a pill, a text, an icon (a game client texture above the background)
+function IsLeaf(r)
+    local k = r.__kind
+    if k == "Button" or k == "EditBox" then return true end
+    if k == "Frame" then return r.padX ~= nil end   -- ns.Pill
+    if k == "FontString" then return Text(r):match("%S") ~= nil end
+    if k == "Texture" then
+        local tex = r.__texture
+        return type(tex) == "string" and tex:find("^Interface\\") and not tex:find("AddOns") and not tex:find("WHITE8X8")
+            and r.__layer ~= "BACKGROUND" and r.__layer ~= "BORDER" and (r.__w or 0) > 0 and true or false
+    end
+    return false
+end
+-- what holds a control: the nearest button, edit box, pill or glass panel above it
+local function Holder(r)
+    local p = r.__parent
+    while type(p) == "table" and not rawequal(p, UIParent) do
+        if p.__kind == "Button" or p.__kind == "EditBox" or p.padX ~= nil or rawget(p, "glass") then return p end
+        if rawequal(p, KodoTimesRaidFrame) then return p end
+        p = p.__parent
+    end
+    return nil
+end
+function Above(a, b)   -- a holds b (is one of its parents)
+    local p = b.__parent
+    while type(p) == "table" do
+        if rawequal(p, a) then return true end
+        p = rawget(p, "__parent")
+    end
+    return false
+end
+
+-- a readable name: the global name, else the parent's name and the field holding it
+function NameOf(r, depth)
+    depth = depth or 0
+    if r.__name and type(r.__name) == "string" and r.__name:match("^KodoTimes") then return r.__name end
+    local p = r.__parent
+    if type(p) ~= "table" or depth > 8 then return "?" end
+    local key
+    for k, v in pairs(p) do if rawequal(v, r) and type(k) == "string" then key = k break end end
+    if not key then
+        for k, v in pairs(p) do
+            if type(v) == "table" and not rawequal(v, p.__parent) then
+                for k2, v2 in pairs(v) do if rawequal(v2, r) then key = tostring(k) .. "." .. tostring(k2) break end end
+            end
+            if key then break end
+        end
+    end
+    local text = r.__kind == "FontString" and ("'" .. Text(r) .. "'") or ""
+    return NameOf(p, depth + 1) .. "." .. (key or r.__kind or "?") .. text
+end
+
+-- every overlap and every control out of its holder among the visible controls of the window (or of root, a part
+-- of it)
+function Sweep(root)
+    cache = {}
+    local leaves = {}
+    for _, r in ipairs(frames) do
+        if type(r) == "table" and r.__kind and IsLeaf(r) and Visible(r) and Ink(r) and (not root or Above(root, r)) then
+            leaves[#leaves + 1] = r
+        end
+    end
+    local out = {}
+    local function Fmt(a, b, c, d) return string.format("(%d,%d %d,%d)", a, b, c, d) end
+    for _, r in ipairs(leaves) do
+        local h = Holder(r)
+        if h then
+            local l, b, rt, t = Ink(r)
+            local hl, hb, hr, ht = Rect(h)
+            if hl and (l < hl - 1 or rt > hr + 1 or b < hb - 1 or t > ht + 1) then
+                out[#out + 1] = "out of its holder: " .. NameOf(r) .. " " .. Fmt(l, b, rt, t) .. " in " .. NameOf(h)
+                    .. " " .. Fmt(hl, hb, hr, ht)
+            end
+        end
+    end
+    for i = 1, #leaves do
+        local a = leaves[i]
+        local al, ab, ar, at = Ink(a)
+        for j = i + 1, #leaves do
+            local b = leaves[j]
+            if not Above(a, b) and not Above(b, a) then
+                local bl, bb, br, bt = Ink(b)
+                if math.min(ar, br) - math.max(al, bl) > 1 and math.min(at, bt) - math.max(ab, bb) > 1 then
+                    out[#out + 1] = "overlap: " .. NameOf(a) .. " " .. Fmt(al, ab, ar, at) .. " and " .. NameOf(b) .. " "
+                        .. Fmt(bl, bb, br, bt)
+                end
+            end
+        end
+    end
+    return out
+end
+function Leaves()
+    cache = {}
+    local n = 0
+    for _, r in ipairs(frames) do
+        if type(r) == "table" and r.__kind and IsLeaf(r) and Visible(r) and Ink(r) then n = n + 1 end
+    end
+    return n
+end
+function Box(r) cache = {} return Ink(r) end
+'''
+
+ROSTER = [('Gm-Forever', 0, 'WARRIOR'), ('Tiszt-Forever', 1, 'PRIEST'), ('Tag-Forever', 4, 'MAGE'),
+          ('Mcimbty Kodorider-Forever', 4, 'WARRIOR'), ('Aravir Unkas-Forever', 4, 'DRUID'),
+          ('Lazarus-Forever', 4, 'PALADIN'), ('Suku-Forever', 4, 'PALADIN'), ('Burnout Lexo-Forever', 4, 'MAGE'),
+          ('Dragu Zakhaar-Forever', 4, 'WARLOCK'), ('Ferimihaly Pecás-Forever', 4, 'ROGUE'),
+          ('Windchaser Higgsbozon-Forever', 4, 'SHAMAN')]
+# who signs up to the event: the design's list
+SIGNUPS = [('Mcimbty Kodorider', 'TANK', '', 'PROTECTION'), ('Aravir Unkas', 'HEALER', '', 'RESTORATION'),
+           ('Lazarus', 'HEALER', 'Retriként is tudok jönni ha melee kell', 'HOLY'), ('Suku', 'HEALER', '', 'HOLY'),
+           ('Burnout Lexo', 'DPS', '180-220 AOE DPS', 'FIRE'), ('Dragu Zakhaar', 'DPS', '', 'DESTRUCTION'),
+           ('Ferimihaly Pecás', 'DPS', 'fosos', 'COMBAT'), ('Windchaser Higgsbozon', 'DPS', '', 'ELEMENTAL')]
+BASE = 1765000000
+START = BASE + 3 * 86400
+
+failures = []
+
+
+def check(cond, what):
+    if not cond:
+        failures.append(what)
+
+
+def to_lua(lua, v):
+    if isinstance(v, dict):
+        return lua.table_from({k: to_lua(lua, x) for k, x in v.items()})
+    if isinstance(v, (list, tuple)):
+        return lua.table_from([to_lua(lua, x) for x in v])
+    return v
+
+
+WIDTHS = {name: advance_widths((ADDON / 'Fonts' / name).read_bytes()) for name in FONTS}
+
+
+class Client:
+    def __init__(self, name, rank):
+        self.lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+        self.lua.execute(STUBS)
+        self.lua.execute(RAID_STUBS)
+        self.g = self.lua.globals()
+        self.g.FONT_W = to_lua(self.lua, {n: self.lua.table_from(w) for n, w in WIDTHS.items()})
+        self.lua.execute(LAYOUT)
+        self.g.myName, self.g.rankIndex = name, rank
+        self.g.SetRoster(to_lua(self.lua, [list(m) + [60] for m in ROSTER]))
+        for file in FILES:
+            self.g.LoadAddonFile((ADDON / file).read_text(encoding='utf-8'), file)
+        self.g.FireEvent('ADDON_LOADED', 'KodoTimes')
+        self.ns = self.g.NS
+
+    def event(self, **kw):
+        data = {'name': 'Első raid', 'raid': 'barrow', 'size': 10, 'start': START, 'deadline': START - 3600,
+                'end': START + 3 * 3600, 'invite': START - 15 * 60,
+                'targets': {'tank': 2, 'healer': 3, 'melee': 2, 'ranged': 3}, 'desc': 'Hozzatok consumable-t!',
+                'status': 'SignupsOpen'}
+        data.update(kw)
+        rec, errs = self.g.Try(self.ns.Raid.Save, 'event', None, to_lua(self.lua, data), None)
+        assert rec, dict(errs.items()) if errs else errs
+        return rec
+
+    def window(self):
+        f = self.g.KodoTimesRaidFrame
+        if f is None or not f['__shown']:
+            self.g.SlashCmdList.KODOTIMES('raid')
+        return self.g.KodoTimesRaidFrame
+
+    def click(self, name):
+        self.g.Click(self.g[name])
+
+    def open_event(self, eid, tab='overview'):
+        f = self.window()
+        self.click('KodoTimesRaidMainTab_raids')
+        self.click('KodoTimesRaidUpcomingHeader')
+        row = next(r for r in f.rows.values() if r.key == 'event:' + eid)
+        self.g.Click(row)
+        self.click('KodoTimesRaidEventTab_' + tab)
+        return f
+
+    def sweep(self, what, root=None):
+        problems = list(self.g.Sweep(root).values())
+        check(self.g.Leaves() > 20, f'{what}: only {self.g.Leaves()} controls found on the window')
+        for p in problems:
+            failures.append(f'{what}: {p}')
+        return problems
+
+    def box(self, region):
+        return self.g.Box(region)
+
+
+def sweep_all(c, eid, who):
+    for tab in ['overview', 'signups', 'roster', 'buffs', 'info']:
+        c.open_event(eid, tab)
+        c.sweep(f'{who}, {tab} tab')
+    for tab in ['roster', 'tactics', 'settings']:
+        c.click('KodoTimesRaidMainTab_' + tab)
+        c.sweep(f'{who}, main tab {tab}')
+    c.click('KodoTimesRaidMainTab_raids')
+
+
+class Guild:
+    """The GUILD addon channel: every message reaches every client, its sender too (as WoW echoes it)."""
+
+    def __init__(self, *clients):
+        self.clients, self.read = list(clients), {id(c): 0 for c in clients}
+
+    def run(self, seconds, step=0.25):
+        t = 0.0
+        while t < seconds - 1e-9:
+            for c in self.clients:
+                c.g.Advance(step)
+            moved = True
+            while moved:
+                moved = False
+                for c in self.clients:
+                    msgs = list(c.g.sent.values())[self.read[id(c)]:]
+                    self.read[id(c)] += len(msgs)
+                    for m in msgs:
+                        moved = True
+                        for d in self.clients:
+                            d.g.FireEvent('CHAT_MSG_ADDON', m.prefix, m.msg, m.chan, c.name + '-Forever')
+            t += step
+
+
+def texture(region):
+    return region['__texture'] if region is not None else None
+
+
+def shown(region):
+    return region is not None and bool(region['__shown'])
+
+
+# ---------------------------------------------------------------------------------------------------------------
+gm, tag = Client('Gm', 0), Client('Tag', 4)
+gm.name, tag.name = 'Gm', 'Tag'
+net = Guild(gm, tag)
+ev = gm.event()
+for name, role, note, spec in SIGNUPS:
+    rec, errs = gm.g.Try(gm.ns.RaidSignups.SubmitFor, ev.id, name, 'Attending', role, note, spec)
+    check(rec is not None, f'the signup of {name} was not saved: {errs and dict(errs.items())}')
+net.run(5)
+for c in (gm, tag):
+    c.ns.RaidSync.Resync()
+net.run(20)
+check(gm.ns.RaidSync.Status().state == 'synced' and len(list(tag.ns.RaidSignups.ForEvent(ev.id).values())) == 8,
+      f'the guild did not sync: {gm.ns.RaidSync.Status().state}, the member has '
+      f'{len(list(tag.ns.RaidSignups.ForEvent(ev.id).values()))} signups')
+f = gm.window()
+check((f.GetWidth(f), f.GetHeight(f)) == (920, 740), f'the window opens at {f.GetWidth(f)} x {f.GetHeight(f)}')
+ICONS = gm.ns.RaidUI.ICONS
+
+# the bug: the header's second line (Lezárás, Lemondás, Befejezés) starts right of "10 fő", in the same line
+gm.open_event(ev.id)
+hd = f.header
+row2 = [gm.g['KodoTimesRaidAction_' + a] for a in ('close', 'cancel', 'complete')]
+check(all(b['__shown'] for b in row2), 'an officer does not see Lezárás, Lemondás and Befejezés on a published event')
+size_box = gm.box(hd.size)
+left = min(gm.box(b)[0] for b in row2)
+check(hd.size.__text == '10 fő' and left >= size_box[2] + 8,
+      f'the second line of actions starts at x {left}, left of the end of {hd.size.__text!r} (x {size_box[2]})')
+check(not hd.wrapped and all(gm.box(b)[1] < size_box[1] < size_box[3] < gm.box(b)[3] for b in row2),
+      'in the default window the second line of actions is not next to the date and size')
+check(gm.box(hd.sizeIcon)[0] > gm.box(hd.when)[2], 'the size icon overlaps the date')
+# with 35 % wider text (the game's fallback font, say) the second line wraps under the date and size, the header
+# grows, and still nothing overlaps
+gm.g.FONT_SCALE = 1.35
+gm.open_event(ev.id)
+check(hd.wrapped and gm.g.Box(hd)[3] - gm.g.Box(hd)[1] > 96 and min(gm.box(b)[3] for b in row2) < gm.box(hd.size)[1],
+      'with wider text the second line of actions does not wrap under the date and size')
+gm.sweep('officer, wider text, the header', hd)
+gm.g.FONT_SCALE = 1
+gm.open_event(ev.id)
+check(not hd.wrapped and gm.g.Box(hd)[3] - gm.g.Box(hd)[1] == 96, 'the header does not go back to one line')
+
+sweep_all(gm, ev.id, 'officer')
+sweep_all(tag, ev.id, 'member')
+
+# a closed event: Újranyitás instead of Lezárás
+closed = gm.event(name='Lezárt raid', status='SignupsClosed')
+gm.open_event(closed.id)
+check(gm.g.KodoTimesRaidAction_reopen['__shown'], 'Újranyitás is not shown on a closed event')
+gm.sweep('officer, a closed event')
+# a long name: cut short before the status pill and Szerkesztés / Törlés
+long = gm.event(name='Nagyon hosszú nevű raid esemény a guild minden tagjának')
+gm.open_event(long.id)
+gm.sweep('officer, an event with a long name')
+# the event form
+gm.click('KodoTimesRaidNew')
+gm.sweep('officer, the event form')
+gm.click('KodoTimesRaidFormCancel')
+
+# ---------------------------------------------------------------------------------------------------------------
+# the look of the design
+gm.open_event(ev.id)
+for tab in ('overview', 'signups', 'roster', 'buffs', 'info'):
+    b = gm.g['KodoTimesRaidEventTab_' + tab]
+    check(b.icon is not None and shown(b.icon) and texture(b.icon) in ICONS.values(),
+          f'the {tab} event tab has no icon: {texture(b.icon)!r}')
+for tab in ('raids', 'roster', 'tactics', 'settings'):
+    b = gm.g['KodoTimesRaidMainTab_' + tab]
+    check(b.icon is not None and shown(b.icon), f'the {tab} main tab has no icon')
+for action, icon in (('edit', 'edit'), ('delete', 'delete'), ('close', 'lock')):
+    b = gm.g['KodoTimesRaidAction_' + action]
+    check(texture(b.icon) == ICONS[icon] and shown(b.icon), f'{b.label.__text} has the icon {texture(b.icon)!r}')
+check(texture(gm.g.KodoTimesRaidAction_reopen.icon) == ICONS['lock'], 'Újranyitás has no key icon')
+# the sidebar: a check mark before the sync state, the refresh arrows on Újraszinkronizálás
+check(f.syncText.__text == 'Szinkron: naprakész' and texture(f.syncIcon) == ICONS['check'] and shown(f.syncIcon)
+      and gm.box(f.syncIcon)[2] <= gm.box(f.syncText)[0], f'the sync line {f.syncText.__text!r} has the icon {texture(f.syncIcon)!r}')
+check(texture(gm.g.KodoTimesRaidResync.icon) == ICONS['refresh'], 'Újraszinkronizálás has no refresh icon')
+
+panel = gm.open_event(ev.id, 'signups').eventPanels.signups
+top = panel.summary
+xs = []
+for k, icon in (('tank', 'tank'), ('healer', 'healer'), ('dps', 'dps'), ('total', 'people')):
+    ib, cb = gm.box(top.icons[k]), gm.box(top.cells[k])
+    check(texture(top.icons[k]) == ICONS[icon] and ib[2] < cb[0], f'the {k} summary has no {icon} icon before it')
+    xs.append(ib[0])
+seps = [gm.box(top.seps[i]) for i in (2, 3, 4)]
+check(all(sb[2] - sb[0] <= 1 and sb[3] - sb[1] >= 16 for sb in seps), 'the role summary has no thin separators')
+check(all(xs[i] < seps[i][0] < xs[i + 1] for i in range(3)), 'the separators are not between the roles')
+steps = [xs[i + 1] - xs[i] for i in range(3)]
+check(max(steps) - min(steps) <= 1 and steps[0] > (gm.box(top)[2] - gm.box(top)[0]) / 5,
+      f'the role summary is not spread evenly over the panel: {steps}')
+add = panel.add
+check(add.title is not None and add.title.__text == 'Jelentkezés', 'the add panel is not titled Jelentkezés')
+for group, names in (('roles', ('TANK', 'HEALER', 'DPS')), ('statuses', ('Attending', 'Tentative', 'Declined'))):
+    boxes = [gm.box(add[group][n]) for n in names]
+    gaps = [boxes[i + 1][0] - boxes[i][2] for i in range(2)]
+    check(all(b[2] - b[0] >= 96 for b in boxes) and gaps[0] == gaps[1] and gaps[0] >= 8,
+          f'the add panel\'s {group} are {[b[2] - b[0] for b in boxes]} wide with gaps {gaps}')
+lst = panel.list
+for col, icon in (('name', 'people'), ('level', 'level'), ('role', 'rosterTab'), ('status', 'check'), ('note', 'note')):
+    ib, hb = gm.box(lst.headIcons[col]), gm.box(lst.head[col])
+    check(texture(lst.headIcons[col]) == ICONS[icon] and ib[2] <= hb[0], f'the {col} column\'s header has no icon')
+check([lst.head[c].__text for c in ('name', 'level', 'role', 'status', 'note')]
+      == ['Név', 'Szint', 'Szerep', 'Státusz', 'Megjegyzés'], 'the list\'s header is not Név, Szint, Szerep, Státusz, Megjegyzés')
+rows = [r for r in lst.rows.values() if shown(r)]
+check(len(rows) == 8, f'the list shows {len(rows)} rows, expected 8')
+CLASS = dict((n.split('-')[0], c) for n, _, c in ROSTER)
+ROLE_ICON = {'Tank': 'tank', 'Gyógyító': 'healer', 'DPS': 'dps'}
+for i, r in enumerate(rows):
+    name = r.name.__text
+    cl, nb = r['class'], gm.box(r.name)
+    check(shown(cl) and texture(cl) == ICONS['classes'] and cl['class'] == CLASS.get(name) and gm.box(cl)[2] <= nb[0],
+          f'{name}: no {CLASS.get(name)} class icon before the name')
+    check(shown(r.roleIcon) and texture(r.roleIcon) == ICONS[ROLE_ICON[r.role.__text]]
+          and gm.box(r.roleIcon)[2] <= gm.box(r.role)[0], f'{name}: no role icon before {r.role.__text!r}')
+    check(r.status.__text == 'Jön' and shown(r.statusIcon) and texture(r.statusIcon) == ICONS['check']
+          and gm.box(r.statusIcon)[2] <= gm.box(r.status)[0], f'{name}: no check mark before {r.status.__text!r}')
+    check(bool(shown(r.stripe)) == (i % 2 == 1), f'row {i + 1} ({name}) is striped: {shown(r.stripe)}')
+check([r.name.__text for r in rows][-1] == 'Windchaser Higgsbozon', 'the list is not in signup order')
+# a Talán has no check mark
+gm.g.Try(gm.ns.RaidSignups.SubmitFor, ev.id, 'Suku', 'Tentative', 'HEALER', '', 'HOLY')
+gm.open_event(ev.id, 'signups')
+suku = next(r for r in lst.rows.values() if shown(r) and r.name.__text == 'Suku')
+check(suku.status.__text == 'Talán' and not shown(suku.statusIcon), 'Talán has a check mark')
+
+if failures:
+    print('FAIL:')
+    for f_ in failures:
+        print('  -', f_)
+    sys.exit(1)
+print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or sticks out of its button or panel on '
+      'any event tab, main tab, the form, a closed event or an event with a long name; the header\'s second line of '
+      'actions (Lezárás, Lemondás, Befejezés) starts right of "10 fő" and wraps under it (the header taller) with '
+      'wider text; icons on the event and main tabs, Szerkesztés / Törlés / Lezárás / Újranyitás, the role summary '
+      '(Tank / Gyógyító / DPS / Összesen) spread evenly with separators, the add panel titled Jelentkezés with 96 px '
+      'roles and statuses evenly spaced, icons in the list\'s header, a class icon before each name, the role\'s icon, '
+      'a check mark before Jön only, striped rows; the sync line\'s check mark and Újraszinkronizálás\' refresh icon')

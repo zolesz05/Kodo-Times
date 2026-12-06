@@ -17,6 +17,8 @@
 -- the Jelentkezők list shows its icon before the name. A signup without one (older clients) is still valid.
 -- 0.12.7: an officer sees how many signups changed since they last opened an event's Jelentkezők tab ("+2" on the
 -- event's row, "Jelentkezők (N) · +2" on the tab): kept per character in KodoTimesChar.raidSignupsSeen, nothing synced.
+-- 0.12.8: the Jelentkezők tab as in the design: icons in the role summary (spread evenly, separators) and in the list
+-- (its header, the class before the name, the role, a check mark before "Jön", striped rows), the add panel titled.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format = string.format
@@ -113,6 +115,7 @@ local L = {
     -- 0.12.3: an officer adds a guild member on the Jelentkezők tab
     noRight = "Ehhez nincs jogosultságod.", typeName = "Írj be egy nevet.", notMember = "%s nem guildtag.",
     addName = "Név", add = "Hozzáadás", added = "Mentve: %s · %s · %s",
+    addTitle = "Jelentkezés",                           -- 0.12.8: the add panel's title
     -- 0.12.4: the withdrawn signups' header on the Jelentkezők tab
     withdrawn = "Lejelentkezett",
     lowLevel = "Csak 60-as karakter jelentkezhet.",   -- 0.12.5
@@ -608,47 +611,82 @@ UI.SetOverviewBar({ height = 104, build = BuildBar, show = ShowBar })
 ---------------------------------------------------------------------------
 -- The list: the active signups (Jön / Talán / Nem jön), then, if anyone withdrew, a "Lejelentkezett" header row and
 -- the withdrawn signups below it, greyed out in every cell (0.12.4)
-local ROWS, ROW_H = 12, 22
-local OFFICER_ROWS = 9   -- with the officer's add panel above the list (it fits the smallest window)
+local ROWS, ROW_H = 12, 24
+local OFFICER_ROWS = 9   -- with the officer's add panel above the list (when the list's height is not known yet)
+local LIST_TOP, LIST_BOTTOM = 32, 24   -- the header line above the rows, the "more" line under them
 local ADD_STATUSES = { "Attending", "Tentative", "Declined" }
 local STATUS_COLOR = { Attending = C.green, Tentative = C.loot, Declined = C.kill, Withdrawn = C.muted }
-local COLS = { { "name", 12, 150 }, { "level", 168, 40 }, { "role", 214, 80 }, { "status", 300, 90 }, { "note", 396 } }
-local SPEC_ICON = 16   -- 0.12.6: the spec's icon before the name (the name moves right by SPEC_ICON + 4)
+-- 0.12.8: the columns: key, x, width (the last one to the right edge), the header's icon. A cell's text starts after
+-- its icons: the class and spec icons before the name, the role's icon, a check mark before "Jön"
+local COLS = { { "name", 12, 200, ICONS.people }, { "level", 216, 46, ICONS.level }, { "role", 266, 104, ICONS.rosterTab },
+               { "status", 374, 92, ICONS.check }, { "note", 470, nil, ICONS.note } }
+local SPEC_ICON = 16   -- 0.12.6: the spec's icon before the name; 0.12.8: the class icon before it
+local CELL_ICON = 14   -- 0.12.8: the role's icon, the check mark before "Jön"
+local SHIFT = { name = 2 * (SPEC_ICON + 4), role = CELL_ICON + 4, status = CELL_ICON + 4 }
 local ADD_SPECS = 3    -- 0.12.6: the add panel's spec icons (every class has 3 specs)
+local SUMMARY_ICON = { tank = ICONS.tank, healer = ICONS.healer, dps = ICONS.dps, total = ICONS.people }
+
+-- a thin vertical line (the role summary's separators)
+local function VLine(parent, h)
+    local t = ns.Tex(parent, "ARTWORK", C.bronze, 0.35)
+    t:SetSize(1, h)
+    return t
+end
 
 local function BuildTab(panel)
+    -- 0.12.8, as in the design: each role (and Összesen) after its icon, the four spread evenly over the panel's width
+    -- with a thin line between them (Place, on every show and resize)
     local top = W.Panel(panel, L.summary)
     top:SetPoint("TOPLEFT"); top:SetPoint("TOPRIGHT"); top:SetHeight(72)
-    top.cells = {}
+    top.cells, top.icons, top.seps = {}, {}, {}
     local keys = { { "tank", L.roles.TANK }, { "healer", L.roles.HEALER }, { "dps", L.roles.DPS }, { "total", L.total } }
+    top.keys = keys
     for i, k in ipairs(keys) do
+        local icon = W.Icon(top, 18, SUMMARY_ICON[k[1]])
         local cell = ns.Font(top, "bold", 14, C.text)
-        cell:SetPoint("TOPLEFT", 14 + (i - 1) * 130, -38)
+        cell:SetPoint("LEFT", icon, "RIGHT", 8, 0)
         cell.label = k[2]
-        top.cells[k[1]] = cell
+        top.cells[k[1]], top.icons[k[1]] = cell, icon
+        if i > 1 then top.seps[i] = VLine(top, 22) end
     end
+    function top:Place()
+        local w = tonumber(self:GetWidth()) or 0
+        local cw = w > 0 and (w - 28) / #keys or 130
+        for i, k in ipairs(keys) do
+            local x = 14 + (i - 1) * cw
+            self.icons[k[1]]:ClearAllPoints()
+            self.icons[k[1]]:SetPoint("LEFT", self, "TOPLEFT", x, -48)
+            if self.seps[i] then
+                self.seps[i]:ClearAllPoints()
+                self.seps[i]:SetPoint("CENTER", self, "TOPLEFT", x - 14, -48)
+            end
+        end
+    end
+    top:SetScript("OnSizeChanged", function(self) self:Place() end)
+    top:Place()
     top.maybe = ns.Font(top, "body", 12, C.muted, "RIGHT")
     top.maybe:SetPoint("TOPRIGHT", -14, -12)
     panel.summary = top
 
     -- 0.12.3, officers only: a guild member's name, a role and a status, Hozzáadás (a signup in their name, or a
-    -- change of theirs). Shown by ShowTab.
-    local add = W.Panel(panel)
+    -- change of theirs). Shown by ShowTab. 0.12.8: titled Jelentkezés as in the design, the name, the roles (and the
+    -- specs) in the first line, the statuses, Hozzáadás and its message in the second, wider and evenly spaced
+    local add = W.Panel(panel, L.addTitle)
     add:SetPoint("TOPLEFT", top, "BOTTOMLEFT", 0, -10)
     add:SetPoint("TOPRIGHT", top, "BOTTOMRIGHT", 0, -10)
-    add:SetHeight(76)
+    add:SetHeight(108)
     local nameLabel = ns.Font(add, "label", 12, C.goldSoft)
-    nameLabel:SetPoint("TOPLEFT", 12, -16)
+    nameLabel:SetPoint("TOPLEFT", 14, -44)
     nameLabel:SetText(L.addName)
-    local edit = W.Edit(add, "KodoTimesRaidSignupAddName", 140, 26)
-    edit:SetPoint("TOPLEFT", 44, -10)
+    local edit = W.Edit(add, "KodoTimesRaidSignupAddName", 150, 26)
+    edit:SetPoint("TOPLEFT", 44, -38)
     edit:SetMaxLetters(48)
     add.name = edit
     add.roles, add.statuses = {}, {}
     local prev = edit
     for _, r in ipairs(S.ROLES) do
-        local b = W.Button(add, L.roles[r], 92, 26, "KodoTimesRaidSignupAddRole_" .. r, nil, ICONS[SUMMARY_KEY[r]])
-        b:SetPoint("LEFT", prev, "RIGHT", prev == edit and 10 or 6, 0)
+        local b = W.Button(add, L.roles[r], 96, 26, "KodoTimesRaidSignupAddRole_" .. r, nil, ICONS[SUMMARY_KEY[r]])
+        b:SetPoint("LEFT", prev, "RIGHT", prev == edit and 12 or 8, 0)
         b:SetScript("OnClick", function() add:Pick(r, add.status) end)
         add.roles[r], prev = b, b
     end
@@ -666,13 +704,13 @@ local function BuildTab(panel)
     end
     prev = nil
     for _, st in ipairs(ADD_STATUSES) do
-        local b = W.Button(add, L.status[st], 76, 26, "KodoTimesRaidSignupAddStatus_" .. st)
-        if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("TOPLEFT", 12, -42) end
+        local b = W.Button(add, L.status[st], 96, 26, "KodoTimesRaidSignupAddStatus_" .. st)
+        if prev then b:SetPoint("LEFT", prev, "RIGHT", 10, 0) else b:SetPoint("TOPLEFT", 12, -72) end
         b:SetScript("OnClick", function() add:Pick(add.role, st) end)
         add.statuses[st], prev = b, b
     end
-    local send = W.Button(add, L.add, 110, 26, "KodoTimesRaidSignupAdd", GREEN, ICONS.check)
-    send:SetPoint("LEFT", prev, "RIGHT", 12, 0)
+    local send = W.Button(add, L.add, 124, 26, "KodoTimesRaidSignupAdd", GREEN, ICONS.check)
+    send:SetPoint("LEFT", prev, "RIGHT", 14, 0)
     add.send = send
     add.msg = ns.Font(add, "body", 12, C.sub)
     add.msg:SetPoint("LEFT", send, "RIGHT", 12, 0)
@@ -739,35 +777,55 @@ local function BuildTab(panel)
     list:SetPoint("TOPLEFT", top, "BOTTOMLEFT", 0, -10)
     list:SetPoint("BOTTOMRIGHT")
     list.visible = ROWS
-    list.head = {}
+    -- 0.12.8: an icon before each column's name, a line under them
+    list.head, list.headIcons = {}, {}
     for _, col in ipairs(COLS) do
+        local icon = W.Icon(list, CELL_ICON, col[4])
+        icon:SetPoint("TOPLEFT", col[2], -11)
         local h = ns.Font(list, "label", 12, C.goldSoft)
-        h:SetPoint("TOPLEFT", col[2], -10)
+        h:SetPoint("LEFT", icon, "RIGHT", 5, 0)
         h:SetText(L.cols[col[1]])
-        list.head[col[1]] = h
+        list.head[col[1]], list.headIcons[col[1]] = h, icon
     end
+    list.rule = ns.Rule(list, C.bronze, 0.5)
+    list.rule:SetPoint("TOPLEFT", 10, -LIST_TOP + 2)
+    list.rule:SetPoint("TOPRIGHT", -10, -LIST_TOP + 2)
     list.rows = {}
     for i = 1, ROWS do
         local row = CreateFrame("Frame", nil, list)
         row:SetHeight(ROW_H)
-        row:SetPoint("TOPLEFT", 0, -30 - (i - 1) * ROW_H)
-        row:SetPoint("TOPRIGHT", 0, -30 - (i - 1) * ROW_H)
-        -- 0.12.6: the spec's icon, the name after it
+        row:SetPoint("TOPLEFT", 6, -LIST_TOP - (i - 1) * ROW_H)
+        row:SetPoint("TOPRIGHT", -6, -LIST_TOP - (i - 1) * ROW_H)
+        -- 0.12.8: every other row striped
+        row.stripe = ns.Tex(row, "BACKGROUND", C.bronze, 0.07)
+        row.stripe:SetAllPoints()
+        row.stripe:SetShown(i % 2 == 0)
+        -- 0.12.8: the class icon, then (0.12.6) the spec's icon, the name after them
+        row.class = W.Icon(row, SPEC_ICON, nil)
+        row.class:SetPoint("LEFT", COLS[1][2] - 6, 0)
+        row.class:Hide()
         row.spec = W.Icon(row, SPEC_ICON, nil)
-        row.spec:SetPoint("LEFT", COLS[1][2], 0)
+        row.spec:SetPoint("LEFT", COLS[1][2] - 6 + SPEC_ICON + 4, 0)
         row.spec:Hide()
+        -- 0.12.8: the role's icon, a check mark before "Jön"
+        row.roleIcon = W.Icon(row, CELL_ICON, nil)
+        row.roleIcon:SetPoint("LEFT", COLS[3][2] - 6, 0)
+        row.roleIcon:Hide()
+        row.statusIcon = W.Icon(row, CELL_ICON, ICONS.check)
+        row.statusIcon:SetPoint("LEFT", COLS[4][2] - 6, 0)
+        row.statusIcon:Hide()
         for _, col in ipairs(COLS) do
             local fs = ns.Font(row, col[1] == "name" and "bold" or "body", 13, C.text)
-            local shift = col[1] == "name" and SPEC_ICON + 4 or 0
-            fs:SetPoint("LEFT", col[2] + shift, 0)
-            if col[3] then fs:SetWidth(col[3] - 6 - shift) else fs:SetPoint("RIGHT", -12, 0) end
+            local shift = SHIFT[col[1]] or 0
+            fs:SetPoint("LEFT", col[2] - 6 + shift, 0)
+            if col[3] then fs:SetWidth(col[3] - 6 - shift) else fs:SetPoint("RIGHT", -6, 0) end
             row[col[1]] = fs
         end
         row:Hide()
         list.rows[i] = row
     end
     list.empty = ns.Font(list, "body", 13, C.muted)
-    list.empty:SetPoint("TOPLEFT", 14, -36)
+    list.empty:SetPoint("TOPLEFT", 14, -LIST_TOP - 6)
     list.empty:SetText(L.empty)
     list.more = ns.Font(list, "body", 11, C.muted, "RIGHT")
     list.more:SetPoint("BOTTOMRIGHT", -12, 8)
@@ -776,6 +834,17 @@ local function BuildTab(panel)
     list:SetScript("OnMouseWheel", function(self, delta)
         self.offset = self.offset - (delta > 0 and 3 or -3)
         self:Draw()
+    end)
+    -- 0.12.8: as many rows as fit between the header and the "more" line (up to ROWS); fallback while the list has no
+    -- height yet (not laid out)
+    function list:Fit(fallback)
+        local h = tonumber(self:GetHeight()) or 0
+        if h <= 0 then return fallback end
+        return math.max(1, math.min(ROWS, math.floor((h - LIST_TOP - LIST_BOTTOM) / ROW_H)))
+    end
+    list:SetScript("OnSizeChanged", function(self)
+        local n = self:Fit(self.visible)
+        if n ~= self.visible then self.visible = n; self:Draw() end
     end)
     function list:Draw()
         local items, n = self.items or {}, self.visible
@@ -789,6 +858,9 @@ local function BuildTab(panel)
                 row.name:SetTextColor(unpack(C.goldSoft))
                 for _, k in ipairs({ "level", "role", "status", "note" }) do row[k]:SetText("") end
                 row.spec:Hide()
+                row.class:Hide()
+                row.roleIcon:Hide()
+                row.statusIcon:Hide()
                 row:Show()
             elseif rec then
                 local d = rec.data
@@ -810,6 +882,18 @@ local function BuildTab(panel)
                     row.spec:SetAlpha(grey and 0.45 or 1)
                 end
                 row.spec:SetShown(icon ~= nil)
+                -- 0.12.8: the class icon before it, the role's icon, a check mark before "Jön"; greyed with the row
+                row.class:SetShown(W.SetClassIcon(row.class, d.class))
+                local roleIcon = ICONS[SUMMARY_KEY[d.role or ""] or ""]
+                if roleIcon then W.SetIcon(row.roleIcon, roleIcon) end
+                row.roleIcon:SetShown(roleIcon ~= nil)
+                row.statusIcon:SetShown(d.status == "Attending")
+                for _, t in ipairs({ row.class, row.roleIcon, row.statusIcon }) do
+                    if t.SetDesaturated then t:SetDesaturated(grey) end
+                    t:SetAlpha(grey and 0.45 or 1)
+                end
+                local check = grey and C.muted or C.green
+                row.statusIcon:SetVertexColor(check[1], check[2], check[3], 1)
                 if grey then
                     for _, k in ipairs({ "name", "level", "role", "status", "note" }) do
                         row[k]:SetTextColor(unpack(C.muted))
@@ -843,6 +927,7 @@ local function ShowTab(panel, ev)
         cells[k]:SetTextColor(unpack(r.want > 0 and r.have >= r.want and C.green or C.text))
     end
     cells.total:SetText(format("%s  %d / %d", cells.total.label, sum.have, sum.size))
+    panel.summary:Place()
     panel.summary.maybe:SetText(sum.tentative > 0 and format(L.maybe, sum.tentative) or "")
     local list, add = panel.list, panel.add
     if list.eventId ~= ev.id then
@@ -856,7 +941,7 @@ local function ShowTab(panel, ev)
     list:ClearAllPoints()
     list:SetPoint("TOPLEFT", officer and add or panel.summary, "BOTTOMLEFT", 0, -10)
     list:SetPoint("BOTTOMRIGHT")
-    list.visible = officer and OFFICER_ROWS or ROWS
+    list.visible = list:Fit(officer and OFFICER_ROWS or ROWS)
     if officer then
         local why = S.ClosedReason(ev)
         local open = why == nil
@@ -886,7 +971,7 @@ local function ShowTab(panel, ev)
 end
 
 -- 0.12.7: "Jelentkezők (N) · +K" for an officer while K signups changed unseen (136 px wide for that)
-UI.RegisterTab("event", { id = "signups", label = format(L.tab, 0), order = 20, width = 136,
+UI.RegisterTab("event", { id = "signups", label = format(L.tab, 0), order = 20, width = 136, icon = ICONS.signups,
     title = function(ev)
         local k = S.UnreadShown(ev)
         return format(L.tab, S.Count(ev.id)) .. (k > 0 and format(L.unread, k) or "")
