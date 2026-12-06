@@ -247,4 +247,5 @@ local function ShowTab(panel, ev)
     list:Draw()
 end
 
-UI.RegisterTab("event", { id = "buffs", label = L.tab, order = 40, build = BuildTab, show = ShowTab })
+UI.RegisterTab("event", { id = "buffs", label = L.tab, order = 40, icon = UI.ICONS.buffs, build = BuildTab,
+    show = ShowTab })

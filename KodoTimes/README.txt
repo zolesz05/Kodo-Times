@@ -1,4 +1,4 @@
-Kodo Times 0.12.7 - WoW Forever (Interface 16001)
+Kodo Times 0.12.8 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -123,6 +123,10 @@ RAID MANAGEMENT (0.11.0)
     nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető). A név
     előtt a választott spec ikonja (0.12.6; spec nélkül üres). A visszavonók (0.12.4) a lista alján, külön
     "Lejelentkezett" fejléc alatt állnak, a soruk végig szürke (a spec ikonja is).
+    Kinézet (0.12.8): a role-összesítőben minden szerep (és az Összesen) ikonnal, egyenletesen elosztva, vékony
+    elválasztókkal; a lista fejlécében oszloponként ikon, a sorokban a név előtt a class ikonja (utána a spec ikonja),
+    a szerep előtt a szerep ikonja, a "Jön" előtt pipa, a sorok csíkozva. Az officer felvevő doboza "Jelentkezés"
+    címet kapott, a szerep- és státuszgombok szélesebbek és egyenlő közökkel állnak.
     Officer felvétele (0.12.3): az officer a fülön egy guildtag nevét beírva (kétrészes névnél elég az első rész),
     szerepet (Tank / Gyógyító / DPS) és státuszt (Jön / Talán / Nem jön) választva, Hozzáadás-sal felveszi vagy
     módosítja a tag jelentkezését (például aki chatben vagy Discordon szólt). A class és a szint a guild rosterből jön;
@@ -233,6 +237,17 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
     6. Ha a GM egy rosteren is szerepel: a Beosztva / Tartalék jelvény és a "+1" egymás mellett látszik.
     7. /reload után a nullázott esemény jelvény nélkül marad; a következő változás után "+1".
     8. Vázlaton és befejezett (Korábbi raidek) eseményen nincs jelvény, a fül címe csak "Jelentkezők (N)".
+  Az esemény fejléce és a kinézet (0.12.8; GM, alapméretű ablak, egy publikált 10 fős esemény néhány jelentkezővel):
+    1. Raidek fül, az esemény kiválasztva: a dátum és a "10 fő" teljesen olvasható, a Lezárás (kulcs ikonnal), a
+       Lemondás és a Befejezés tőlük jobbra, egy sorban áll, semmit nem takar. Az ablakot keskenyebbre húzva sem
+       takarnak: ha nem férnek el, a fejléc magasabb lesz, és a gombsor a dátum alá kerül.
+    2. Az esemény fülei (Áttekintés, Jelentkezők, Roster, Buffok, Infó / Taktika) ikonnal, a sor teljes szélességében.
+    3. Jelentkezők fül: a role-összesítő Tank / Gyógyító / DPS / Összesen ikonnal és elválasztókkal; alatta a
+       "Jelentkezés" doboz; a listában fejlécikonok, class ikon a név előtt, szerepikon, pipa a "Jön" előtt, csíkos
+       sorok. Egy hosszú nevű esemény címe "..."-tal rövidül, nem lóg a Szerkesztés / Törlés gombra.
+    4. Bal lent: szinkron után zöld pipa a "Szinkron: naprakész" előtt, az Újraszinkronizálás gombon frissítés ikon.
+    5. Roster, Taktikák, Beállítások és az Új raid esemény űrlap: semmi nem lóg ki és nem takar mást (a Roster fülön a
+       Mentés gomb nem ér az átméretező sarokra, az űrlapon a dátum-minta és az "összesen" az ablakon belül van).
   GM és Officer (rangbeállítás és az esemény életútja, 0.11.2; egy GM és egy rank 1-es tag két gépen):
     1. Beállítások fül a rank 1-es tagnál: a rangok listája szürke, nem kattintható, alatta "Csak a Guild Master
        módosíthatja". Nincs Új raid esemény gomb.
@@ -502,3 +517,11 @@ TUDNIVALÓK
         megjegyzéscsere, a saját és a magad által felvett jelentkezés nem számít. Karakterenként mentve
         (KodoTimesChar), új karakteren és az első szinkronig a meglévő jelentkezések nem olvasatlanok. Tagoknak,
         vázlatnál és elmúlt eseménynél nincs számláló; felugró hír és chatsor sincs.
+0.12.8: A raid ablak fejléce és kinézete: az esemény fejlécében a Lezárás / Lemondás / Befejezés sor nem takarja
+        többé a dátumot és a létszámot ("10 fő"): a gombok olyan szélesek, mint a feliratuk, és ha nem férnek el
+        mellettük, a fejléc magasabb lesz, és a sor a dátum alá kerül; a túl hosszú eseménynév "..."-tal rövidül.
+        Ikonok az esemény fülein, a Lezárás / Újranyitás gombon, a Jelentkezők fül role-összesítőjében (elválasztókkal,
+        egyenletesen elosztva), a lista fejlécében és soraiban (class ikon, szerepikon, pipa a "Jön" előtt, csíkos
+        sorok), a szinkron soron és az Újraszinkronizálás gombon; az officer felvevő doboza "Jelentkezés" címet és
+        szélesebb gombokat kapott. Átfedések javítva: a Roster fül Mentés gombja és az átméretező sarok, az űrlap
+        dátum-mintája és "összesen" sora (kilógtak az alapméretű ablakból).

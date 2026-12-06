@@ -937,9 +937,11 @@ net.run(3)
 panel = signups_tab(gm, sid)
 rows = {r.name.__text: r for r in panel.list.rows.values() if r.__shown}
 check(list(rows) == ['Sok7', 'Sok1', 'Sok8', 'Uj', 'Lejelentkezett', 'Tag'], f'the list shows {list(rows)}')
-ICON_AT = ('LEFT', 12, 0)
-check(all(r.spec.GetPoint(r.spec, 1) == ICON_AT and r.name.GetPoint(r.name, 1) == ('LEFT', 32, 0) for r in rows.values()),
-      'the spec icon is not before the name')
+# 0.12.8: the class icon first (tools/check_raid_layout.py checks it), the spec's icon right after it, then the name
+CLASS_AT, ICON_AT, NAME_AT = ('LEFT', 6, 0), ('LEFT', 26, 0), ('LEFT', 46, 0)
+check(all(r['class'].GetPoint(r['class'], 1) == CLASS_AT and r.spec.GetPoint(r.spec, 1) == ICON_AT
+          and r.name.GetPoint(r.name, 1) == NAME_AT for r in rows.values()),
+      'the spec icon is not between the class icon and the name')
 for name, icon in (('Sok7', PROT_WARRIOR), ('Uj', S.SpecIcon('MAGE', 'ARCANE')), ('Sok8', S.SpecIcon('PRIEST', 'HOLY'))):
     r = rows[name]
     check(r.spec.__shown and r.spec.__texture == icon and r.spec.__alpha == 1,

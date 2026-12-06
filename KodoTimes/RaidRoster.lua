@@ -597,7 +597,7 @@ local function BuildTab(panel)
         tools.teams[t] = b
     end
     local save = W.Button(tools, L.save, 90, 26, "KodoTimesRaidRosterSave", C.horde)
-    save:SetPoint("BOTTOMRIGHT", -4, 2)
+    save:SetPoint("BOTTOMRIGHT", -16, 2)   -- 0.12.8: clear of the window's resize grip
     save:SetScript("OnClick", function() panel:Save() end)
     local revert = W.Button(tools, L.revert, 80, 26, "KodoTimesRaidRosterRevert")
     revert:SetPoint("RIGHT", save, "LEFT", -6, 0)
@@ -797,7 +797,7 @@ local function TabTitle(ev)
 end
 
 UI.RegisterTab("event", { id = "roster", label = format(L.tab, 0, 0), order = 30, title = TabTitle,
-    build = BuildTab, show = ShowTab })
+    icon = UI.ICONS.rosterTab, build = BuildTab, show = ShowTab })
 
 ---------------------------------------------------------------------------
 -- The Roster main tab: the selected event's (or the next published one's) teams and reserve, read only
