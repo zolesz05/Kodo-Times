@@ -166,21 +166,41 @@ function SliceMixin:Fit(region, r, out)
     return self
 end
 
-function ns.Slice(parent, file, frac, layer, sub)
+-- box (optional): the part of the texture to slice, { left, right, top, bottom } (0.13.0: a cell of the raid_* materials)
+function ns.Slice(parent, file, frac, layer, sub, box)
     local s = {}
-    local cuts = { 0, frac, 1 - frac, 1 }
+    local l, r, top, bottom = 0, 1, 0, 1
+    if box then l, r, top, bottom = box[1], box[2], box[3], box[4] end
+    local u = { l, l + (r - l) * frac, r - (r - l) * frac, r }
+    local v = { top, top + (bottom - top) * frac, bottom - (bottom - top) * frac, bottom }
     for i, d in ipairs(SLICE) do
         local t = parent:CreateTexture(nil, layer or "BACKGROUND", nil, sub)
         t:SetTexture(ns.TEX(file))
-        t:SetTexCoord(cuts[d[2] + 1], cuts[d[3] + 1], cuts[d[4] + 1], cuts[d[5] + 1])
+        t:SetTexCoord(u[d[2] + 1], u[d[3] + 1], v[d[4] + 1], v[d[5] + 1])
         s[i] = t
     end
     for k, v in pairs(SliceMixin) do s[k] = v end
     return s
 end
 
+-- 0.13.0: the Raid Management window's material, drawn by tools/make_raid_textures.py. raid_panel, raid_button and
+-- raid_inset are two cells side by side: the body (left, white to grey, tinted with the fill colour: the relief of a
+-- panel, a raised button, a sunken edit field) and its light (right, added in the edge colour: the lit rim, the gloss,
+-- the grain). Their corner is round.tga's, so roundline fits them. raid_frame is the window's ornate frame (bronze,
+-- its own colours, 32 px corners for a 16 px radius), raid_header the mountains behind the header (a plain texture).
+ns.RAID_TEX = { panel = "raid_panel", button = "raid_button", inset = "raid_inset", frame = "raid_frame",
+                header = "raid_header" }
+local RAID_CELLS = { body = { 0, 0.5, 0, 1 }, light = { 0.5, 1, 0, 1 } }
+-- a 9-slice of a raid_* texture: kind = panel / button / inset with cell = "body" or "light", or kind = "frame"
+function ns.RaidSlice(parent, kind, cell, layer, sub)
+    return ns.Slice(parent, ns.RAID_TEX[kind], 0.25, layer, sub, cell and RAID_CELLS[cell] or nil)
+end
+
 -- Glass panel: translucent navy fill, thin light edge, soft shadow, faint top sheen.
 -- opts: radius, alpha, edge (edge alpha), shadow (bool), tint (colour of the fill)
+-- 0.13.0: material = "panel" / "button" / "inset" (the raid window only): the fill is that raid_* body instead of
+-- round, and g.light adds its light in lightColor (default the edge colour) at light (alpha, default 0.3). Without a
+-- material nothing changes: round, roundline and shadow as before.
 function ns.Glass(f, opts)
     opts = opts or {}
     local r = opts.radius or 14
@@ -189,7 +209,15 @@ function ns.Glass(f, opts)
         g.shadow = ns.Slice(f, "shadow", 0.5, "BACKGROUND", -8):Fit(f, r + 18, 18)
         g.shadow:SetColor({ 0, 0, 0 }, 0.45)
     end
-    g.fill = ns.Slice(f, "round", 0.25, "BACKGROUND", -7):Fit(f, r)
+    if opts.material then
+        g.material = opts.material
+        g.fill = ns.RaidSlice(f, opts.material, "body", "BACKGROUND", -7):Fit(f, r)
+        g.light = ns.RaidSlice(f, opts.material, "light", "BACKGROUND", -6):Fit(f, r)
+        g.light:SetBlendMode("ADD")
+        g.light:SetColor(opts.lightColor or opts.edgeColor or C.edge, opts.light or 0.3)
+    else
+        g.fill = ns.Slice(f, "round", 0.25, "BACKGROUND", -7):Fit(f, r)
+    end
     g.fill:SetColor(opts.tint or C.glass, opts.alpha or 0.72)
     g.line = ns.Slice(f, "roundline", 0.25, "BORDER", -7):Fit(f, r)
     g.line:SetColor(opts.edgeColor or C.edge, opts.edge or 0.28)
@@ -199,6 +227,7 @@ function ns.Glass(f, opts)
     ns.Grad(g.sheen, "HORIZONTAL", { 1, 1, 1 }, 0.02, { 1, 1, 1 }, 0.1)
     function g:SetShown(v)
         if self.shadow then self.shadow:SetShown(v) end
+        if self.light then self.light:SetShown(v) end
         self.fill:SetShown(v); self.line:SetShown(v); self.sheen:SetShown(v)
     end
     return g

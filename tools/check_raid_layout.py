@@ -1,4 +1,4 @@
-"""Check the Raid Management window's layout (0.12.8): nothing overlaps or sticks out at the default 920 x 740 size.
+"""Check the Raid Management window's layout (0.12.8): nothing overlaps or sticks out at 920 x 740 (0.13.0: and 880 x 680).
 
 The addon runs in Lua 5.1 with the stub WoW API of tools/check_raid_data.py; the stub frames remember their points
 and sizes, and this check adds what a layout needs: SetAllPoints, the font and size of a font string (its width is
@@ -19,6 +19,16 @@ a check mark when synced, Újraszinkronizálás with a refresh icon.
 0.12.11: the form with Raidek száma shown (right of the size buttons), and events of 2 raids with a roster swept as
 officer and member: 10 x 2 (Áttekintés with the A and B raid's buffs, Roster with the A raid and B raid headings,
 Buffok, the Roster main tab) and 20 x 2's Roster tab with A1-B4, Tartalék, Eltávolítás and Mentés in its rows.
+0.13.0, the material: the stub textures remember their texture coordinates and blend mode. UI.Widgets.Button's fill is
+raid_button (Panel raid_panel, Edit raid_inset, Glass raid_panel: the body cell, the light cell added over it), the
+window's frame raid_frame (and the confirmation's), the header's background raid_header behind its gradient, every
+raid_* texture on a background layer; ns.Glass without a material is round / roundline / shadow. A button lights up
+gold on hover, goes darker with its label (and icon) 1 px lower while pressed and back when let go, a Hamarosan one
+does neither; the active main tab stays Horde red, the active event tab gold. Everything is swept again at the
+smallest window, 880 x 680 (every OnSizeChanged run, as WoW does): officer and member, every event tab, the main
+tabs, a closed event, a long name, the form (with Raidek száma), 10 x 2 and 20 x 2. There the form is narrower (the
+description, 160 / 140 / 100 px buttons, the date hint under Kezdés) and the Buffok list shows 12 rows, at 920 x 740
+as before (13). A frame that clips its children (SetClipsChildren: the Áttekintés blocks) cuts what is seen of them.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
 """
 from pathlib import Path
@@ -165,11 +175,14 @@ local function Patch(r, layer)
         end
     end
     if createTexture then
-        r.CreateTexture = function(self, name, texLayer, ...)
-            local t = createTexture(self, name, texLayer, ...)
-            t.__kind = "Texture"
+        r.CreateTexture = function(self, name, texLayer, template, sub)
+            local t = createTexture(self, name, texLayer, template, sub)
+            t.__kind, t.__sub = "Texture", sub or 0
             local setTexture = t.SetTexture
             t.SetTexture = function(s, path) setTexture(s, path) end
+            -- 0.13.0: which part of the texture (a raid_* cell) and how it is blended (the material's light: ADD)
+            t.SetTexCoord = function(s, l, r, top, bottom) s.__coords = { l, r, top, bottom } end
+            t.SetBlendMode = function(s, mode) s.__blend = mode end
             return Patch(t, texLayer or "ARTWORK")
         end
     end
@@ -242,11 +255,12 @@ function Rect(r, depth)
     return L, T - h, L + w, T
 end
 
--- what is seen of a region: cut by the scroll frames above it (nil when nothing is)
+-- what is seen of a region: cut by the scroll frames above it, and (0.13.0) by the frames that clip their children
+-- (SetClipsChildren: the Áttekintés blocks of a small window cut off what does not fit); nil when nothing is
 local function Clip(r, l, b, rt, t)
     local p = r.__parent
     while l and type(p) == "table" and not rawequal(p, UIParent) do
-        if p.__kind == "ScrollFrame" then
+        if p.__kind == "ScrollFrame" or rawget(p, "__clips") then
             local pl, pb, pr, pt = Rect(p)
             if pl then
                 l, b, rt, t = math.max(l, pl), math.max(b, pb), math.min(rt, pr), math.min(t, pt)
@@ -679,6 +693,185 @@ gm.open_event(ev.id, 'signups')
 suku = next(r for r in lst.rows.values() if shown(r) and r.name.__text == 'Suku')
 check(suku.status.__text == 'Talán' and not shown(suku.statusIcon), 'Talán has a check mark')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.13.0: the material. The widgets' fills are the raid_* textures (the body cell, tinted as before) with the light
+# cell added over them; the window's frame, the confirmation's frame and the header's mountains; all on background
+# layers (BACKGROUND / BORDER, the frame on its own frame that takes no mouse), so no control moved
+TEXDIR = 'Interface\\AddOns\\KodoTimes\\Textures\\'
+gm.open_event(ev.id)
+W = gm.ns.RaidUI.Widgets
+
+
+def material(region, name, what):
+    """region (a widget with .glass) is drawn with raid_<name>: the fill is the body cell, the light the light cell."""
+    glass = region.glass if region is not None else None
+    fill, light = glass and glass.fill, glass and glass.light
+    check(fill is not None and texture(fill[1]) == TEXDIR + 'raid_' + name,
+          f'{what}: its fill is {texture(fill[1]) if fill else None!r}, not raid_{name}')
+    check(light is not None and texture(light[1]) == TEXDIR + 'raid_' + name and light[1].__blend == 'ADD',
+          f'{what}: no raid_{name} light (ADD) over the fill')
+    if fill is not None and light is not None:
+        fu = [fill[i].__coords[k] for i in range(1, 10) for k in (1, 2)]
+        lu = [light[i].__coords[k] for i in range(1, 10) for k in (1, 2)]
+        check(max(fu) <= 0.5 and min(lu) >= 0.5, f'{what}: the body and the light are not the left and right cells')
+
+
+material(gm.g.KodoTimesRaidNew, 'button', 'Új raid esemény (UI.Widgets.Button)')
+material(gm.g.KodoTimesRaidMainTab_raids, 'button', 'the Raidek main tab')
+material(gm.g.KodoTimesRaidEventTab_signups, 'button', 'the Jelentkezők event tab')
+material(gm.g.KodoTimesRaidAction_edit, 'button', 'Szerkesztés')
+material(gm.g.KodoTimesRaidRow1, 'button', 'a list row')
+material(f.side, 'panel', 'the sidebar (UI.Widgets.Panel)')
+material(f.header, 'panel', 'the event\'s header (Panel)')
+material(gm.g.KodoTimesRaidSignupRoleMenu, 'panel', 'the role menu (UI.Widgets.Glass)')
+material(f.confirm, 'panel', 'the confirmation')
+gm.click('KodoTimesRaidNew')
+material(gm.g.KodoTimesRaidFormName, 'inset', 'the form\'s Név (UI.Widgets.Edit)')
+gm.click('KodoTimesRaidFormCancel')
+gm.click('KodoTimesRaidMainTab_roster')
+material(gm.g.KodoTimesRaidRosterName, 'inset', 'the Roster tab\'s Név')
+material(gm.g.KodoTimesRaidRosterNameSuggest, 'panel', 'the name suggestions (UI.Widgets.Suggest)')
+gm.click('KodoTimesRaidMainTab_raids')
+gm.open_event(ev.id)
+frame_tex = f.frame[1] if f.frame is not None else None
+check(texture(frame_tex) == TEXDIR + 'raid_frame' and shown(f.ornament) and shown(frame_tex)
+      and gm.lua.eval('rawequal')(frame_tex.__parent, f.ornament), f'KodoTimesRaidFrame\'s frame is {texture(frame_tex)!r}')
+check(f.ornament is not None and not f.ornament.__scripts.OnMouseDown and not f.ornament.__scripts.OnEnter,
+      'the frame\'s ornament takes the mouse')
+check(texture(f.confirm.frame and f.confirm.frame[1]) == TEXDIR + 'raid_frame', 'the confirmation has no raid_frame')
+art, bg = f.head.art, f.head.bg
+check(texture(art) == TEXDIR + 'raid_header' and shown(art) and art.__layer == 'BACKGROUND' and art.__sub < bg.__sub
+      and gm.box(art) == gm.box(bg), f'the header\'s background is {texture(art)!r}, not raid_header behind the gradient')
+plain = gm.ns.Glass(gm.g.KodoTimesRaidTestPlain or gm.g.CreateFrame('Frame', 'KodoTimesRaidTestPlain', gm.g.UIParent),
+                    gm.lua.table())
+check(texture(plain.fill[1]) == TEXDIR + 'round' and texture(plain.line[1]) == TEXDIR + 'roundline'
+      and texture(plain.shadow[1]) == TEXDIR + 'shadow' and plain.light is None,
+      'ns.Glass without a material is not round / roundline / shadow any more')
+placed = gm.lua.eval('''function()
+    local bad = {}
+    for _, r in ipairs(frames) do
+        local tex = rawget(r, "__texture")
+        if type(tex) == "string" and tex:find("Textures\\raid_") and r.__layer ~= "BACKGROUND" and r.__layer ~= "BORDER"
+                and r.__parent ~= KodoTimesRaidFrame.ornament then
+            bad[#bad + 1] = NameOf(r) .. " " .. tostring(r.__layer)
+        end
+    end
+    return table.concat(bad, ", ")
+end''')()
+check(placed == '', f'raid_* textures off the background layers: {placed}')
+
+# the button's states: hover (gold edge, gold light and glow), pressed (darker, the label 1 px lower, back when let
+# go), Hamarosan (no light, no press); the active main tab stays Horde red, the active event tab gold
+C = gm.ns.C
+
+
+def rgb(region):
+    v = region.__vertex if region is not None else None
+    return tuple(round(v[i] * 255) for i in (1, 2, 3)) if v is not None else None
+
+
+def col(c):
+    return tuple(round(c[i] * 255) for i in (1, 2, 3))
+
+
+new = gm.g.KodoTimesRaidNew
+before = gm.box(new.label)
+gm.g.Run(new, 'OnEnter')
+check(rgb(new.glass.line[1]) == col(C.gold) and rgb(new.glass.light[1]) == col(C.gold) and shown(new.glow[1])
+      and rgb(new.glow[1]) == col(C.gold), 'hovering a button does not light it gold')
+gm.g.Run(new, 'OnMouseDown', 'LeftButton')
+down = gm.box(new.label)
+check(down[3] == before[3] - 1 and down[1] == before[1] - 1 and down[0] == before[0] and shown(new.shade[1]),
+      f'pressed, the label is at {down} (was {before}), the shade shown: {shown(new.shade[1])}')
+check(rgb(new.glass.fill[1]) == col(C.horde), 'pressing Új raid esemény changed its fill colour')
+gm.g.Run(new, 'OnMouseUp', 'LeftButton')
+check(gm.box(new.label) == before and not shown(new.shade[1]), f'let go, the label is at {gm.box(new.label)}, not {before}')
+gm.g.Run(new, 'OnLeave')
+check(rgb(new.glass.line[1]) == col(C.bronze) and not shown(new.glow[1]), 'leaving a button does not put out its light')
+resync = gm.g.KodoTimesRaidResync
+ib = gm.box(resync.icon)
+gm.g.Run(resync, 'OnMouseDown', 'LeftButton')
+check(gm.box(resync.icon)[3] == ib[3] - 1, 'pressed, the icon left of the label does not go down with it')
+gm.g.Run(resync, 'OnMouseUp', 'LeftButton')
+soon = W.Button(f.side, 'Teszt', 100, 30, 'KodoTimesRaidTestSoon')
+soon.SetPoint(soon, 'TOPLEFT', 20, -20)
+W.SetSoon(soon, True)
+sb = gm.box(soon.label)
+gm.g.tooltip.lines = gm.lua.table()
+gm.g.Run(soon, 'OnEnter')
+gm.g.Run(soon, 'OnMouseDown', 'LeftButton')
+check(gm.box(soon.label) == sb and not shown(soon.shade[1]) and not shown(soon.glow[1])
+      and rgb(soon.glass.line[1]) == col(C.bronze) and list(gm.g.tooltip.lines.values()) == ['Hamarosan'],
+      'a Hamarosan button lights up or goes down, or does not say Hamarosan')
+gm.g.Run(soon, 'OnMouseUp', 'LeftButton')
+gm.g.Run(soon, 'OnLeave')
+soon.Hide(soon)
+for name, want, edge in (('KodoTimesRaidMainTab_raids', C.horde, C.bronzePale),
+                         ('KodoTimesRaidEventTab_overview', C.gold, C.goldPale)):
+    b = gm.g[name]
+    for script in ('OnEnter', 'OnMouseDown', 'OnMouseUp', 'OnLeave'):
+        gm.g.Run(b, script, 'LeftButton')
+    check(rgb(b.glass.fill[1]) == col(want) and rgb(b.glass.line[1]) == col(edge) and shown(b.glow[1])
+          and rgb(b.glow[1]) == col(want), f'{name} is not active in {col(want)} after hover and a press')
+idle = gm.g.KodoTimesRaidEventTab_signups
+check(rgb(idle.glass.fill[1]) == col(C.hordeGlass) and not shown(idle.glow[1]), 'an inactive event tab glows')
+row = gm.g.KodoTimesRaidRow1
+check(row.selected and shown(row.glow[1]) and rgb(row.glass.light[1]) == col(C.gold), 'the selected row has no gold light')
+
+
+
+def form_and_buffs(c, narrow, rows):
+    """The form as in the default window or narrowed (880 wide), and the Buffok list's rows (17 buffs listed)."""
+    c.click('KodoTimesRaidNew')
+    form = c.window().form
+    widths = tuple(c.box(c.g[n])[2] - c.box(c.g[n])[0] for n in ('KodoTimesRaidFormDraft', 'KodoTimesRaidFormPublish',
+                                                                'KodoTimesRaidFormCancel', 'KodoTimesRaidFormDesc'))
+    hint = next(r for r in c.g.frames.values() if r['__kind'] == 'FontString' and r['__text'] == 'ÉÉÉÉ.HH.NN ÓÓ:PP')
+    start = c.box(c.g.KodoTimesRaidFormStart)
+    under = c.box(hint)[0] == c.box(form)[0] + 16 and c.box(hint)[2] < start[0] and c.box(hint)[3] <= start[3] - 20
+    after = c.box(hint)[0] > c.box(c.g.KodoTimesRaidFormDeadline)[2]
+    want = (160, 140, 100, c.box(form)[2] - c.box(form)[0] - 166) if narrow else (170, 150, 110, 460)
+    check(bool(form.narrow) == narrow and widths == want and (under if narrow else after),
+          f'the form ({"narrow" if narrow else "default"}): buttons and description {widths}, expected {want}; the '
+          f'date hint {"under Kezdés" if narrow else "after Határidő"}: {under if narrow else after}')
+    c.click('KodoTimesRaidFormCancel')
+    lst = c.open_event(ev.id, 'buffs').eventPanels.buffs.list
+    n = len([r for r in lst.rows.values() if shown(r)])
+    check(n == rows and lst.more.__text == f'Görgess: 1–{rows} / 17', f'the Buffok list shows {n} rows, '
+          f'"{lst.more.__text}" (expected {rows})')
+    c.open_event(ev.id)
+
+
+form_and_buffs(gm, False, 13)
+
+# the smallest window, 880 x 680: as WoW does on a resize, every OnSizeChanged runs; then the same sweeps
+for c in (gm, tag):
+    w = c.window()
+    w.SetSize(w, 880, 680)
+    c.lua.execute('for _, r in ipairs(frames) do local s = rawget(r, "__scripts") and r.__scripts.OnSizeChanged; '
+                  'if s then s(r, r:GetWidth(), r:GetHeight()) end end')
+    box = c.box(w)
+    check((box[2] - box[0], box[3] - box[1]) == (880, 680), f'the window is {box} after resizing to 880 x 680')
+form_and_buffs(gm, True, 12)
+sweep_all(gm, ev.id, 'officer, 880 x 680')
+sweep_all(tag, ev.id, 'member, 880 x 680')
+gm.open_event(closed.id)
+gm.sweep('officer, 880 x 680, a closed event')
+gm.open_event(long.id)
+gm.sweep('officer, 880 x 680, an event with a long name')
+gm.click('KodoTimesRaidNew')
+gm.sweep('officer, 880 x 680, the event form')
+gm.click('KodoTimesRaidFormRaid_barrow')
+gm.click('KodoTimesRaidFormRaids_2')
+gm.sweep('officer, 880 x 680, the event form with Raidek száma')
+gm.click('KodoTimesRaidFormCancel')
+for c, who in ((gm, 'officer'), (tag, 'member')):
+    for tab in ('overview', 'roster', 'buffs'):
+        c.open_event(two.id, tab)
+        c.sweep(f'{who}, 880 x 680, 10 x 2, {tab} tab')
+    c.open_event(two20.id, 'roster')
+    c.sweep(f'{who}, 880 x 680, 20 x 2, roster tab')
+
 if failures:
     print('FAIL:')
     for f_ in failures:
@@ -691,4 +884,7 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       '(Tank / Gyógyító / DPS / Összesen) spread evenly with separators, the add panel titled Jelentkezés with 96 px '
       'roles and statuses evenly spaced, icons in the list\'s header, a class icon before each name, the role\'s icon, '
       'a check mark before Jön only, striped rows; the sync line\'s check mark and Újraszinkronizálás\' refresh icon; '
-      '0.12.11: the form with Raidek száma, 10 x 2 and 20 x 2 events with a roster (headings, A1-B4, buffs per raid)')
+      '0.12.11: the form with Raidek száma, 10 x 2 and 20 x 2 events with a roster (headings, A1-B4, buffs per raid); '
+      '0.13.0: raid_button / raid_panel / raid_inset / raid_frame / raid_header where they belong, on background layers; '
+      'hover lights a button gold, pressed its label goes 1 px down and back, Hamarosan stays dark; the active main tab '
+      'red, the active event tab gold; the same sweeps at 880 x 680 pass (the form narrower, 12 Buffok rows)')
