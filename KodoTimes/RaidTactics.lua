@@ -258,7 +258,7 @@ local function BuildMain(panel)
     for i, r in ipairs(ns.RaidCatalog.List()) do
         local b = W.Button(panel, r.name, 170, 30, "KodoTimesRaidTacticsRaid_" .. r.id)
         b:SetPoint("TOPLEFT", (i - 1) * 178, 0)
-        b.icon = W.Icon(b, 20, r.icon)
+        b.icon = W.Icon(b.face, 20, r.icon)
         b.icon:SetPoint("LEFT", 6, 0)
         b.label:ClearAllPoints()
         b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)

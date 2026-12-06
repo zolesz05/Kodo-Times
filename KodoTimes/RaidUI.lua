@@ -889,7 +889,7 @@ local function BuildForm(f)
     for i, r in ipairs(ns.RaidCatalog.List()) do
         local b = Button(raidBox, r.name, 146, 28, "KodoTimesRaidFormRaid_" .. r.id)
         b:SetPoint("LEFT", 4 + (i - 1) * 150, 0)
-        b.icon = Icon(b, 20, r.icon)
+        b.icon = Icon(b.face, 20, r.icon)
         b.icon:SetPoint("LEFT", 6, 0)
         b.label:ClearAllPoints()
         b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)

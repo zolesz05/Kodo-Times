@@ -793,6 +793,36 @@ ib = gm.box(resync.icon)
 gm.g.Run(resync, 'OnMouseDown', 'LeftButton')
 check(gm.box(resync.icon)[3] == ib[3] - 1, 'pressed, the icon left of the label does not go down with it')
 gm.g.Run(resync, 'OnMouseUp', 'LeftButton')
+
+
+def press_moves(name, parts):
+    """Pressing the button called name moves each of its parts (label, icons the caller added) 1 px down, and
+    letting go puts them back: a part the caller created on the button itself instead of b.face stays put."""
+    b = gm.g[name]
+    check(b is not None, f'no {name}')
+    regions = [(p, getattr(b, p)) for p in parts]
+    before = {p: gm.box(r) for p, r in regions}
+    gm.g.Run(b, 'OnMouseDown', 'LeftButton')
+    for p, r in regions:
+        bx, d = before[p], gm.box(r)
+        check(d[0] == bx[0] and d[1] == bx[1] - 1 and d[3] == bx[3] - 1,
+              f'{name}: pressed, its {p} is at {d} (was {bx}), not 1 px lower')
+    gm.g.Run(b, 'OnMouseUp', 'LeftButton')
+    for p, r in regions:
+        check(gm.box(r) == before[p], f'{name}: let go, its {p} is at {gm.box(r)}, not back at {before[p]}')
+
+
+press_moves('KodoTimesRaidSignupRole', ('label', 'icon', 'arrow'))
+press_moves('KodoTimesRaidSignupSpec', ('label', 'icon', 'arrow'))
+press_moves('KodoTimesRaidSignupAddSpec1', ('icon',))
+first_raid = gm.ns.RaidCatalog.List()[1].id
+gm.click('KodoTimesRaidNew')
+press_moves('KodoTimesRaidFormRaid_' + first_raid, ('label', 'icon'))
+gm.click('KodoTimesRaidFormCancel')
+gm.click('KodoTimesRaidMainTab_tactics')
+press_moves('KodoTimesRaidTacticsRaid_' + first_raid, ('label', 'icon'))
+gm.click('KodoTimesRaidMainTab_raids')
+gm.open_event(ev.id)
 soon = W.Button(f.side, 'Teszt', 100, 30, 'KodoTimesRaidTestSoon')
 soon.SetPoint(soon, 'TOPLEFT', 20, -20)
 W.SetSoon(soon, True)
