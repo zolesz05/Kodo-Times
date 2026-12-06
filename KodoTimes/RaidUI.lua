@@ -20,6 +20,11 @@
 -- 0.12.8: the header's second line of actions never covers the date and size (PlaceHeader: it wraps under them, the
 -- header taller, when it does not fit), the event tabs share their bar's width (PlaceEventTabs), icons on the event
 -- tabs, the sync line and Újraszinkronizálás; tools/check_raid_layout.py places every region and sweeps for overlaps.
+-- 0.13.0: a richer material (Theme.lua ns.RaidSlice, the raid_* textures of tools/make_raid_textures.py), on the
+-- background layers only, so nothing moves: panels lit from above with a faint grain (raid_panel), raised buttons and
+-- list rows (raid_button: gold light and glow on hover, darker with the label 1 px lower while pressed), sunken edit
+-- boxes (raid_inset), an ornate bronze frame on the window and the confirmation (raid_frame), mountains behind the
+-- header (raid_header), a stronger red glow. The icons stay game client textures (UI.ICONS).
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format, floor = string.format, math.floor
@@ -171,11 +176,14 @@ local function Tip(owner, lines)
 end
 local function HideTip() ns.Tooltip:Hide() end
 
--- Theme.lua's glass in the window's colours: dark warm glass with a bronze edge unless told otherwise
+-- Theme.lua's glass in the window's colours: dark warm glass with a bronze edge unless told otherwise.
+-- 0.13.0: in the window's material (Theme.lua ns.RaidSlice): opts.material = "panel" (default), "button" or "inset";
+-- glass.fill and glass.line take their colours as before, glass.light is the material's light (ADD, the edge colour)
 local function Glass(f, opts)
     opts = opts or {}
     opts.tint = opts.tint or C.hordeGlass
     opts.edgeColor = opts.edgeColor or C.bronze
+    opts.material = opts.material or "panel"
     return ns.Glass(f, opts)
 end
 
@@ -208,20 +216,46 @@ local function Icon(parent, size, path, layer)
     return t
 end
 
+-- the light of a button in its states (0.13.0): hover (gold edge, gold light and glow), active (b.activeTint: gold,
+-- else Horde red; a paler edge and light, a glow in that colour), pressed (darker), disabled or Hamarosan (no light)
+local LIGHT_A, LIGHT_TINT_A = 0.3, 0.4
+local function ButtonLook(b)
+    local hover = b.hover and b:IsEnabled() and not b.soon
+    local at = b.activeTint
+    b.glass.line:SetColor(hover and C.gold or b.edge or C.bronze, hover and 0.8 or b.edgeA or 0.28)
+    if hover then b.glass.light:SetColor(C.gold, 0.55)
+    elseif b.active then b.glass.light:SetColor(at and C.goldPale or C.bronzePale, 0.5)
+    else b.glass.light:SetColor(C.bronze, b.tint and LIGHT_TINT_A or LIGHT_A) end
+    if hover then b.glow:SetColor(C.gold, 0.3) elseif b.active then b.glow:SetColor(at or C.horde, 0.28) end
+    b.glow:SetShown((hover or b.active) and true or false)
+    b.shade:SetShown(b.pressed and true or false)
+end
+
 -- icon (optional, a UI.ICONS path): left of the label, or above it with iconTop (the main tabs)
+-- 0.13.0: in the raid_button material; the label and the icon are on b.face, which goes 1 px down while pressed
 local function Button(parent, text, w, h, name, tint, icon, iconTop)
     local b = CreateFrame("Button", name, parent)
     b:SetSize(w, h)
-    b.glass = Glass(b, { radius = 8, alpha = tint and 0.85 or 0.6, shadow = false, tint = tint })
-    b.label = ns.Font(b, "bold", 13, C.text, "CENTER")
+    b.tint = tint
+    b.glass = Glass(b, { radius = 8, alpha = tint and 0.85 or 0.6, shadow = false, tint = tint, material = "button",
+                         light = tint and LIGHT_TINT_A or LIGHT_A })
+    b.glow = ns.Slice(b, "glow", 0.5, "BACKGROUND", -8):Fit(b, 14, 6)
+    b.glow:Hide()
+    b.shade = ns.Slice(b, "round", 0.25, "BACKGROUND", -5):Fit(b, 8)
+    b.shade:SetColor({ 0, 0, 0 }, 0.35)
+    b.shade:Hide()
+    b.face = CreateFrame("Frame", nil, b)
+    b.face:SetPoint("TOPLEFT", 0, 0)
+    b.face:SetPoint("BOTTOMRIGHT", 0, 0)
+    b.label = ns.Font(b.face, "bold", 13, C.text, "CENTER")
     b.label:SetText(text)
     if icon and iconTop then
-        b.icon = Icon(b, 22, icon)
+        b.icon = Icon(b.face, 22, icon)
         b.icon:SetPoint("TOP", 0, -7)
         b.label:SetPoint("BOTTOM", 0, 7)
     elseif icon then
         local size = math.min(18, h - 10)
-        b.icon = Icon(b, size, icon)
+        b.icon = Icon(b.face, size, icon)
         b.iconSize = size
         b.label:SetPoint("CENTER", floor((size + 6) / 2), 0)
         b.icon:SetPoint("RIGHT", b.label, "LEFT", -6, 0)
@@ -243,22 +277,42 @@ local function Button(parent, text, w, h, name, tint, icon, iconTop)
         return w
     end
     b:SetScript("OnEnter", function(self)
-        self.glass.line:SetColor(C.gold, 0.8)
+        self.hover = true
+        ButtonLook(self)
         if self.tip then Tip(self, self.tip) end
     end)
     b:SetScript("OnLeave", function(self)
-        self.glass.line:SetColor(self.edge or C.bronze, self.edgeA or 0.28)
+        self.hover = nil
+        ButtonLook(self)
         if self.tip then HideTip() end
+    end)
+    -- pressed: darker, the label (and icon) 1 px lower; back when let go
+    b:SetScript("OnMouseDown", function(self)
+        if not self:IsEnabled() or self.soon then return end
+        self.pressed = true
+        self.face:ClearAllPoints()
+        self.face:SetPoint("TOPLEFT", 0, -1)
+        self.face:SetPoint("BOTTOMRIGHT", 0, -1)
+        ButtonLook(self)
+    end)
+    b:SetScript("OnMouseUp", function(self)
+        if not self.pressed then return end
+        self.pressed = nil
+        self.face:ClearAllPoints()
+        self.face:SetPoint("TOPLEFT", 0, 0)
+        self.face:SetPoint("BOTTOMRIGHT", 0, 0)
+        ButtonLook(self)
     end)
     function b:SetLabel(s) self.label:SetText(s) end
     -- active: Horde red with a pale bronze edge, or (b.activeTint = C.gold: the event tabs) gold with a pale gold edge
     function b:SetActive(on)
         local at = self.activeTint
+        self.active = on and true or nil
         self.edge, self.edgeA = on and (at and C.goldPale or C.bronzePale) or C.bronze, on and (at and 0.9 or 0.85) or 0.28
-        self.glass.line:SetColor(self.edge, self.edgeA)
         self.glass.fill:SetColor(on and (at or C.horde) or (tint or C.hordeGlass),
             on and (at and 0.6 or 0.9) or (tint and 0.85 or 0.6))
         self.label:SetTextColor(unpack(on and C.goldPale or C.text))
+        ButtonLook(self)
     end
     return b
 end
@@ -293,7 +347,7 @@ local function Edit(parent, name, w, h, multi)
     e:SetTextColor(C.text[1], C.text[2], C.text[3])
     e:SetTextInsets(8, 8, 4, 4)
     if multi then e:SetMultiLine(true) end
-    e.glass = Glass(e, { radius = 6, alpha = 0.5, shadow = false })
+    e.glass = Glass(e, { radius = 6, alpha = 0.5, shadow = false, material = "inset" })
     e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     if not multi then e:SetScript("OnEnterPressed", function(self) self:ClearFocus() end) end
     return e
@@ -559,6 +613,9 @@ local function BuildHeader(f)
     head.bg = ns.Tex(head, "BACKGROUND")
     head.bg:SetPoint("TOPLEFT", 6, -5); head.bg:SetPoint("BOTTOMRIGHT", -6, 0)
     ns.Grad(head.bg, "VERTICAL", C.hordeGlass, 0, C.hordeDeep, 0.85)
+    -- 0.13.0: a mountain range behind that gradient (raid_header, its own Horde reds)
+    head.art = ns.Img(head, ns.RAID_TEX.header, "BACKGROUND", -1, { 1, 1, 1 }, 0.9)
+    head.art:SetPoint("TOPLEFT", head.bg, "TOPLEFT"); head.art:SetPoint("BOTTOMRIGHT", head.bg, "BOTTOMRIGHT")
     -- a hanging Horde banner (red, the crest on it): one at each end of the header
     local function Banner()
         local b = CreateFrame("Frame", nil, head)
@@ -648,10 +705,11 @@ local function BuildSidebar(f)
     for i = 1, ROWS do
         local r = CreateFrame("Button", "KodoTimesRaidRow" .. i, side)
         r:SetHeight(50)
-        r.glass = Glass(r, { radius = 8, alpha = 0.5, shadow = false })
-        -- the selected row: a faint gold glow around its gold edge (Refresh)
+        -- 0.13.0: a raised card (raid_button)
+        r.glass = Glass(r, { radius = 8, alpha = 0.5, shadow = false, material = "button" })
+        -- the selected row: a gold glow around its gold edge, its light gold (Refresh)
         r.glow = ns.Slice(r, "glow", 0.5, "BACKGROUND", -8):Fit(r, 18, 8)
-        r.glow:SetColor(C.gold, 0.22)
+        r.glow:SetColor(C.gold, 0.3)
         r.glow:Hide()
         r.icon = Icon(r, 38, nil)
         r.icon:SetPoint("LEFT", 6, 0)
@@ -771,6 +829,8 @@ local function BuildContent(f)
     cf:SetFrameLevel((f:GetFrameLevel() or 1) + 40)
     cf:EnableMouse(true)
     cf.glass = Glass(cf, { radius = 12, alpha = 0.96 })
+    cf.frame = ns.RaidSlice(cf, "frame", nil, "BORDER", 2):Fit(cf, 24)   -- 0.13.0: the window's frame, smaller
+    cf.frame:SetColor({ 1, 1, 1 }, 0.95)
     cf.text = ns.Font(cf, "bold", 14, C.text, "CENTER")
     cf.text:SetPoint("TOP", 0, -22)
     cf.text:SetWidth(340)
@@ -829,7 +889,7 @@ local function BuildForm(f)
     for i, r in ipairs(ns.RaidCatalog.List()) do
         local b = Button(raidBox, r.name, 146, 28, "KodoTimesRaidFormRaid_" .. r.id)
         b:SetPoint("LEFT", 4 + (i - 1) * 150, 0)
-        b.icon = Icon(b, 20, r.icon)
+        b.icon = Icon(b.face, 20, r.icon)
         b.icon:SetPoint("LEFT", 6, 0)
         b.label:ClearAllPoints()
         b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
@@ -928,6 +988,25 @@ local function BuildForm(f)
         view.form = nil
         Refresh()
     end)
+    -- 0.13.0: the narrowest window (880 wide) leaves the form 588 px, less than the description (460 from x 150), the
+    -- three buttons and the date hint need: there the description is narrower, the buttons 160 / 140 / 100 and the
+    -- hint under the Kezdés label. From 920 wide (the default) the form is as before.
+    function p:Fit()
+        local width = tonumber(self:GetWidth()) or 0
+        if width <= FX then return end   -- not laid out yet
+        desc:SetWidth(math.min(460, width - FX - 16))
+        -- the buttons end at FX + 450, the hint at FX + 372 + its text
+        local need = math.max(FX + 170 + 10 + 150 + 10 + 110, FX + 222 + 140 + 10 + (tonumber(hint:GetStringWidth()) or 0))
+        local narrow = width < need + 8
+        self.draft:SetWidth(narrow and 160 or 170)
+        self.publish:SetWidth(narrow and 140 or 150)
+        self.cancel:SetWidth(narrow and 100 or 110)
+        hint:ClearAllPoints()
+        if narrow then hint:SetPoint("TOPLEFT", p, "TOPLEFT", LX, -196 - 24)
+        else hint:SetPoint("TOPLEFT", dl, "TOPRIGHT", 10, -7) end
+        self.narrow = narrow
+    end
+    p:SetScript("OnSizeChanged", function(self) self:Fit() end)
 
     function p:Mark(key, msg)
         local h = fields[key]
@@ -1028,6 +1107,7 @@ local function BuildForm(f)
     -- fill the form: rec = nil for a new event
     function p:Open(rec)
         self.rec = rec
+        self:Fit()
         self:ClearMarks()
         local d = rec and rec.data or {}
         self.heading:SetText(rec and L.formEdit or L.formNew)
@@ -1552,6 +1632,7 @@ function Refresh()
             row.badgeText, row.countText = badge, count
             local sel = row.key == view.selected
             row.glass.line:SetColor(sel and C.gold or C.bronze, sel and 0.9 or 0.28)
+            row.glass.light:SetColor(sel and C.gold or C.bronze, sel and 0.5 or 0.3)
             row.glow:SetShown(sel)
             row.selected = sel
             row:Show()
@@ -1595,8 +1676,16 @@ local function Build()
     elseif f.SetMinResize then f:SetMinResize(MIN_W, MIN_H); f:SetMaxResize(MAX_W, MAX_H) end
     f:EnableMouse(true)
     f.glass = Glass(f, { radius = 16, alpha = 0.94, edge = 0.4 })
-    f.slice = ns.Slice(f, "glow", 0.5, "BACKGROUND", -6):Fit(f, 40, 0)
-    f.slice:SetColor(C.horde, 0.08)
+    -- the red glow inside the edge (0.13.0: stronger, 0.08 before)
+    f.slice = ns.Slice(f, "glow", 0.5, "BACKGROUND", -5):Fit(f, 40, 0)
+    f.slice:SetColor(C.horde, 0.14)
+    -- 0.13.0: the ornate frame (raid_frame, bronze in its own colours), over the header and the panels' edges: all
+    -- of it within 14 px of the window's edge, where no control is
+    f.ornament = CreateFrame("Frame", nil, f)
+    f.ornament:SetPoint("TOPLEFT", 0, 0); f.ornament:SetPoint("BOTTOMRIGHT", 0, 0)
+    f.ornament:SetFrameLevel((f:GetFrameLevel() or 1) + 20)
+    f.frame = ns.RaidSlice(f.ornament, "frame", nil, "ARTWORK"):Fit(f, 32)
+    f.frame:SetColor({ 1, 1, 1 }, 1)
     RestorePos()
 
     BuildHeader(f)

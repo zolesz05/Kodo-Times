@@ -1,4 +1,4 @@
-Kodo Times 0.12.11 - WoW Forever (Interface 16001)
+Kodo Times 0.13.0 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -75,6 +75,10 @@ RAID MANAGEMENT (0.11.0)
   emberek-ikon az esemény dátuma és létszáma előtt, ikonos Szerkesztés / Törlés, szerep-ikonok és pipa a Roster
   állapotban (pipa, ha a szerep célja megvan), egysoros ikonos Raid infó "Szükséges" sorral, Taktika megnyitása és
   Bossok (N) gomb, nyíl a lista-fejléceken, nagy zöld Jelentkezem. Az ablak legalább 880 x 680 (alapból 920 x 740).
+  Anyag (0.13.0, az addon saját textúrái, a Textures mappa raid_* fájljai): felülről megvilágított, finoman szemcsés
+  panelek, domború gombok és listasorok (rámutatva arany él és fény, lenyomva sötétebb, a felirat 1 px-lel lejjebb),
+  besüllyesztett beviteli mezők, díszes bronz keret az ablakon és a megerősítő ablakon, hegyvonulat a fejléc mögött és
+  erősebb vörös fény. Az elrendezés nem változott.
   - Raidek: bal oldalt a Közelgő raidek és a Korábbi raidek lenyitható listája (egyszerre az egyik van nyitva; a
     korábbiak a lemondott, a befejezett és a kezdésük után 6 órával még meg nem jelölt események), alatta a szinkron állapota, az utolsó sikeres szinkron ideje és
     az Újraszinkronizálás gomb. Jobb oldalt a kiválasztott esemény: státusz (Vázlat / Jelentkezés nyitva / Jelentkezés
@@ -347,6 +351,18 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
     5. A jelentkezősáv: nagy zöld Jelentkezem pipával, Szerep gomb a szerep ikonjával és lefelé mutató nyíllal (másik
        szerepet választva az ikon követi), Visszavonom X-szel; alatta kisebben a Talán, a Nem jövök és a Megjegyzés.
     6. Az ablakot a legkisebbre (880 x 680) húzva sehol nincs átfedés vagy levágott magyar felirat.
+  Új anyag (0.13.0; a kliens TELJES újraindítása után, a látványterv mellé téve):
+    1. /kodo raid: az ablak szélén bronz díszkeret, a sarkokban vörös követ tartó bronz rombusz; a fejléc vörös
+       színátmenete mögött halvány hegyvonulat; sehol nincs zöld "hiányzó textúra" négyzet és fekete doboz.
+    2. A panelek (bal oldali sáv, esemény fejléce, Áttekintés blokkjai) felül kicsit világosabbak, felső élükön
+       finom fény; a gombok domborúak (felül világosabb, alul sötétebb), az Új raid esemény és a Publikálás vörös.
+    3. Egy gombra mutatva arany él és arany fény; lenyomva sötétebb, a felirat 1 px-lel lejjebb kerül, elengedve
+       visszaáll. A szürke (Hamarosan vagy tiltott) gomb rámutatásra nem világít, csak a súgója jön fel.
+    4. Az aktív fő fül vörös, az aktív eseményfül arany marad; a kijelölt listasor arany kerettel és fénnyel.
+    5. A Név, dátum és leírás mezők besüllyesztettek (felül árnyék, alul világos perem); a Név mező alatti
+       névjavaslat-lista, a Szerep menü és a Törlés megerősítő ablaka (díszkerettel) ugyanebből az anyagból.
+    6. Az ablak 880 x 680-ra és 1600 x 1100-ra húzva a keret és az anyag nem torzul, és semmi nem mozdult el a
+       0.12.11-hez képest (fülek, gombok, mezők ugyanott).
 
 TUDNIVALÓK
   - Dungeonban / raidben harc közben a játék korlátozhatja az addon-üzeneteket; ilyenkor a hír
@@ -583,3 +599,12 @@ TUDNIVALÓK
         a buffok roster esetén raidenként külön. A roster formája nem változott (a B raid csapatai a 3-4., 20 főnél az
         5-8. csapat), de a régebbi verzió az ilyen rostert eldobja: két raidet csak akkor használjatok, ha minden officer
         és tag frissített.
+0.13.0: Új anyag a Raid Management ablakon a látványterv alapján: textúrás, felülről megvilágított panelek,
+        domború gombok és listasorok (rámutatva arany él és fény, lenyomva sötétebb, a felirat 1 px-lel lejjebb),
+        besüllyesztett beviteli mezők, díszes bronz keret az ablakon és a megerősítő ablakon, hegyvonulat a fejléc
+        mögött, erősebb vörös fény. Az aktív fő fül vörös, az aktív eseményfül arany maradt; az elrendezés, a fülek és
+        a gombok helye nem változott, a felugró hír, a térkép és a beállítások sem. A legkisebb (880 x 680) ablakban
+        az esemény űrlapjának gombjai és leírása keskenyebb, a dátumminta a Kezdés felirat alá kerül, a Buffok lista
+        12 sort mutat (eddig ott kilógtak az ablakból, illetve takarták a "Görgess" sort). Öt új textúrafájl
+        (Textures\raid_*): a klienst TELJESEN újra kell indítani (a /reload nem elég), különben a panelek és a gombok
+        helyén fekete vagy zöld négyzet látszik.

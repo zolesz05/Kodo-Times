@@ -19,6 +19,8 @@ joining a guild shows the button without a reload, leaving hides it after a 2 s 
 0.12.11: an event's raids (how many raids it is): missing, 1, or 2 for a 10- or 20-player event; the form's Raidek
 száma 1 / 2 (hidden for 40 players, back to 1 there) is saved and shown again when editing; the header and the list
 row say "10 fő × 2", Roster állapot counts against size x raids.
+0.13.0: KodoTimes/Textures/ also ships the raid window's material (raid_panel, raid_button, raid_inset, raid_frame,
+raid_header; SHIPPED below); the drawing of those is tools/check_raid_textures.py.
 The sync itself (chunks, rate limit, HELLO, conflicts) is tools/check_raid_sync.py; it reuses RAID_STUBS from here.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_data.py
 """
@@ -962,10 +964,13 @@ bad = sorted(k for k, v in ICONS.items() if not isinstance(v, str) or not v.star
 check(not bad, f'RaidUI.ICONS entries not a game client texture (Interface\\...): {bad}')
 # the textures the addon ships; the icons add none (a new one is a decision: add it here with its reason).
 # onyxia_map: the Onyxia sketch of Infó / Taktika (0.12.0, tools/make_onyxia_map.py)
+# raid_*: the raid window's material (0.13.0, tools/make_raid_textures.py): no client texture gives a 9-slice body
+# with its own light in the Horde palette, an ornate frame or the header's mountains; still no icon among them
 SHIPPED = {'circle', 'circlering', 'glow', 'pin_fill', 'pin_frame', 'pin_gloss', 'pin_rim', 'pin_shadow', 'round',
            'roundline', 'shadow', 'onyxia_map'} | {f'toast_{k}{a}' for k in ('craftblue', 'craftepic', 'death', 'epicloot',
                                                                             'level60', 'levelround', 'levelup', 'skill')
-                                                   for a in ('', '_alliance')}
+                                                   for a in ('', '_alliance')} \
+    | {f'raid_{k}' for k in ('panel', 'button', 'inset', 'frame', 'header')}
 textures = {t.stem for t in (ADDON / 'Textures').iterdir() if t.suffix.lower() == '.tga'}
 check(textures == SHIPPED, f'KodoTimes/Textures/ changed: new {sorted(textures - SHIPPED)}, gone {sorted(SHIPPED - textures)}')
 check(not [t for t in (ADDON / 'Textures').iterdir() if t.suffix.lower() != '.tga'], 'KodoTimes/Textures/ has a non-TGA file')
@@ -1119,7 +1124,8 @@ print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); K
       'start - 15 min), marked when bad, saved, edited, shown in Raid infó, round-tripped and received; events without '
       'them still valid, listed and synced; Horde style: red glow, bronze edges and titles, red primary buttons and '
       'active main tabs, gold active event tab, no violet/cyan/navy, Theme.lua colours of the news/map/options kept; '
-      'icons (0.12.1): all RaidUI.ICONS are Interface\\ client textures, Textures/ unchanged, kodo portrait and two '
+      'icons (0.12.1): all RaidUI.ICONS are Interface\\ client textures, Textures/ as SHIPPED (0.13.0: + the raid_* '
+      'material), kodo portrait and two '
       'banners, main tab / Szerkesztés / Törlés / date / size / role / Raid infó icons, check mark only on a met target, '
       'Bossok (13), Taktika megnyitása Hamarosan or opening Infó / Taktika; at least 880 x 680; 0.12.11: raids '
       'missing / 1 / 2 (10 and 20 players) valid, 2 at 40, 3, 0, 1.5, "x" refused; Raidek száma 1 / 2 on the form '

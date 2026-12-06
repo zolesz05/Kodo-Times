@@ -251,6 +251,13 @@ local function BuildTab(panel)
     list.more = ns.Font(list, "body", 11, C.muted, "RIGHT")
     list.more:SetPoint("BOTTOMRIGHT", -12, 8)
     list.offset = 0
+    -- 0.13.0: as many rows as fit above the "Görgess" line (12 in the smallest window, 680 high; 13 from 740)
+    function list:Visible()
+        local h = tonumber(self:GetHeight()) or 0
+        if h <= 0 then return ROWS end   -- not laid out yet
+        return math.max(1, math.min(ROWS, math.floor((h - 30 - 22) / ROW_H)))
+    end
+    list:SetScript("OnSizeChanged", function(self) if self.items then self:Draw() end end)
     list:EnableMouseWheel(true)
     list:SetScript("OnMouseWheel", function(self, delta)
         self.offset = self.offset - (delta > 0 and 3 or -3)
@@ -258,9 +265,10 @@ local function BuildTab(panel)
     end)
     function list:Draw()
         local items = self.items or {}
-        self.offset = math.max(0, math.min(self.offset, #items - ROWS))
+        local shown = self:Visible()
+        self.offset = math.max(0, math.min(self.offset, #items - shown))
         for i, row in ipairs(self.rows) do
-            local it = items[self.offset + i]
+            local it = i <= shown and items[self.offset + i]
             if it and it.head then
                 -- 0.12.11: a raid's heading (an event of 2 raids): "A raid" and its counts
                 row.icon:Hide()
@@ -286,7 +294,7 @@ local function BuildTab(panel)
                 row:Hide()
             end
         end
-        self.more:SetText(#items > ROWS and format(L.more, self.offset + 1, self.offset + ROWS, #items) or "")
+        self.more:SetText(#items > shown and format(L.more, self.offset + 1, self.offset + shown, #items) or "")
     end
     panel.list = list
     panel.note = ns.Font(panel, "body", 11, C.muted)
