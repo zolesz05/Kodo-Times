@@ -398,8 +398,22 @@ Raid.STATUS = { Draft = "Vázlat", SignupsOpen = "Jelentkezés nyitva" }
 local function Trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 Raid.Trim = Trim
 
+-- 0.12.10: data.raids, how many raids the event is (optional: missing is 1). A 10- or 20-player event may be 2 raids
+-- (A and B, each of that size, the role targets per raid): one signup, the Roster splits them. 2 only for 10 or 20.
+local function SplitSize(size) return size == 10 or size == 20 end
+-- 1 or 2 (2 only when data.raids is 2 and the size 10 or 20)
+function Raid.RaidCount(d)
+    if type(d) == "table" and tonumber(d.raids) == 2 and SplitSize(tonumber(d.size)) then return 2 end
+    return 1
+end
+-- every raid's players together: size x raids (0 when the size is missing)
+function Raid.TotalSize(d)
+    return (type(d) == "table" and tonumber(d.size) or 0) * Raid.RaidCount(d)
+end
+
 -- nil when the event is fine, else { field = message } for each bad field.
--- data = { name, raid, size, start, deadline, end (expected end, optional), invite (optional), targets, desc, status }
+-- data = { name, raid, size, raids (optional), start, deadline, end (expected end, optional), invite (optional),
+--          targets, desc, status }
 function Raid.ValidateEvent(d)
     local e = {}
     if type(d) ~= "table" then return { _ = "Hiányzó adatok." } end
@@ -410,6 +424,11 @@ function Raid.ValidateEvent(d)
     if not raid then e.raid = "Válassz raidet." end
     local size = tonumber(d.size)
     if not ns.RaidCatalog.DefaultTargets(size) then e.size = "A méret 10, 20 vagy 40 fő lehet." end
+    if d.raids ~= nil then
+        local raids = d.raids
+        if raids ~= 1 and raids ~= 2 then e.raids = "A raidek száma 1 vagy 2 lehet."
+        elseif raids == 2 and not SplitSize(size) then e.raids = "Két raid csak 10 vagy 20 fős eseménynél lehet." end
+    end
     local start, deadline = tonumber(d.start), tonumber(d.deadline)
     if not start or start <= 0 then e.start = "Add meg a kezdést (ÉÉÉÉ.HH.NN ÓÓ:PP)." end
     if not deadline or deadline <= 0 then e.deadline = "Add meg a határidőt (ÉÉÉÉ.HH.NN ÓÓ:PP)."

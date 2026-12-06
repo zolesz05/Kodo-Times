@@ -1,4 +1,4 @@
-Kodo Times 0.12.9 - WoW Forever (Interface 16001)
+Kodo Times 0.12.10 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -165,6 +165,17 @@ RAID MANAGEMENT (0.11.0)
     a Jön és Talán jelentkezőkből mutatja, mely raidbuffok vannak meg (Megvan), melyek talentfüggők (Valószínű; a
     Leader of the Pack csak DPS-szerepű druidától) és melyek hiányoznak (Hiányzik). A totemek és a blessingek a saját
     frakciódnál, a másikéi csak akkor látszanak, ha van, aki adja.
+  - Két raid egy eseményen (0.12.10): a 10 és 20 fős esemény űrlapján a méret mellett "Raidek száma" (1 / 2; 40 főnél
+    nincs, ott mindig 1). Két raidnél mindenki egyszer jelentkezik az eseményre, és az officer a Roster fülön osztja
+    őket egy "A raid" és egy "B raid" csapataiba: mindkettőben annyi csapat van, amennyi a méretnek jár (10 fő: A1, A2,
+    B1, B2; 20 fő: A1-A4, B1-B4), a Tartalék közös. A méret és a role-célok raidenként értendők: a fejlécben és a
+    listában "10 fő × 2", a Roster fül címe "Roster (x/20)", a Jelentkezők összesítője és a Roster állapot a méret és a
+    célok kétszereséhez mér. A beosztott tag a jelentkezősávban "Beosztva: B raid · 1. csapat · Tank" feliratot és
+    ugyanígy szóló hírt kap; az A-ból B-be rakás csapatváltás-hír. A Buffok fül és a Raid buff lefedettség roster
+    esetén raidenként külön mutatja a buffokat (amit csak az A raidben ad valaki, az a B raidben Hiányzik); roster
+    nélkül egy lista marad a jelentkezőkből. FONTOS: két raidet csak akkor használjatok, ha minden officer és tag
+    0.12.10-re frissített. A régebbi verzió csak az egy raid csapatait ismeri: az ilyen rostert (B raidbe osztott
+    játékossal) eldobja, így nála a roster és a beosztás hír nem jelenik meg, egy régebbi officer pedig nem tudja menteni.
   - Taktika (0.12.0): az Infó / Taktika fül és a Taktikák fő fül. Onyxia's Lair: a három fázis szerepenkénti
     teendőkkel, a Szükséges lista és saját rajzolású vázlat a teremről ("Classic alapján, WoW Forever-ben eltérhet").
     A Barrow Deeps és a Hyjal Summit taktikája és bossnevei még üresek: "Még nincs taktika".
@@ -308,6 +319,20 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        Barrow Deeps és Hyjal Summit: "Még nincs taktika".
     5. Az ablakot a legkisebbre (0.12.1 óta 880x680) húzva az Áttekintés blokkjai nem lógnak egymásba vagy ki az
        ablakból (ami nem fér el, levágódik).
+  Két raid egy eseményen (0.12.10; GM és egy Member két gépen, mindkettőn 0.12.10):
+    1. GM: Új raid esemény, Barrow Deeps (10 fő): a méret mellett "Raidek száma" 1 kijelölve; 2-t választva az összesen
+       sor "raidenként: 10 / 10 fő". 40 fő gombra kattintva a választó eltűnik, 10 főre vissza: újra 1. 2-vel
+       Publikálás: a fejlécben és a listában "10 fő × 2", a Roster állapot "0 / 20". Szerkesztés: a 2 van kijelölve.
+    2. Néhány karakterrel jelentkezés (egyszer, az eseményre): a Jelentkezők összesítője "Összesen x / 20".
+    3. GM: Roster fül: "A raid" és "B raid" fejléc, alattuk 2-2 csapat ("1. csapat", "2. csapat"), alul a közös Tartalék;
+       a gombsor A1, A2, B1, B2, Tartalék, Eltávolítás, jobbra Elvetés / Mentés, semmi nem takar mást. A B1-be a 6.
+       főt rakva: "Egy csapatban legfeljebb 5 fő lehet." Mentés: a fül címe "Roster (x/20)".
+    4. Member (B1-be osztva): "RAIDBEOSZTÁS" hír "B raid · 1. csapat" hellyel, a jelentkezősávban "Beosztva: B raid ·
+       1. csapat · <szerep>". A GM átrakja A1-be, majd vissza B1-be: mindkettőről csapatváltás-hír.
+    5. Buffok fül és az Áttekintés Raid buff lefedettség blokkja: külön "A raid" és "B raid" rész; egy csak az A
+       raidben lévő mage Arcane Intellectje az A-ban Megvan, a B-ben Hiányzik.
+    6. Egy 20 fős esemény 2 raiddel: a Roster fülön A1-A4 és B1-B4 gomb, a Tartalék és a Mentés is elfér, a fül címe
+       "Roster (x/40)". Egy 10 fős, 1 raides eseményen minden a régi: 1, 2 gomb, nincs A / B fejléc.
   Ikonok (0.12.1; a látványterv mellé téve):
     1. /kodo raid: a fejléc bal szélén vörös zászló, mellette a kodo-portré bronz gyűrűben, a "Kodo Times" cím; jobbra a
        négy fő fül, mindegyiken ikon a felirat fölött, mellettük a második zászló. Sehol nincs zöld "hiányzó
@@ -547,3 +572,10 @@ TUDNIVALÓK
         szinttel; a kis- és nagybetű, az ékezet nagybetűje és a realm nem számít. Kattintás, vagy le / fel nyíl és
         Enter (Tab) a mezőbe írja a nevet (a Jelentkezők fülön a spec-ikonokkal együtt); Esc, üres mező, a mező
         elhagyása és a lezárt esemény bezárja a listát. Enter kijelölés nélkül ugyanúgy felvesz, mint eddig.
+0.12.10: Két raid egy eseményen: a 10 és 20 fős esemény űrlapján "Raidek száma" (1 / 2). Két raidnél egyszer kell
+        jelentkezni, a Roster fülön az officer egy A és egy B raid csapataiba oszt (10 fő: A1, A2, B1, B2; 20 fő: A1-A4,
+        B1-B4), közös Tartalékkal. "10 fő × 2" a fejlécben és a listában, "Roster (x/20)", a Jelentkezők és a Roster
+        állapot a méret és a role-célok kétszereséhez mér; a jelentkezősáv és a beosztás hír "B raid · 1. csapat"-ot ír;
+        a buffok roster esetén raidenként külön. A roster formája nem változott (a B raid csapatai a 3-4., 20 főnél az
+        5-8. csapat), de a régebbi verzió az ilyen rostert eldobja: két raidet csak akkor használjatok, ha minden officer
+        és tag frissített.

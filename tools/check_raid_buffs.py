@@ -5,7 +5,8 @@ The Buffok tab and Áttekintés' Raid buff lefedettség block show which raid bu
 without a roster from the Jön and Talán signups (not Nem jön, not Visszavonta), with one from its teams (not the
 reserve; a member without a signup by the guild roster's class). A buff nobody gives is "Hiányzik"; a talent buff is
 "Valószínű", and Leader of the Pack comes only from a druid with the DPS role. Paladin blessings are not listed for a
-Horde guild that has no paladin.
+Horde guild that has no paladin. 0.12.10: on an event of 2 raids with a roster the Buffok tab and the block show
+the A raid's and the B raid's coverage apart; without a roster they stay one list from the signups.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_buffs.py
 """
@@ -315,6 +316,124 @@ _, raw = coverage(gm, empty.id)
 check(source.startswith('Még nincs kit számolni') and raw.have == 0 and raw.likely == 0 and raw.missing == 13,
       f'nobody going: {source!r}, {raw.have}/{raw.likely}/{raw.missing}')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.12.10 (#51): an event of 2 raids. Without a roster: one list from the Jön / Talán signups (they belong to no
+# raid). With a roster: the A raid's and the B raid's coverage apart, on the Buffok tab and in the Áttekintés block; a
+# buff given only in the A raid is Megvan there and Hiányzik in the B raid.
+def tab_items(c):
+    """The Buffok tab's rows in order, scrolled through: [(name, state, from)]; a raid's heading has state ''."""
+    p = c.window().eventPanels.buffs
+    lst = p.list
+    lst.offset = 0
+    lst.Draw(lst)
+    got = {}
+    while True:
+        for i, r in enumerate(lst.rows.values()):
+            if r.__shown:
+                got[lst.offset + i] = (r.name.__text, r.state.__text, r['from'].__text)
+        if lst.offset + len(list(lst.rows.values())) >= len(list(lst['items'].values())):
+            break
+        c.g.Run(lst, 'OnMouseWheel', -1)
+    return [got[k] for k in sorted(got)]
+
+
+def sections(items):
+    out, cur = {}, None
+    for name, state, who in items:
+        if state == '' and name in ('A raid', 'B raid'):
+            cur = name
+            out[cur] = {'_count': who}
+        else:
+            out.setdefault(cur, {})[name] = (state, who)
+    return out
+
+
+ab = gm.event(name='Két Barrow', raid='barrow', size=10, raids=2, start=START + 2 * 3600, deadline=START - 3600,
+              targets={'tank': 2, 'healer': 3, 'melee': 2, 'ranged': 3})
+check(ab is not None and ab.data.raids == 2, 'the event of 2 raids was not saved')
+net.run(3)
+mage.ns.RaidSignups.Submit(ab.id, 'Attending', 'DPS', '')
+priest.ns.RaidSignups.Submit(ab.id, 'Tentative', 'HEALER', '')
+hunter.ns.RaidSignups.Submit(ab.id, 'Declined', 'DPS', '')
+net.run(5)
+# no roster yet: one list, from the signups
+cov, raw = coverage(gm, ab.id)
+check(not gm.ns.RaidBuffs.Split(gm.ns.Raid.Get('event', ab.id)) and raw['from'] == 'signups' and raw.players == 2
+      and cov['Arcane Intellect'] == ('have', ['Uj']) and cov['Power Word: Fortitude'] == ('have', ['Tiszt'])
+      and cov['Trueshot Aura'] == ('missing', []),
+      f'10 x 2 without a roster: {raw["from"]}, {raw.players}, {cov}')
+mage.open_event(ab.id)
+icons, count, _ = block(mage)
+box = mage.window().eventPanels.overview.buffs
+check(count.startswith('Megvan: ') and not box.countB.__shown and not any(f.__shown for f in box.iconsB.values())
+      and icons['intellect'] == 'have' and icons['fortitude'] == 'have',
+      f'the block of 10 x 2 without a roster: {count!r}, B shown {box.countB.__shown}, {icons}')
+mage.click('KodoTimesRaidEventTab_buffs')
+items = tab_items(mage)
+check(not [i for i in items if i[1] == ''] and len(items) == raw.have + raw.likely + raw.missing
+      and mage.window().eventPanels.buffs.source.__text == 'Még nincs roster: a Jön és Talán jelentkezők alapján (2 fő).',
+      f'the Buffok tab of 10 x 2 without a roster: {items}')
+
+# with a roster: the mage and the warrior in the A raid (teams 1, 2), the priest in the B raid (team 3), the
+# hunter in the reserve (counts nowhere)
+r, errs = gm.save(ab.id, {'Uj': 'DPS:1', 'Gm': 'TANK:2', 'Tiszt': 'HEALER:3', 'Sok1': 'DPS:0'})
+check(r is not None, f'the roster of 10 x 2 was not saved: {errs and dict(errs.items())}')
+net.run(5)
+for c in (gm, mage):
+    ev2 = c.ns.Raid.Get('event', ab.id)
+    a = {row.buff.name: (row.state, sorted(row['from'].values())) for row in c.ns.RaidBuffs.Coverage(ev2, 'A').list.values()}
+    b = {row.buff.name: (row.state, sorted(row['from'].values())) for row in c.ns.RaidBuffs.Coverage(ev2, 'B').list.values()}
+    check(c.ns.RaidBuffs.Split(ev2), f'{c.name}: an event of 2 raids with a roster is not split')
+    check(a['Arcane Intellect'] == ('have', ['Uj']) and b['Arcane Intellect'] == ('missing', [])
+          and a['Battle Shout'] == ('have', ['Gm']) and b['Battle Shout'] == ('missing', [])
+          and a['Power Word: Fortitude'] == ('missing', []) and b['Power Word: Fortitude'] == ('have', ['Tiszt'])
+          and b['Divine Spirit'] == ('likely', ['Tiszt']) and a['Trueshot Aura'] == b['Trueshot Aura'] == ('missing', []),
+          f'{c.name}: A raid {a}, B raid {b}')
+    whole, raw = coverage(c, ab.id)
+    check(raw['from'] == 'roster' and raw.players == 3 and whole['Arcane Intellect'] == ('have', ['Uj']),
+          f'{c.name}: the whole roster counts {raw.players} ({raw["from"]})')
+# Áttekintés: the A raid's counts and icons, the B raid's under them
+mage.open_event(ab.id)
+box = mage.window().eventPanels.overview.buffs
+icons_a = {f.buff.id: f.state for f in box.icons.values() if f.__shown}
+icons_b = {f.buff.id: f.state for f in box.iconsB.values() if f.__shown}
+ev2 = mage.ns.Raid.Get('event', ab.id)
+ca, cb = mage.ns.RaidBuffs.Coverage(ev2, 'A'), mage.ns.RaidBuffs.Coverage(ev2, 'B')
+check(icons_a['intellect'] == 'have' and icons_b['intellect'] == 'missing' and icons_a['fortitude'] == 'missing'
+      and icons_b['fortitude'] == 'have' and icons_a['shout'] == 'have' and icons_b['shout'] == 'missing',
+      f'the block of 10 x 2: A {icons_a}, B {icons_b}')
+check(box.count.__text == f'A raid · Megvan: {ca.have} · Valószínű: {ca.likely} · Hiányzik: {ca.missing}'
+      and box.countB.__shown
+      and box.countB.__text == f'B raid · Megvan: {cb.have} · Valószínű: {cb.likely} · Hiányzik: {cb.missing}',
+      f'the block of 10 x 2 counts {box.count.__text!r} / {box.countB.__text!r}')
+lowest_a = min(f.__points[1][5] for f in box.icons.values() if f.__shown)
+check(box.countB.__points[1][5] < lowest_a and all(f.__points[1][5] < box.countB.__points[1][5]
+                                                   for f in box.iconsB.values() if f.__shown),
+      'the B raid\'s line and icons are not under the A raid\'s')
+mage.g.Run(mage.g.KodoTimesRaidBuffIconB_intellect, 'OnEnter')
+check(list(mage.g.tooltip.lines.values())[:2] == ['Arcane Intellect', 'Hiányzik'],
+      f'the B raid\'s Arcane Intellect tooltip is {list(mage.g.tooltip.lines.values())}')
+# the Buffok tab: an A raid and a B raid section
+mage.lua.execute('texts = {}')
+mage.click('KodoTimesRaidEventTab_buffs')
+sec = sections(tab_items(mage))
+bp = mage.window().eventPanels.buffs
+check(set(sec) == {'A raid', 'B raid'} and sec['A raid']['Arcane Intellect'] == ('Megvan', 'Uj')
+      and sec['B raid']['Arcane Intellect'] == ('Hiányzik', '') and sec['B raid']['Power Word: Fortitude'] == ('Megvan', 'Tiszt')
+      and sec['A raid']['Power Word: Fortitude'] == ('Hiányzik', '') and sec['A raid']['Battle Shout'] == ('Megvan', 'Gm'),
+      f'the Buffok tab of 10 x 2: {sec}')
+check(sec['A raid']['_count'] == f'Megvan: {ca.have} · Valószínű: {ca.likely} · Hiányzik: {ca.missing}'
+      and bp.source.__text == 'A roster csapatai alapján (3 fő).'
+      and bp.count.__text == 'Raidenként: az A raid 2, a B raid 1 fő.',
+      f'the Buffok tab of 10 x 2 heads {sec["A raid"]["_count"]!r}, {bp.source.__text!r}, {bp.count.__text!r}')
+on_screen = [t for t in mage.g.texts.values() if isinstance(t, str)]
+english = sorted({m.group(0) for t in on_screen for m in ENGLISH.finditer(t.replace('Kodo Times', '').replace('Guild Raid Manager', ''))})
+check(not english, f'English words on the Buffok tab of 2 raids: {english}')
+# an event of 1 raid with a roster stays one list
+gm.open_event(eid, 'buffs')
+check(not [i for i in tab_items(gm) if i[1] == ''] and not gm.ns.RaidBuffs.Split(gm.ns.Raid.Get('event', eid)),
+      'an event of 1 raid with a roster shows raid sections')
+
 code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidBuffs.lua').read_text(encoding='utf-8').splitlines())
 for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture('):
     check(banned not in code, f'RaidBuffs.lua uses {banned}')
@@ -327,4 +446,5 @@ if failures:
 print('PASS: Buffok and Raid buff lefedettség from the Jön / Talán signups without a roster (Nem jön left out), from the '
       'roster\'s teams with one (the reserve left out, a member without a signup by the guild roster\'s class); missing '
       'buffs Hiányzik, talent buffs Valószínű, Leader of the Pack only from a DPS druid; no blessings for a Horde guild '
-      'without a paladin; Hungarian')
+      'without a paladin; Hungarian; 0.12.10: an event of 2 raids with a roster shows the A and the B raid apart (a buff '
+      'given only in A is Megvan there, Hiányzik in B), without a roster one list from the signups')

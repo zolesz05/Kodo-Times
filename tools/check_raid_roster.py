@@ -14,6 +14,11 @@ up) is put on the roster by an officer and counts in their team. 0.12.9: R.Sugge
 typed name (case, realm and accented capitals ignored, two-part names by either word, at most a limit), and both officer
 Név fields (Roster and Jelentkezők) list them under the field while typing; a click, or Down / Up and Enter, fills the
 name (on Jelentkezők with the member's spec icons); Escape, empty text, focus loss and a closed event close the list.
+0.12.10: an event of 2 raids (10 or 20 players, raids = 2): A1, A2, B1, B2 (20: A1-A4, B1-B4) and Tartalék, teams 3
+and 4 of a 10-player event save, a sixth in a team or a team past them do not; the grid has an A raid and a B raid
+heading with their teams in rows of their own, the boxes numbered within the raid; the tab is "Roster (x/20)"; the
+member's bar line and news name "B raid · 1. csapat", A1 -> B1 is a raidrostermove; a 10-player event of 1 raid
+(raids missing or 1) still refuses team 3 and draws teams 1 and 2 as before.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_roster.py
 """
@@ -752,6 +757,164 @@ check(gm.ns.RaidAdmin.SetStatus(sev.id, 'SignupsClosed') is not None, 'Lezárás
 gm.ns.RaidUI.Refresh()
 check(not abox.__shown, 'the suggestions stayed open on a closed event')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.12.10 (#51): an event of 2 raids (a 10- or 20-player event with raids = 2). One signup; the Roster splits the
+# players into an A raid (teams 1..k) and a B raid (k+1..2k), k = size / 5, sharing the Tartalék. An event of 1 raid
+# (or without raids) is as before.
+R = gm.R
+check((R.Teams(10, 2), R.Teams(20, 2), R.Teams(10), R.Teams(10, 1), R.Teams(20), R.Teams(40, 2)) == (4, 8, 2, 2, 4, 8),
+      f'R.Teams: {(R.Teams(10, 2), R.Teams(20, 2), R.Teams(10), R.Teams(10, 1), R.Teams(20), R.Teams(40, 2))}')
+check(R.TeamPlace(3, 10, 2) == ('B', 1) and R.TeamPlace(2, 10, 2) == ('A', 2) and R.TeamPlace(5, 20, 2) == ('B', 1)
+      and R.TeamPlace(3, 10, None) == (None, 3) and R.TeamPlace(0, 10, 2) == (None, 0),
+      f'R.TeamPlace: {R.TeamPlace(3, 10, 2)}, {R.TeamPlace(5, 20, 2)}, {R.TeamPlace(3, 10, None)}')
+check(R.TeamLabel(3, 10, 2) == 'B raid · 1. csapat' and R.TeamLabel(1, 20, 2) == 'A raid · 1. csapat'
+      and R.TeamLabel(3, 20, None) == '3. csapat' and R.TeamLabel(3, 20, 1) == '3. csapat',
+      f'R.TeamLabel: {R.TeamLabel(3, 10, 2)!r}, {R.TeamLabel(3, 20, None)!r}')
+TEN = {'raid': 'barrow', 'size': 10, 'targets': {'tank': 2, 'healer': 3, 'melee': 2, 'ranged': 3}}
+# (early starts: the sidebar lists 9 events, by start)
+ab = gm.event(name='Két Barrow', raids=2, start=START + 2 * 3600, deadline=START - 3600, **TEN)
+check(ab is not None and ab.data.raids == 2, 'an event of 2 raids was not saved')
+net.run(3)
+check(tag.ns.Raid.Get('event', ab.id) is not None and tag.ns.Raid.Get('event', ab.id).data.raids == 2,
+      'the member did not get the event of 2 raids')
+
+# the rules: teams 3 and 4 save, a sixth in a team and team 5 do not
+r, errs = gm.save(ab.id, {f'Sok{i}': 'DPS:3' for i in range(1, 7)})
+check(r is None and errs is not None and errs.members == 'Egy csapatban legfeljebb 5 fő lehet.',
+      f'six in team 3 of 10 x 2: {r}, {errs and dict(errs.items())}')
+r, errs = gm.save(ab.id, {'Tag': 'TANK:5'})
+check(r is None and errs is not None and errs.members == 'Nincs 5. csapat.', f'team 5 of 10 x 2: {errs and dict(errs.items())}')
+k_tag = len(tag.toasts())
+r, errs = gm.save(ab.id, {'Tag': 'TANK:3', 'Gm': 'HEALER:1', 'Sok1': 'DPS:4', 'Uj': 'DPS:2'})
+check(r is not None, f'a roster with teams 3 and 4 of 10 x 2 was not saved: {errs and dict(errs.items())}')
+net.run(4)
+for c in (tag, uj):
+    check(c.roster(ab.id) == {'Tag': 'TANK:3', 'Gm': 'HEALER:1', 'Sok1': 'DPS:4', 'Uj': 'DPS:2'},
+          f'{c.name} got the roster of 2 raids as {c.roster(ab.id)}')
+# the member placed in team 3: the news and the bar name the B raid's first team
+got = tag.toasts()[k_tag:]
+check(len(got) == 1 and got[0]['lines'] == 'raidroster' and got[0]['team'] == 'B raid · 1. csapat',
+      f'put in team 3 of 10 x 2 the member got {got}')
+tag.open_event(ab.id)
+bar = tag.window().eventPanels.overview.bar
+check(bar.placed.__text == 'Beosztva: B raid · 1. csapat · Tank', f'the bar says {bar.placed.__text!r}')
+# Roster állapot: against 20, the role targets twice
+ov = tag.window().eventPanels.overview
+check(ov.roster.total.__text == '4 / 20' and ov.roster.cells.tank.count.__text == '1 / 4'
+      and ov.roster.cells.dps.count.__text == '2 / 10',
+      f'Roster állapot of 10 x 2: {ov.roster.total.__text}, {ov.roster.cells.tank.count.__text}, {ov.roster.cells.dps.count.__text}')
+summary = tag.R.Summary(tag.ns.Raid.Get('event', ab.id))
+check(summary.size == 20 and summary.have == 4 and summary.raids.A.have == 2 and summary.raids.B.have == 2
+      and summary.raids.A.size == 10, f'R.Summary of 10 x 2: {summary.size}, {summary.have}, A {summary.raids.A.have}')
+check(tag.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (4/20)',
+      f'the Roster tab of 10 x 2 is titled {tag.g.KodoTimesRaidEventTab_roster.label.__text!r}')
+# moved from A1 to B1: raidrostermove naming the B raid
+for team, lines, label in ((1, 'raidrostermove', 'A raid · 1. csapat'), (3, 'raidrostermove', 'B raid · 1. csapat')):
+    k = len(tag.toasts())
+    gm.save(ab.id, dict(gm.roster(ab.id), Tag=f'TANK:{team}'), gm.ns.Raid.Get('roster', ab.id).v)
+    net.run(3)
+    got = tag.toasts()[k:]
+    check(len(got) == 1 and got[0]['lines'] == lines and got[0]['team'] == label,
+          f'moved to team {team} of 10 x 2 the member got {got}')
+tag.ns.RaidUI.Refresh()
+check(bar.placed.__text == 'Beosztva: B raid · 1. csapat · Tank', f'back in B1 the bar says {bar.placed.__text!r}')
+
+# the officer's editor: A1, A2, B1, B2 and Tartalék; the A raid and the B raid each under its heading
+pa = gm.open_event(ab.id, 'roster')
+check(gm.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (4/20)',
+      f'the officer\'s tab is titled {gm.g.KodoTimesRaidEventTab_roster.label.__text!r}')
+labels = [gm.g[f'KodoTimesRaidRosterTeam_{t}'].label.__text for t in range(1, 5)]
+check(labels == ['A1', 'A2', 'B1', 'B2'] and all(gm.shown(f'KodoTimesRaidRosterTeam_{t}') for t in range(0, 5))
+      and not gm.shown('KodoTimesRaidRosterTeam_5'), f'10 x 2 offers the team buttons {labels}')
+check(gm.g.KodoTimesRaidRosterTeam_3.tip[1] == 'B raid · 1. csapat', f'B1\'s tooltip is {gm.g.KodoTimesRaidRosterTeam_3.tip[1]!r}')
+heads = [(h.title.__text, h.count.__text) for h in pa.grid.heads.values() if h.__shown]
+check(heads == [('A raid', '2/10 fő'), ('B raid', '2/10 fő')], f'the grid\'s raid headings are {heads}')
+titles = [pa.grid.teams[t].title.__text for t in range(1, 5)]
+check(titles == ['1. csapat', '2. csapat', '1. csapat', '2. csapat'], f'the team boxes are titled {titles}')
+gb = grid(pa)
+check(set(gb) == {0, 1, 2, 3, 4} and gb[3] == [('Tag', 'Tank')] and gb[4] == [('Sok1', 'DPS')], f'the 10 x 2 grid is {gb}')
+top = gm.lua.eval('function(f) return f.__points[1][5] end')
+check(top(pa.grid.teams[3]) < top(pa.grid.teams[2]) and top(pa.grid.teams[3]) == top(pa.grid.teams[4])
+      and top(pa.grid.heads[2]) < top(pa.grid.teams[2]) and top(pa.grid.reserve) < top(pa.grid.teams[4]),
+      'the B raid\'s teams are not in a row of their own under the A raid')
+# through the window: four more in B1, a sixth refused
+for i in range(2, 6):
+    gm.g.KodoTimesRaidRosterName.SetText(gm.g.KodoTimesRaidRosterName, f'Sok{i}')
+    gm.click('KodoTimesRaidRosterAdd')
+    gm.click('KodoTimesRaidRosterTeam_3')
+check(len(grid(pa)[3]) == 5, f'B1 is {grid(pa)[3]}')
+gm.g.KodoTimesRaidRosterName.SetText(gm.g.KodoTimesRaidRosterName, 'Sok6')
+gm.click('KodoTimesRaidRosterAdd')
+gm.click('KodoTimesRaidRosterTeam_3')
+check(dict(pa.ed.members.items()).get('Sok6') == 'DPS:0' and pa.state.__text == 'Egy csapatban legfeljebb 5 fő lehet.',
+      f'a sixth in B1: {dict(pa.ed.members.items()).get("Sok6")}, {pa.state.__text!r}')
+gm.click('KodoTimesRaidRosterTeam_4')
+gm.click('KodoTimesRaidRosterSave')
+check(pa.state.__text == 'Mentve, a guild megkapja.' and gm.roster(ab.id).get('Sok6') == 'DPS:4',
+      f'Mentés of 10 x 2: {pa.state.__text!r}, {gm.roster(ab.id)}')
+net.run(5)
+check(uj.roster(ab.id) == gm.roster(ab.id), f'the saved roster of 2 raids arrived as {uj.roster(ab.id)}')
+check(gm.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (9/20)',
+      f'after saving the tab is titled {gm.g.KodoTimesRaidEventTab_roster.label.__text!r}')
+# the Roster main tab: the same split, read only, the per-raid counts in its head
+tag.open_event(ab.id)
+tag.click('KodoTimesRaidMainTab_roster')
+mp = tag.window().mainPanels.roster
+heads = [(h.title.__text, h.count.__text) for h in mp.grid.heads.values() if h.__shown]
+check(heads == [('A raid', '2/10 fő'), ('B raid', '7/10 fő')] and set(grid(mp)) == {0, 1, 2, 3, 4},
+      f'the main tab of 10 x 2: {heads}, {set(grid(mp))}')
+check(mp.head.count.__text == 'Beosztva: 9 / 20 fő (A raid: 2 · B raid: 7) · tartalék: 0',
+      f'the main tab of 10 x 2 counts {mp.head.count.__text!r}')
+
+# 20 x 2: eight teams, A1-A4 and B1-B4
+a20 = gm.event(name='Két Hyjal', raids=2, start=START + 3 * 3600, deadline=START - 3600)
+r, errs = gm.save(a20.id, {'Tag': 'TANK:8', 'Gm': 'HEALER:5', 'Uj': 'DPS:4'})
+check(r is not None, f'team 8 of 20 x 2 was not saved: {errs and dict(errs.items())}')
+p20 = gm.open_event(a20.id, 'roster')
+labels = [gm.g[f'KodoTimesRaidRosterTeam_{t}'].label.__text for t in range(1, 9)]
+check(labels == ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4'] and all(gm.shown(f'KodoTimesRaidRosterTeam_{t}')
+                                                                        for t in range(0, 9)),
+      f'20 x 2 offers the team buttons {labels}')
+check(set(grid(p20)) == set(range(0, 9)) and grid(p20)[8] == [('Tag', 'Tank')]
+      and [p20.grid.teams[t].title.__text for t in (4, 5, 8)] == ['4. csapat', '1. csapat', '4. csapat'],
+      f'the 20 x 2 grid is {grid(p20)}')
+check(gm.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (3/40)',
+      f'the 20 x 2 tab is titled {gm.g.KodoTimesRaidEventTab_roster.label.__text!r}')
+# Tartalék right after B4
+check(gm.lua.eval('KodoTimesRaidRosterTeam_0.__points[1][2] == KodoTimesRaidRosterTeam_8'), 'Tartalék is not after B4')
+
+# an event of 1 raid (10 players, with or without raids = 1): as before - team 3 refused, 1 and 2, no headings
+for n, kw in enumerate(({}, {'raids': 1})):
+    one = gm.event(name='Egy Barrow', start=START + (4 + n) * 3600, deadline=START - 3600, **dict(TEN, **kw))
+    r, errs = gm.save(one.id, {'Tag': 'TANK:3'})
+    check(r is None and errs is not None and errs.members == 'Nincs 3. csapat.',
+          f'team 3 of a 10-player event {kw}: {errs and dict(errs.items())}')
+    gm.save(one.id, {'Tag': 'TANK:2'})
+    p1 = gm.open_event(one.id, 'roster')
+    labels = [gm.g[f'KodoTimesRaidRosterTeam_{t}'].label.__text for t in (1, 2)]
+    heads = [h for h in p1.grid.heads.values() if h.__shown]
+    check(labels == ['1', '2'] and not gm.shown('KodoTimesRaidRosterTeam_3') and gm.shown('KodoTimesRaidRosterTeam_0')
+          and not heads and [p1.grid.teams[t].title.__text for t in (1, 2)] == ['1. csapat', '2. csapat']
+          and set(grid(p1)) == {0, 1, 2} and top(p1.grid.teams[1]) == 0 and top(p1.grid.teams[2]) == 0,
+          f'a 10-player event {kw}: buttons {labels}, {len(heads)} headings, grid {grid(p1)}')
+    check(gm.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (1/10)',
+          f'a 10-player event {kw} is titled {gm.g.KodoTimesRaidEventTab_roster.label.__text!r}')
+
+# the docs: README.txt's 0.12.10 changelog entry, its Roster description and manual test, README.md; all of them say
+# that everyone must update before an event uses 2 raids
+readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
+toc_version = re.search(r'^## Version:\s*(\S+)', (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8'), re.MULTILINE).group(1)
+entry = re.search(r'^0\.12\.10:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in toc_version.split('.')) >= (0, 12, 10) and entry and 'Raidek száma' in entry.group(0)
+      and 'frissít' in entry.group(0), f'README.txt has no 0.12.10 changelog entry for 2 raids (version {toc_version})')
+manual = readme.split('KÉZI TESZTEK')[1].split('TUDNIVALÓK')[0] if 'KÉZI TESZTEK' in readme else ''
+check('Raidek száma' in readme.split('KÉZI TESZTEK')[0] and 'Beosztva: B raid' in readme.split('KÉZI TESZTEK')[0]
+      and '0.12.10-re frissített' in readme.split('KÉZI TESZTEK')[0],
+      'README.txt does not describe 2 raids (and that everyone must update)')
+check('A1, A2, B1, B2' in manual and 'Roster (x/20)' in manual, 'README.txt has no manual test of 2 raids')
+md = (root / 'README.md').read_text(encoding='utf-8')
+check('Két raid egy eseményen' in md and '0.12.10-re frissített' in md, 'README.md does not describe 2 raids')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -767,4 +930,7 @@ print(f'PASS: an officer\'s roster reaches the guild, a member\'s (or a malforme
       '0.12.5: a level 59 guild member put on the roster counts in their team; 0.12.9: guild members suggested by '
       'a typed name (case, realm and accents ignored, two-part names by either word, a limit), under both officer '
       'Név fields while typing; a click or Down / Up and Enter fills the name (and the spec icons on Jelentkezők), '
-      'Enter without a highlight adds as before, Escape, empty text, focus loss and a closed event close the list')
+      'Enter without a highlight adds as before, Escape, empty text, focus loss and a closed event close the list; '
+      '0.12.10: 10 x 2 offers A1-B2 (20 x 2 A1-B4), saves teams 3-4, refuses a sixth in a team, heads the A and B '
+      'raid, titles "Roster (x/20)", the bar and news say "B raid · 1. csapat", A1 -> B1 is raidrostermove; 1 raid '
+      'as before')
