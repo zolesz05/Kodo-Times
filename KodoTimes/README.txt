@@ -1,4 +1,4 @@
-Kodo Times 0.12.9 - WoW Forever (Interface 16001)
+Kodo Times 0.12.10 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -115,7 +115,7 @@ RAID MANAGEMENT (0.11.0)
     a játékból, másé a guild rosterből), így aki eléri a 60-at, újrajelentkezés nélkül beleszámít. A Roster fülön az
     officer szinttől függetlenül bárkit beoszthat; a rosteren lévő játékos teljes értékű.
     Spec (0.12.6): a sáv második sorában, a Nem jövök után a Spec gomb a classod talent-specjeit listázza (pl.
-    paladinnál Szent / Védelem / Megtorlás), ikonnal. Minden jelentkezésnél külön választod: a gomb az adott
+    paladinnál Holy / Prot / Ret; 0.12.10 óta a raiderek angol rövidítéseivel), ikonnal. Minden jelentkezésnél külön választod: a gomb az adott
     eseményre leadott jelentkezésed specjével indul, enélkül "Spec: –". Nem kötelező: spec nélkül is lehet
     jelentkezni, visszavonni vagy nemet mondani.
   - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma. Felül a role-összesítő (Tank, Gyógyító, DPS a
@@ -215,13 +215,13 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        színes, a Szint 60, és újrajelentkezés nélkül beleszámít; nála a sáv újra használható.
   Spec választása (0.12.6; GM és egy Member két gépen, a GM publikált egy eseményt):
     1. A Member Áttekintés sávján a Spec gomb: "Spec: –". Rákattintva a classa három specje jön fel ikonnal (pl.
-       mage-nél Arkán, Tűz, Fagy); a Szerep gombra kattintva ez a lista bezárul. Fagy: a gombon "Fagy" és az ikonja.
-    2. Jelentkezem: a GM-nél a Jelentkezők fülön a Member neve előtt a Fagy ikonja. Egy másik eseményre kattintva a
-       sávon "Spec: –", vissza erre: újra "Fagy".
-    3. Tűz, Talán: a GM listájában az ikon Tűzre vált. Visszavonom: a sor a "Lejelentkezett" alatt, az ikon szürke.
+       mage-nél Arcane, Fire, Frost); a Szerep gombra kattintva ez a lista bezárul. Frost: a gombon "Frost" és az ikonja.
+    2. Jelentkezem: a GM-nél a Jelentkezők fülön a Member neve előtt a Frost ikonja. Egy másik eseményre kattintva a
+       sávon "Spec: –", vissza erre: újra "Frost".
+    3. Fire, Talán: a GM listájában az ikon Fire-ra vált. Visszavonom: a sor a "Lejelentkezett" alatt, az ikon szürke.
     4. A GM a Jelentkezők fülön beír egy warrior guildtagot: a szerepek mellett megjelenik három ikon (rámutatva
-       Fegyvermester, Düh, Védelem). Védelem, Tank, Jön, Hozzáadás: a listában a neve előtt a Védelem ikonja; a Név
-       mező kiürül, az ikonok eltűnnek. A nevet újra beírva a Védelem van kijelölve.
+       Arms, Fury, Prot). Prot, Tank, Jön, Hozzáadás: a listában a neve előtt a Prot ikonja; a Név
+       mező kiürül, az ikonok eltűnnek. A nevet újra beírva a Prot van kijelölve.
     5. Egy spec nélküli jelentkezés (régebbi verzióval leadott is) ugyanúgy látszik, csak ikon nélkül.
   Officer felvesz egy jelentkezőt (0.12.3; GM és egy Member két gépen, a Member még nem jelentkezett):
     1. A Member gépén a Jelentkezők fülön nincs Név mező és Hozzáadás gomb.
@@ -547,3 +547,7 @@ TUDNIVALÓK
         szinttel; a kis- és nagybetű, az ékezet nagybetűje és a realm nem számít. Kattintás, vagy le / fel nyíl és
         Enter (Tab) a mezőbe írja a nevet (a Jelentkezők fülön a spec-ikonokkal együtt); Esc, üres mező, a mező
         elhagyása és a lezárt esemény bezárja a listát. Enter kijelölés nélkül ugyanúgy felvesz, mint eddig.
+0.12.10: A specek neve angol rövidítés, ahogy a raiderek mondják (a Spec menüben, a Spec gombon és az officer
+        spec-ikonjainak súgójában): Warrior Arms / Fury / Prot, Paladin Holy / Prot / Ret, Hunter BM / MM / Surv,
+        Rogue Assa / Combat / Sub, Priest Disc / Holy / Shadow, Shaman Ele / Enh / Resto, Mage Arcane / Fire / Frost,
+        Warlock Affli / Demo / Destro, Druid Balance / Feral / Resto. A mentett jelentkezések nem változnak.

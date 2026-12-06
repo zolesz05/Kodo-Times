@@ -778,8 +778,15 @@ check([i for i, _, _ in specs['PALADIN']] == ['HOLY', 'PROTECTION', 'RETRIBUTION
 bad = [(c, i, icon) for c, v in specs.items() for i, _, icon in v
        if not str(icon).startswith('Interface\\Icons\\') or str(icon).lower().startswith('interface\\addons\\')]
 check(not bad, f'spec icons that are not game client Interface\\Icons textures: {bad}')
-english = sorted({m.group(0) for v in specs.values() for _, label, _ in v for m in ENGLISH.finditer(label)})
-check(not english and all(label for v in specs.values() for _, label, _ in v), f'English spec labels: {english}')
+# 0.12.10 (#50): the labels are the English short forms raiders use, not Hungarian translations
+SPEC_LABELS = {'WARRIOR': ['Arms', 'Fury', 'Prot'], 'PALADIN': ['Holy', 'Prot', 'Ret'], 'HUNTER': ['BM', 'MM', 'Surv'],
+               'ROGUE': ['Assa', 'Combat', 'Sub'], 'PRIEST': ['Disc', 'Holy', 'Shadow'], 'SHAMAN': ['Ele', 'Enh', 'Resto'],
+               'MAGE': ['Arcane', 'Fire', 'Frost'], 'WARLOCK': ['Affli', 'Demo', 'Destro'],
+               'DRUID': ['Balance', 'Feral', 'Resto']}
+labels = {c: [label for _, label, _ in v] for c, v in specs.items()}
+check(labels == SPEC_LABELS, f'the spec labels are not the English short forms: {labels}')
+check(all(S.SpecOf(c, i).label == label for c, v in specs.items() for i, label, _ in v),
+      'S.SpecOf does not give the spec\'s label')
 FROST, FIRE = S.SpecIcon('MAGE', 'FROST'), S.SpecIcon('MAGE', 'FIRE')
 PROT_WARRIOR = S.SpecIcon('WARRIOR', 'PROTECTION')
 check(FROST == 'Interface\\Icons\\Spell_Frost_FrostBolt02' and S.SpecIcon('PALADIN', 'HOLY') is not None
@@ -819,7 +826,7 @@ menu = tag.g.KodoTimesRaidSignupSpecMenu
 items = [(n, tag.g['KodoTimesRaidSignupSpec_' + n]) for n in ('ARCANE', 'FIRE', 'FROST')]
 same = tag.lua.eval('function(a, b) return rawequal(a, b) end')   # a Lua table's identity (lupa wraps it anew)
 check(menu.__shown and all(b is not None and same(b.__parent, menu) for _, b in items)
-      and [b.label.__text for _, b in items] == ['Arkán', 'Tűz', 'Fagy']
+      and [b.label.__text for _, b in items] == ['Arcane', 'Fire', 'Frost']
       and [b.icon.__texture for _, b in items] == [S.SpecIcon('MAGE', n) for n, _ in items]
       and tag.g.KodoTimesRaidSignupSpec_HOLY is None, 'the Spec menu does not list the three mage specs with their icons')
 tag.click('KodoTimesRaidSignupRole')
@@ -827,9 +834,9 @@ check(tag.g.KodoTimesRaidSignupRoleMenu.__shown and not menu.__shown, 'opening t
 tag.click('KodoTimesRaidSignupSpec')
 check(menu.__shown and not tag.g.KodoTimesRaidSignupRoleMenu.__shown, 'opening the spec list did not close the role list')
 tag.click('KodoTimesRaidSignupSpec_FROST')
-check(not menu.__shown and bar.spec == 'FROST' and bar.specButton.label.__text == 'Fagy'
+check(not menu.__shown and bar.spec == 'FROST' and bar.specButton.label.__text == 'Frost'
       and bar.specButton.icon.__shown and bar.specButton.icon.__texture == FROST,
-      f'picking Fagy set {bar.spec!r}, label {bar.specButton.label.__text!r}')
+      f'picking Frost set {bar.spec!r}, label {bar.specButton.label.__text!r}')
 before = len(tag.sent())
 tag.click('KodoTimesRaidSignup_attend')
 rec = tag.mine(sid)
@@ -841,14 +848,14 @@ net.run(3)
 for c in (gm, uj, tiszt):
     got = c.mine(sid, 'Tag')
     check(got is not None and got.data.spec == 'FROST', f'{c.name} has Tag\'s signup as {got and dict(got.data)}')
-# the form starts from the signup of the event shown: Fagy here, none on an event signed up without a spec
-check(bar.specButton.label.__text == 'Fagy' and bar.spec == 'FROST', 'after saving, the bar lost the spec')
+# the form starts from the signup of the event shown: Frost here, none on an event signed up without a spec
+check(bar.specButton.label.__text == 'Frost' and bar.spec == 'FROST', 'after saving, the bar lost the spec')
 tag.open_event(eid)
 check(tag.mine(eid).data.spec is None and bar.spec is None and bar.specButton.label.__text == 'Spec: –'
       and not bar.specButton.icon.__shown, f'on another event the bar keeps the spec {bar.spec!r}')
 tag.open_event(sid)
-check(bar.spec == 'FROST' and bar.specButton.label.__text == 'Fagy', 'back on the event the bar does not show its spec')
-# picked again on a change: Tűz, Talán
+check(bar.spec == 'FROST' and bar.specButton.label.__text == 'Frost', 'back on the event the bar does not show its spec')
+# picked again on a change: Fire, Talán
 tag.click('KodoTimesRaidSignupSpec')
 tag.click('KodoTimesRaidSignupSpec_FIRE')
 tag.click('KodoTimesRaidSignup_tentative')
@@ -885,7 +892,7 @@ for c in (gm, tag):
 uj.ns.RaidSync.Broadcast(spec_rec(f'{sid}:Uj', 1, sid, BASE + int(uj.g.now), 'ARCANE'))
 net.run(3)
 for c in (gm, tag):
-    check(c.mine(sid, 'Uj') is not None and c.mine(sid, 'Uj').data.spec == 'ARCANE', f'{c.name} dropped Uj\'s Arkán signup')
+    check(c.mine(sid, 'Uj') is not None and c.mine(sid, 'Uj').data.spec == 'ARCANE', f'{c.name} dropped Uj\'s Arcane signup')
 
 # the officer: the typed member's class gives the spec icons (the name on hover); Sok7 is a warrior
 panel = signups_tab(gm, sid)
@@ -896,12 +903,12 @@ gm.g.KodoTimesRaidSignupAddName.SetText(gm.g.KodoTimesRaidSignupAddName, 'Idegen
 check(not any(b.__shown for b in slots), 'spec icons are shown for a name outside the guild')
 gm.g.KodoTimesRaidSignupAddName.SetText(gm.g.KodoTimesRaidSignupAddName, 'sok7')
 check(all(b.__shown for b in slots) and [b.icon.__texture for b in slots] == [icon for _, _, icon in specs['WARRIOR']]
-      and [b.tip[1] for b in slots] == ['Fegyvermester', 'Düh', 'Védelem'] and add.spec is None,
+      and [b.tip[1] for b in slots] == ['Arms', 'Fury', 'Prot'] and add.spec is None,
       f'for Sok7 the spec icons are {[b.icon.__texture for b in slots]}')
 gm.click('KodoTimesRaidSignupAddSpec2')
-check(add.spec == 'FURY' and gm.g.Color(slots[1].label) == tuple(C['goldPale'].values()), 'Düh is not picked')
+check(add.spec == 'FURY' and gm.g.Color(slots[1].label) == tuple(C['goldPale'].values()), 'Fury is not picked')
 gm.click('KodoTimesRaidSignupAddSpec2')
-check(add.spec is None, 'picking Düh again did not pick none')
+check(add.spec is None, 'picking Fury again did not pick none')
 gm.click('KodoTimesRaidSignupAddSpec3')
 gm.click('KodoTimesRaidSignupAddRole_TANK')
 gm.click('KodoTimesRaidSignupAddStatus_Attending')
@@ -928,7 +935,7 @@ rec, errs = gm.g.Try(gm.S.SubmitFor, sid, 'Sok8', 'Attending', 'HEALER', None, '
 check(rec is None and dict(errs.items()) == {'spec': BAD_SPEC} and len(gm.sent()) == before,
       f'a warrior spec for a priest gave {errs and dict(errs.items())}')
 rec, errs = gm.g.Try(gm.S.SubmitFor, sid, 'Sok8', 'Attending', 'HEALER', None, 'HOLY')
-check(rec is not None and rec.data.spec == 'HOLY' and rec.v == 2, f'SubmitFor did not save Szent: {errs and dict(errs.items())}')
+check(rec is not None and rec.data.spec == 'HOLY' and rec.v == 2, f'SubmitFor did not save Holy: {errs and dict(errs.items())}')
 # the list: the spec's icon before the name (the name moved right), none without a spec, greyed for the withdrawn
 tag.submit(sid, 'Withdrawn', None, None, 'FROST')
 sok.g.myName = 'Sok1'
@@ -1023,6 +1030,12 @@ entry = re.search(r'^0\.12\.6:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
 check(tuple(int(x) for x in version.split('.')) >= (0, 12, 6) and entry and 'Spec' in entry.group(0),
       f'README.txt has no 0.12.6 changelog entry for the spec (version {version})')
 check('Spec választása' in tests and 'Spec: –' in tests, 'README.txt has no manual test of the spec choice')
+# the English spec labels came with 0.12.10: its changelog entry, and the manual step uses them
+entry = re.search(r'^0\.12\.10:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in version.split('.')) >= (0, 12, 10) and entry and 'Arms / Fury / Prot' in entry.group(0),
+      f'README.txt has no 0.12.10 changelog entry for the English spec labels (version {version})')
+check('Arcane, Fire, Frost' in tests and 'Arms, Fury, Prot' in tests and 'Fegyvermester' not in tests,
+      'README.txt\'s manual test of the spec choice does not use the English spec labels')
 check('Csak 60-as karakter jelentkezhet' in readme.split('KÉZI TESZTEK')[0], 'README.txt does not describe the level 60 rule')
 code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidSignups.lua').read_text(encoding='utf-8').splitlines())
 for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture('):
