@@ -16,7 +16,7 @@ Taktika megnyitása (greyed out "Hamarosan" until Infó / Taktika is filled in, 
 glow; the active event tab is gold (the active main tab stays Horde red); the window is at least 880 x 680.
 0.12.2: guild members only - without a guild the minimap button is hidden and /kodo raid opens nothing but says so;
 joining a guild shows the button without a reload, leaving hides it after a 2 s re-check and closes the window.
-0.12.10: an event's raids (how many raids it is): missing, 1, or 2 for a 10- or 20-player event; the form's Raidek
+0.12.11: an event's raids (how many raids it is): missing, 1, or 2 for a 10- or 20-player event; the form's Raidek
 száma 1 / 2 (hidden for 40 players, back to 1 there) is saved and shown again when editing; the header and the list
 row say "10 fő × 2", Roster állapot counts against size x raids.
 The sync itself (chunks, rate limit, HELLO, conflicts) is tools/check_raid_sync.py; it reuses RAID_STUBS from here.
@@ -295,7 +295,7 @@ check(ns.Raid.ValidateEvent(event(lua)) is None, f'a valid event fails: {to_py(n
 check(ns.Raid.ValidateEvent(event(lua, invite=start)) is None, 'an invite at the start time fails')
 errs = to_py(ns.Raid.ValidateEvent(event(lua, end=start, invite=start + 1)))
 check(set(errs) == {'end', 'invite'}, f'a bad end and invite are marked as {errs}')
-# 0.12.10: raids, how many raids the event is: missing (1), 1, or 2 for 10 and 20 players; nothing else
+# 0.12.11: raids, how many raids the event is: missing (1), 1, or 2 for 10 and 20 players; nothing else
 TEN = {'raid': 'barrow', 'size': 10, 'targets': {'tank': 2, 'healer': 3, 'melee': 2, 'ranged': 3}}
 FORTY = {'raid': 'onyxia', 'size': 40, 'targets': {'tank': 4, 'healer': 8, 'melee': 14, 'ranged': 14}}
 for kw, count in [({}, 1), ({'raids': 1}, 1), (dict(TEN, raids=1), 1), (dict(TEN, raids=2), 2), ({'raids': 2}, 2),
@@ -598,7 +598,7 @@ check(e.data.raids is None and g.KodoTimesRaidFrame.header.size.__text == '20 f�
       f'an event of 1 raid saved raids = {e.data.raids!r}, shows {g.KodoTimesRaidFrame.header.size.__text!r}')
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.12.10: Raidek száma. Shown for 10 and 20 players (1 picked), hidden for 40 (and back to 1 there); a published
+# 0.12.11: Raidek száma. Shown for 10 and 20 players (1 picked), hidden for 40 (and back to 1 there); a published
 # event keeps 2, the header and the list row say "10 fő × 2", Roster állapot counts against 20; editing shows 2 again,
 # and 1 saves the event without raids again
 lua, g, ns = client()
@@ -1121,6 +1121,6 @@ print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); K
       'active main tabs, gold active event tab, no violet/cyan/navy, Theme.lua colours of the news/map/options kept; '
       'icons (0.12.1): all RaidUI.ICONS are Interface\\ client textures, Textures/ unchanged, kodo portrait and two '
       'banners, main tab / Szerkesztés / Törlés / date / size / role / Raid infó icons, check mark only on a met target, '
-      'Bossok (13), Taktika megnyitása Hamarosan or opening Infó / Taktika; at least 880 x 680; 0.12.10: raids '
+      'Bossok (13), Taktika megnyitása Hamarosan or opening Infó / Taktika; at least 880 x 680; 0.12.11: raids '
       'missing / 1 / 2 (10 and 20 players) valid, 2 at 40, 3, 0, 1.5, "x" refused; Raidek száma 1 / 2 on the form '
       '(hidden at 40), saved, shown again when editing; "10 fő × 2" in the header and the list row')

@@ -16,7 +16,7 @@ tab's role summary with an icon per role and Összesen and separators between th
 titled "Jelentkezés" with wider role and status buttons, evenly spaced; the list's header with an icon per column,
 a class icon before each name, the role's icon, a check mark before "Jön", striped rows; the sidebar's sync line with
 a check mark when synced, Újraszinkronizálás with a refresh icon.
-0.12.10: the form with Raidek száma shown (right of the size buttons), and events of 2 raids with a roster swept as
+0.12.11: the form with Raidek száma shown (right of the size buttons), and events of 2 raids with a roster swept as
 officer and member: 10 x 2 (Áttekintés with the A and B raid's buffs, Roster with the A raid and B raid headings,
 Buffok, the Roster main tab) and 20 x 2's Roster tab with A1-B4, Tartalék, Eltávolítás and Mentés in its rows.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
@@ -573,7 +573,7 @@ gm.click('KodoTimesRaidNew')
 gm.sweep('officer, the event form')
 gm.click('KodoTimesRaidFormCancel')
 
-# 0.12.10 (#51): the form with Raidek száma shown (10 players, 2 raids picked)
+# 0.12.11 (#51): the form with Raidek száma shown (10 players, 2 raids picked)
 gm.click('KodoTimesRaidNew')
 gm.click('KodoTimesRaidFormRaid_barrow')
 gm.click('KodoTimesRaidFormRaids_2')
@@ -691,4 +691,4 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       '(Tank / Gyógyító / DPS / Összesen) spread evenly with separators, the add panel titled Jelentkezés with 96 px '
       'roles and statuses evenly spaced, icons in the list\'s header, a class icon before each name, the role\'s icon, '
       'a check mark before Jön only, striped rows; the sync line\'s check mark and Újraszinkronizálás\' refresh icon; '
-      '0.12.10: the form with Raidek száma, 10 x 2 and 20 x 2 events with a roster (headings, A1-B4, buffs per raid)')
+      '0.12.11: the form with Raidek száma, 10 x 2 and 20 x 2 events with a roster (headings, A1-B4, buffs per raid)')

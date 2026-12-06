@@ -33,53 +33,54 @@ local S = {
 ns.RaidSignups = S
 
 -- 0.12.6: the talent specs of each class (UnitClass's token), in the talent frame's order: { id, label, icon }; the
--- icons are game client textures (the talent tabs' icons), as RaidUI.ICONS
+-- icons are game client textures (the talent tabs' icons), as RaidUI.ICONS; 0.12.10: the labels are the English short
+-- forms raiders use (Arms / Fury / Prot), shown by the Spec menu and button and the officer's spec icon tooltips
 local function Spec(id, label, icon) return { id = id, label = label, icon = "Interface\\Icons\\" .. icon } end
 S.SPECS = {
     WARRIOR = {
-        Spec("ARMS", "Fegyvermester", "Ability_Warrior_SavageBlow"),
-        Spec("FURY", "Düh", "Ability_Warrior_InnerRage"),
-        Spec("PROTECTION", "Védelem", "Ability_Warrior_DefensiveStance"),
+        Spec("ARMS", "Arms", "Ability_Warrior_SavageBlow"),
+        Spec("FURY", "Fury", "Ability_Warrior_InnerRage"),
+        Spec("PROTECTION", "Prot", "Ability_Warrior_DefensiveStance"),
     },
     PALADIN = {
-        Spec("HOLY", "Szent", "Spell_Holy_HolyBolt"),
-        Spec("PROTECTION", "Védelem", "Spell_Holy_DevotionAura"),
-        Spec("RETRIBUTION", "Megtorlás", "Spell_Holy_AuraOfLight"),
+        Spec("HOLY", "Holy", "Spell_Holy_HolyBolt"),
+        Spec("PROTECTION", "Prot", "Spell_Holy_DevotionAura"),
+        Spec("RETRIBUTION", "Ret", "Spell_Holy_AuraOfLight"),
     },
     HUNTER = {
-        Spec("BEASTMASTERY", "Állatidomár", "Ability_Hunter_BeastTaming"),
-        Spec("MARKSMANSHIP", "Mesterlövész", "Ability_Marksmanship"),
-        Spec("SURVIVAL", "Túlélés", "Ability_Hunter_SwiftStrike"),
+        Spec("BEASTMASTERY", "BM", "Ability_Hunter_BeastTaming"),
+        Spec("MARKSMANSHIP", "MM", "Ability_Marksmanship"),
+        Spec("SURVIVAL", "Surv", "Ability_Hunter_SwiftStrike"),
     },
     ROGUE = {
-        Spec("ASSASSINATION", "Orgyilkosság", "Ability_Rogue_Eviscerate"),
-        Spec("COMBAT", "Harc", "Ability_BackStab"),
-        Spec("SUBTLETY", "Alattomosság", "Ability_Stealth"),
+        Spec("ASSASSINATION", "Assa", "Ability_Rogue_Eviscerate"),
+        Spec("COMBAT", "Combat", "Ability_BackStab"),
+        Spec("SUBTLETY", "Sub", "Ability_Stealth"),
     },
     PRIEST = {
-        Spec("DISCIPLINE", "Fegyelem", "Spell_Holy_WordFortitude"),
-        Spec("HOLY", "Szent", "Spell_Holy_Renew"),
-        Spec("SHADOW", "Árnyék", "Spell_Shadow_ShadowWordPain"),
+        Spec("DISCIPLINE", "Disc", "Spell_Holy_WordFortitude"),
+        Spec("HOLY", "Holy", "Spell_Holy_Renew"),
+        Spec("SHADOW", "Shadow", "Spell_Shadow_ShadowWordPain"),
     },
     SHAMAN = {
-        Spec("ELEMENTAL", "Elementál", "Spell_Nature_Lightning"),
-        Spec("ENHANCEMENT", "Erősítés", "Spell_Nature_LightningShield"),
-        Spec("RESTORATION", "Helyreállítás", "Spell_Nature_MagicImmunity"),
+        Spec("ELEMENTAL", "Ele", "Spell_Nature_Lightning"),
+        Spec("ENHANCEMENT", "Enh", "Spell_Nature_LightningShield"),
+        Spec("RESTORATION", "Resto", "Spell_Nature_MagicImmunity"),
     },
     MAGE = {
-        Spec("ARCANE", "Arkán", "Spell_Holy_MagicalSentry"),
-        Spec("FIRE", "Tűz", "Spell_Fire_FireBolt02"),
-        Spec("FROST", "Fagy", "Spell_Frost_FrostBolt02"),
+        Spec("ARCANE", "Arcane", "Spell_Holy_MagicalSentry"),
+        Spec("FIRE", "Fire", "Spell_Fire_FireBolt02"),
+        Spec("FROST", "Frost", "Spell_Frost_FrostBolt02"),
     },
     WARLOCK = {
-        Spec("AFFLICTION", "Sorvasztás", "Spell_Shadow_DeathCoil"),
-        Spec("DEMONOLOGY", "Démonológia", "Spell_Shadow_Metamorphosis"),
-        Spec("DESTRUCTION", "Pusztítás", "Spell_Shadow_RainOfFire"),
+        Spec("AFFLICTION", "Affli", "Spell_Shadow_DeathCoil"),
+        Spec("DEMONOLOGY", "Demo", "Spell_Shadow_Metamorphosis"),
+        Spec("DESTRUCTION", "Destro", "Spell_Shadow_RainOfFire"),
     },
     DRUID = {
-        Spec("BALANCE", "Egyensúly", "Spell_Nature_StarFall"),
-        Spec("FERAL", "Vad harc", "Ability_Racial_BearForm"),
-        Spec("RESTORATION", "Helyreállítás", "Spell_Nature_HealingTouch"),
+        Spec("BALANCE", "Balance", "Spell_Nature_StarFall"),
+        Spec("FERAL", "Feral", "Ability_Racial_BearForm"),
+        Spec("RESTORATION", "Resto", "Spell_Nature_HealingTouch"),
     },
 }
 local NO_SPECS = {}
@@ -249,7 +250,7 @@ end
 
 -- per role { have, want } (tank, healer, dps: its target is melee + ranged), have = everyone counted, size,
 -- tentative = how many of them are Tentative. Attending and Tentative count; Declined and Withdrawn do not, nor
--- (0.12.5) a player below level 60 now. 0.12.10: an event of 2 raids is signed up to once, so its size and role
+-- (0.12.5) a player below level 60 now. 0.12.11: an event of 2 raids is signed up to once, so its size and role
 -- targets (both per raid) count twice: size x raids, targets x raids.
 function S.RoleSummary(ev)
     local d = ev and type(ev.data) == "table" and ev.data or {}

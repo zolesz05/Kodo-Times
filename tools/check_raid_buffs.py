@@ -5,7 +5,7 @@ The Buffok tab and Áttekintés' Raid buff lefedettség block show which raid bu
 without a roster from the Jön and Talán signups (not Nem jön, not Visszavonta), with one from its teams (not the
 reserve; a member without a signup by the guild roster's class). A buff nobody gives is "Hiányzik"; a talent buff is
 "Valószínű", and Leader of the Pack comes only from a druid with the DPS role. Paladin blessings are not listed for a
-Horde guild that has no paladin. 0.12.10: on an event of 2 raids with a roster the Buffok tab and the block show
+Horde guild that has no paladin. 0.12.11: on an event of 2 raids with a roster the Buffok tab and the block show
 the A raid's and the B raid's coverage apart; without a roster they stay one list from the signups.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_buffs.py
@@ -317,7 +317,7 @@ check(source.startswith('Még nincs kit számolni') and raw.have == 0 and raw.li
       f'nobody going: {source!r}, {raw.have}/{raw.likely}/{raw.missing}')
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.12.10 (#51): an event of 2 raids. Without a roster: one list from the Jön / Talán signups (they belong to no
+# 0.12.11 (#51): an event of 2 raids. Without a roster: one list from the Jön / Talán signups (they belong to no
 # raid). With a roster: the A raid's and the B raid's coverage apart, on the Buffok tab and in the Áttekintés block; a
 # buff given only in the A raid is Megvan there and Hiányzik in the B raid.
 def tab_items(c):
@@ -446,5 +446,5 @@ if failures:
 print('PASS: Buffok and Raid buff lefedettség from the Jön / Talán signups without a roster (Nem jön left out), from the '
       'roster\'s teams with one (the reserve left out, a member without a signup by the guild roster\'s class); missing '
       'buffs Hiányzik, talent buffs Valószínű, Leader of the Pack only from a DPS druid; no blessings for a Horde guild '
-      'without a paladin; Hungarian; 0.12.10: an event of 2 raids with a roster shows the A and the B raid apart (a buff '
+      'without a paladin; Hungarian; 0.12.11: an event of 2 raids with a roster shows the A and the B raid apart (a buff '
       'given only in A is Megvan there, Hiányzik in B), without a roster one list from the signups')

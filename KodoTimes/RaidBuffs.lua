@@ -6,7 +6,7 @@
 -- player's talents. Leader of the Pack counts only from a druid with the DPS role (a feral damage dealer).
 -- Shaman totems and paladin blessings are listed for the player's faction, the others' only when someone gives them.
 -- Shown on the Buffok tab and in Áttekintés' Raid buff lefedettség block.
--- 0.12.10: an event of 2 raids with a roster shows the A raid's and the B raid's coverage apart (a buff helps only
+-- 0.12.11: an event of 2 raids with a roster shows the A raid's and the B raid's coverage apart (a buff helps only
 -- the raid its giver is in); without a roster it stays one list from the signups, which belong to no raid.
 local ADDON_NAME, ns = ...
 local C = ns.C
@@ -61,13 +61,13 @@ local STATE_TEXT = { have = L.have, likely = L.likely, missing = L.missing }
 local STATE_COLOR = { have = C.green, likely = C.loot, missing = C.kill }
 B.STATE_TEXT = STATE_TEXT
 
--- 0.12.10: true when the event is 2 raids and has a roster: its coverage is shown per raid
+-- 0.12.11: true when the event is 2 raids and has a roster: its coverage is shown per raid
 function B.Split(ev)
     return Raid.RaidCount(ev and ev.data) == 2 and RR ~= nil and RR.Get(ev.id) ~= nil
 end
 
 -- who counts for an event: { name, class, role } and where they come from ("roster" or "signups").
--- raid ("A" or "B", 0.12.10): only that raid's teams on an event of 2 raids with a roster (ignored otherwise)
+-- raid ("A" or "B", 0.12.11): only that raid's teams on an event of 2 raids with a roster (ignored otherwise)
 function B.Sources(ev, raid)
     local list = {}
     local rec = RR and RR.Get(ev.id)
@@ -117,7 +117,7 @@ end
 local ICON, GAP, PER_ROW = 24, 4, 8
 
 -- one line of counts and a set of icons: the block has one (an event of 1 raid, or no roster yet) and a second for
--- the B raid (0.12.10; its icons named KodoTimesRaidBuffIconB_<id>)
+-- the B raid (0.12.11; its icons named KodoTimesRaidBuffIconB_<id>)
 local function BuildIcons(box, prefix)
     local icons = {}
     for i, buff in ipairs(BUFFS) do
@@ -185,7 +185,7 @@ end
 local function ShowBlock(panel, ev)
     local box = panel.buffs
     if B.Split(ev) then
-        -- 0.12.10: the A raid's counts and icons, then the B raid's under them
+        -- 0.12.11: the A raid's counts and icons, then the B raid's under them
         local a, b = B.Coverage(ev, "A"), B.Coverage(ev, "B")
         box.count:SetText(format(L.raidCount, "A", a.have, a.likely, a.missing))
         local y = PlaceIcons(box, box.icons, a, -50)
@@ -262,7 +262,7 @@ local function BuildTab(panel)
         for i, row in ipairs(self.rows) do
             local it = items[self.offset + i]
             if it and it.head then
-                -- 0.12.10: a raid's heading (an event of 2 raids): "A raid" and its counts
+                -- 0.12.11: a raid's heading (an event of 2 raids): "A raid" and its counts
                 row.icon:Hide()
                 row.name:SetText(it.head)
                 row.name:SetTextColor(unpack(C.gold))
@@ -303,7 +303,7 @@ local function ShowTab(panel, ev)
     panel.coverage, panel.coverageB = cov, nil
     local items = cov.list
     if B.Split(ev) then
-        -- 0.12.10: an event of 2 raids with a roster: the A raid's buffs under its heading, then the B raid's
+        -- 0.12.11: an event of 2 raids with a roster: the A raid's buffs under its heading, then the B raid's
         local a, b = B.Coverage(ev, "A"), B.Coverage(ev, "B")
         panel.count:SetText(format(L.split, a.players, b.players))
         panel.coverage, panel.coverageB = a, b

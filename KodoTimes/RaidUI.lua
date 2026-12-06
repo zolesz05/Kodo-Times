@@ -107,7 +107,7 @@ end
 -- shown as typed: a "|" would start a WoW escape sequence in a font string
 local function Plain(s) return (tostring(s or ""):gsub("|", "||")) end
 
--- 0.12.10: an event's size as shown: "10 fő", or "10 fő × 2" for an event of 2 raids
+-- 0.12.11: an event's size as shown: "10 fő", or "10 fő × 2" for an event of 2 raids
 function UI.SizeText(d)
     local size = type(d) == "table" and tonumber(d.size) or 0
     local raids = ns.Raid.RaidCount(d)
@@ -850,7 +850,7 @@ local function BuildForm(f)
         sizeBox.buttons[size] = b
     end
     Row("size", L.fSize, -146, sizeBox)
-    -- 0.12.10: Raidek száma (1 or 2) right of the size; a 40-player event is always 1 raid, so it is hidden there
+    -- 0.12.11: Raidek száma (1 or 2) right of the size; a 40-player event is always 1 raid, so it is hidden there
     local raidsBox = CreateFrame("Frame", "KodoTimesRaidFormRaids", p)
     raidsBox:SetSize(2 * 44 + 8, 34)
     raidsBox.glass = Glass(raidsBox, { radius = 8, alpha = 0.2, shadow = false })
@@ -940,7 +940,7 @@ local function BuildForm(f)
         for key in pairs(fields) do self:Mark(key, nil) end
         self.general:SetText("")
     end
-    -- 0.12.10: 1 or 2 raids; only a 10- or 20-player event may be 2 (the selector is hidden for the others)
+    -- 0.12.11: 1 or 2 raids; only a 10- or 20-player event may be 2 (the selector is hidden for the others)
     function p:SelectRaids(n)
         local split = tonumber(self.size) == 10 or tonumber(self.size) == 20
         self.raids = (split and n == 2) and 2 or 1
@@ -989,7 +989,7 @@ local function BuildForm(f)
         end
         return {
             name = Trim(fields.name:GetText()), raid = self.raid, size = self.size,
-            raids = self.raids == 2 and 2 or nil,   -- 1 raid is left out: such an event is as before 0.12.10
+            raids = self.raids == 2 and 2 or nil,   -- 1 raid is left out: such an event is as before 0.12.11
             start = UI.ParseInput(fields.start:GetText()), deadline = UI.ParseInput(fields.deadline:GetText()),
             ["end"] = UI.ParseInput(fields["end"]:GetText()), invite = UI.ParseInput(fields.invite:GetText()),
             targets = t, desc = desc:GetText() or "", status = self.status,
@@ -1188,7 +1188,7 @@ local function ShowOverview(panel, rec)
     -- (RaidSignups.lua): Attending and Tentative, per role against its target
     local sum = rosterSummary and rosterSummary(rec)
     if not sum then sum = ns.RaidSignups and ns.RaidSignups.RoleSummary(rec) or {} end
-    -- 0.12.10: an event of 2 raids counts both: size x raids (the role targets are per raid, the summaries double them)
+    -- 0.12.11: an event of 2 raids counts both: size x raids (the role targets are per raid, the summaries double them)
     local have, size = tonumber(sum.have) or 0, ns.Raid.TotalSize(d)
     for _, role in ipairs(SUMMARY_ROLES) do
         local r = sum[role] or {}

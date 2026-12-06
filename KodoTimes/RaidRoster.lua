@@ -5,10 +5,10 @@
 -- (TANK | HEALER | DPS, as in a signup) and the team (1..8; 0 is the reserve, Tartalék). Flat on purpose: RaidData's
 -- encoding escapes every table level again, so a table per player would make a 40-player record several times longer.
 -- Class and level are not stored: they come from the player's signup or the guild roster.
--- 0.12.10: an event of 2 raids (data.raids = 2, a 10- or 20-player event; RaidData's Raid.RaidCount) keeps this record
+-- 0.12.11: an event of 2 raids (data.raids = 2, a 10- or 20-player event; RaidData's Raid.RaidCount) keeps this record
 -- as it is: with k = size / 5 teams per raid, teams 1..k are the A raid and k+1..2k the B raid (2 x 20 = 8 teams,
 -- TEAM_MAX). The reserve (0) is shared. An older client knows only k teams for such an event: it drops a roster with
--- a player in the B raid and cannot save one, so every officer and member needs 0.12.10 before an event uses it.
+-- a player in the B raid and cannot save one, so every officer and member needs 0.12.11 before an event uses it.
 -- Officers write it (Raid.CanOfficer, as events); every client checks that on a roster from the guild, and that its
 -- data is well formed. Its event does not have to be here (the sync may bring the roster first); a roster whose event is
 -- a draft, or is not here yet, is seen only by officers. An officer may put any guild member on it, signed up or not.
@@ -70,7 +70,7 @@ function R.Value(role, team) return tostring(role) .. ":" .. tostring(team) end
 function R.PerRaid(size)
     return math.max(1, math.min(R.TEAM_MAX, floor((tonumber(size) or 0) / R.TEAM_SIZE)))
 end
--- the teams of an event this size: 5 players each, 1 to 8. 0.12.10: raids = 2 (a 10- or 20-player event of 2 raids)
+-- the teams of an event this size: 5 players each, 1 to 8. 0.12.11: raids = 2 (a 10- or 20-player event of 2 raids)
 -- doubles them, the A raid's teams first
 function R.Teams(size, raids)
     local k = R.PerRaid(size)
@@ -78,7 +78,7 @@ function R.Teams(size, raids)
     return k
 end
 
--- 0.12.10: where a team is: its raid's letter ("A" or "B"; nil on an event of 1 raid, or for the reserve) and its
+-- 0.12.11: where a team is: its raid's letter ("A" or "B"; nil on an event of 1 raid, or for the reserve) and its
 -- number in that raid (team itself on an event of 1 raid). A team past the B raid's (an edited event) counts in B.
 R.RAIDS = { "A", "B" }
 function R.TeamPlace(team, size, raids)
@@ -205,7 +205,7 @@ end
 function R.MyPlace(eventId) return R.PlaceIn(R.Get(eventId), Raid.Me()) end
 
 -- the Roster állapot counts from the roster's teams (the reserve is not counted), or nil when the event has none.
--- 0.12.10: on an event of 2 raids size and role targets count for both (size x raids, targets x raids), and
+-- 0.12.11: on an event of 2 raids size and role targets count for both (size x raids, targets x raids), and
 -- raids = { A = { have, size }, B = { have, size } } counts each raid (nil on an event of 1 raid).
 function R.Summary(ev)
     local rec = ev and R.Get(ev.id)
@@ -408,7 +408,7 @@ function UI.RowBadge(ev)
     return L.badge, C.green
 end
 
--- "Beosztva: 2. csapat · Tank" (0.12.10: "Beosztva: B raid · 1. csapat · Tank" on an event of 2 raids) or
+-- "Beosztva: 2. csapat · Tank" (0.12.11: "Beosztva: B raid · 1. csapat · Tank" on an event of 2 raids) or
 -- "Tartalék"; "" when not on the roster
 function R.PlaceText(ev)
     if not ev or type(ev.data) ~= "table" or ev.data.status == "Draft" then return "" end
@@ -517,7 +517,7 @@ local function BuildGrid(parent, name, onClick)
     res:SetHeight(30 + RES_ROWS * SLOT_H + 6)
     if res.SetClipsChildren then res:SetClipsChildren(true) end
     g.reserve = res
-    -- 0.12.10: the A raid's and the B raid's heading (an event of 2 raids), with how many are in its teams
+    -- 0.12.11: the A raid's and the B raid's heading (an event of 2 raids), with how many are in its teams
     g.heads = {}
     for i, letter in ipairs(R.RAIDS) do
         local head = CreateFrame("Frame", name and (name .. "Raid" .. letter) or nil, content)
@@ -533,7 +533,7 @@ local function BuildGrid(parent, name, onClick)
 
     -- teams in rows of up to 4, the reserve under them (as many rows as it needs). Everything is anchored to the
     -- scroll child (never to the grid frame): only frames anchored to it move when the ScrollFrame scrolls.
-    -- 0.12.10: split = the teams of one raid on an event of 2 raids (nil otherwise): the A raid's teams (1..split) and
+    -- 0.12.11: split = the teams of one raid on an event of 2 raids (nil otherwise): the A raid's teams (1..split) and
     -- the B raid's (the rest) each in their own rows, under their heading
     function g:Place(teams, split)
         local cols = math.min(4, split or teams)
@@ -885,7 +885,7 @@ local function BuildTab(panel)
             for t, b in pairs(tools.teams) do
                 b:SetShown(t <= teams)
                 if t > 0 and t <= teams then
-                    -- 0.12.10: A1..B4 on an event of 2 raids, else 1..8
+                    -- 0.12.11: A1..B4 on an event of 2 raids, else 1..8
                     b:SetLabel(R.TeamButton(t, ev.data.size, ev.data.raids))
                     b.tip = { R.TeamLabel(t, ev.data.size, ev.data.raids) }
                     b:ClearAllPoints()

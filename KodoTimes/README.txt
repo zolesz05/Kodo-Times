@@ -1,4 +1,4 @@
-Kodo Times 0.12.10 - WoW Forever (Interface 16001)
+Kodo Times 0.12.11 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -115,7 +115,7 @@ RAID MANAGEMENT (0.11.0)
     a játékból, másé a guild rosterből), így aki eléri a 60-at, újrajelentkezés nélkül beleszámít. A Roster fülön az
     officer szinttől függetlenül bárkit beoszthat; a rosteren lévő játékos teljes értékű.
     Spec (0.12.6): a sáv második sorában, a Nem jövök után a Spec gomb a classod talent-specjeit listázza (pl.
-    paladinnál Szent / Védelem / Megtorlás), ikonnal. Minden jelentkezésnél külön választod: a gomb az adott
+    paladinnál Holy / Prot / Ret; 0.12.10 óta a raiderek angol rövidítéseivel), ikonnal. Minden jelentkezésnél külön választod: a gomb az adott
     eseményre leadott jelentkezésed specjével indul, enélkül "Spec: –". Nem kötelező: spec nélkül is lehet
     jelentkezni, visszavonni vagy nemet mondani.
   - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma. Felül a role-összesítő (Tank, Gyógyító, DPS a
@@ -165,7 +165,7 @@ RAID MANAGEMENT (0.11.0)
     a Jön és Talán jelentkezőkből mutatja, mely raidbuffok vannak meg (Megvan), melyek talentfüggők (Valószínű; a
     Leader of the Pack csak DPS-szerepű druidától) és melyek hiányoznak (Hiányzik). A totemek és a blessingek a saját
     frakciódnál, a másikéi csak akkor látszanak, ha van, aki adja.
-  - Két raid egy eseményen (0.12.10): a 10 és 20 fős esemény űrlapján a méret mellett "Raidek száma" (1 / 2; 40 főnél
+  - Két raid egy eseményen (0.12.11): a 10 és 20 fős esemény űrlapján a méret mellett "Raidek száma" (1 / 2; 40 főnél
     nincs, ott mindig 1). Két raidnél mindenki egyszer jelentkezik az eseményre, és az officer a Roster fülön osztja
     őket egy "A raid" és egy "B raid" csapataiba: mindkettőben annyi csapat van, amennyi a méretnek jár (10 fő: A1, A2,
     B1, B2; 20 fő: A1-A4, B1-B4), a Tartalék közös. A méret és a role-célok raidenként értendők: a fejlécben és a
@@ -174,7 +174,7 @@ RAID MANAGEMENT (0.11.0)
     ugyanígy szóló hírt kap; az A-ból B-be rakás csapatváltás-hír. A Buffok fül és a Raid buff lefedettség roster
     esetén raidenként külön mutatja a buffokat (amit csak az A raidben ad valaki, az a B raidben Hiányzik); roster
     nélkül egy lista marad a jelentkezőkből. FONTOS: két raidet csak akkor használjatok, ha minden officer és tag
-    0.12.10-re frissített. A régebbi verzió csak az egy raid csapatait ismeri: az ilyen rostert (B raidbe osztott
+    0.12.11-re frissített. A régebbi verzió csak az egy raid csapatait ismeri: az ilyen rostert (B raidbe osztott
     játékossal) eldobja, így nála a roster és a beosztás hír nem jelenik meg, egy régebbi officer pedig nem tudja menteni.
   - Taktika (0.12.0): az Infó / Taktika fül és a Taktikák fő fül. Onyxia's Lair: a három fázis szerepenkénti
     teendőkkel, a Szükséges lista és saját rajzolású vázlat a teremről ("Classic alapján, WoW Forever-ben eltérhet").
@@ -226,13 +226,13 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        színes, a Szint 60, és újrajelentkezés nélkül beleszámít; nála a sáv újra használható.
   Spec választása (0.12.6; GM és egy Member két gépen, a GM publikált egy eseményt):
     1. A Member Áttekintés sávján a Spec gomb: "Spec: –". Rákattintva a classa három specje jön fel ikonnal (pl.
-       mage-nél Arkán, Tűz, Fagy); a Szerep gombra kattintva ez a lista bezárul. Fagy: a gombon "Fagy" és az ikonja.
-    2. Jelentkezem: a GM-nél a Jelentkezők fülön a Member neve előtt a Fagy ikonja. Egy másik eseményre kattintva a
-       sávon "Spec: –", vissza erre: újra "Fagy".
-    3. Tűz, Talán: a GM listájában az ikon Tűzre vált. Visszavonom: a sor a "Lejelentkezett" alatt, az ikon szürke.
+       mage-nél Arcane, Fire, Frost); a Szerep gombra kattintva ez a lista bezárul. Frost: a gombon "Frost" és az ikonja.
+    2. Jelentkezem: a GM-nél a Jelentkezők fülön a Member neve előtt a Frost ikonja. Egy másik eseményre kattintva a
+       sávon "Spec: –", vissza erre: újra "Frost".
+    3. Fire, Talán: a GM listájában az ikon Fire-ra vált. Visszavonom: a sor a "Lejelentkezett" alatt, az ikon szürke.
     4. A GM a Jelentkezők fülön beír egy warrior guildtagot: a szerepek mellett megjelenik három ikon (rámutatva
-       Fegyvermester, Düh, Védelem). Védelem, Tank, Jön, Hozzáadás: a listában a neve előtt a Védelem ikonja; a Név
-       mező kiürül, az ikonok eltűnnek. A nevet újra beírva a Védelem van kijelölve.
+       Arms, Fury, Prot). Prot, Tank, Jön, Hozzáadás: a listában a neve előtt a Prot ikonja; a Név
+       mező kiürül, az ikonok eltűnnek. A nevet újra beírva a Prot van kijelölve.
     5. Egy spec nélküli jelentkezés (régebbi verzióval leadott is) ugyanúgy látszik, csak ikon nélkül.
   Officer felvesz egy jelentkezőt (0.12.3; GM és egy Member két gépen, a Member még nem jelentkezett):
     1. A Member gépén a Jelentkezők fülön nincs Név mező és Hozzáadás gomb.
@@ -319,7 +319,7 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        Barrow Deeps és Hyjal Summit: "Még nincs taktika".
     5. Az ablakot a legkisebbre (0.12.1 óta 880x680) húzva az Áttekintés blokkjai nem lógnak egymásba vagy ki az
        ablakból (ami nem fér el, levágódik).
-  Két raid egy eseményen (0.12.10; GM és egy Member két gépen, mindkettőn 0.12.10):
+  Két raid egy eseményen (0.12.11; GM és egy Member két gépen, mindkettőn 0.12.11):
     1. GM: Új raid esemény, Barrow Deeps (10 fő): a méret mellett "Raidek száma" 1 kijelölve; 2-t választva az összesen
        sor "raidenként: 10 / 10 fő". 40 fő gombra kattintva a választó eltűnik, 10 főre vissza: újra 1. 2-vel
        Publikálás: a fejlécben és a listában "10 fő × 2", a Roster állapot "0 / 20". Szerkesztés: a 2 van kijelölve.
@@ -572,7 +572,11 @@ TUDNIVALÓK
         szinttel; a kis- és nagybetű, az ékezet nagybetűje és a realm nem számít. Kattintás, vagy le / fel nyíl és
         Enter (Tab) a mezőbe írja a nevet (a Jelentkezők fülön a spec-ikonokkal együtt); Esc, üres mező, a mező
         elhagyása és a lezárt esemény bezárja a listát. Enter kijelölés nélkül ugyanúgy felvesz, mint eddig.
-0.12.10: Két raid egy eseményen: a 10 és 20 fős esemény űrlapján "Raidek száma" (1 / 2). Két raidnél egyszer kell
+0.12.10: A specek neve angol rövidítés, ahogy a raiderek mondják (a Spec menüben, a Spec gombon és az officer
+        spec-ikonjainak súgójában): Warrior Arms / Fury / Prot, Paladin Holy / Prot / Ret, Hunter BM / MM / Surv,
+        Rogue Assa / Combat / Sub, Priest Disc / Holy / Shadow, Shaman Ele / Enh / Resto, Mage Arcane / Fire / Frost,
+        Warlock Affli / Demo / Destro, Druid Balance / Feral / Resto. A mentett jelentkezések nem változnak.
+0.12.11: Két raid egy eseményen: a 10 és 20 fős esemény űrlapján "Raidek száma" (1 / 2). Két raidnél egyszer kell
         jelentkezni, a Roster fülön az officer egy A és egy B raid csapataiba oszt (10 fő: A1, A2, B1, B2; 20 fő: A1-A4,
         B1-B4), közös Tartalékkal. "10 fő × 2" a fejlécben és a listában, "Roster (x/20)", a Jelentkezők és a Roster
         állapot a méret és a role-célok kétszereséhez mér; a jelentkezősáv és a beosztás hír "B raid · 1. csapat"-ot ír;

@@ -14,7 +14,7 @@ up) is put on the roster by an officer and counts in their team. 0.12.9: R.Sugge
 typed name (case, realm and accented capitals ignored, two-part names by either word, at most a limit), and both officer
 Név fields (Roster and Jelentkezők) list them under the field while typing; a click, or Down / Up and Enter, fills the
 name (on Jelentkezők with the member's spec icons); Escape, empty text, focus loss and a closed event close the list.
-0.12.10: an event of 2 raids (10 or 20 players, raids = 2): A1, A2, B1, B2 (20: A1-A4, B1-B4) and Tartalék, teams 3
+0.12.11: an event of 2 raids (10 or 20 players, raids = 2): A1, A2, B1, B2 (20: A1-A4, B1-B4) and Tartalék, teams 3
 and 4 of a 10-player event save, a sixth in a team or a team past them do not; the grid has an A raid and a B raid
 heading with their teams in rows of their own, the boxes numbered within the raid; the tab is "Roster (x/20)"; the
 member's bar line and news name "B raid · 1. csapat", A1 -> B1 is a raidrostermove; a 10-player event of 1 raid
@@ -758,7 +758,7 @@ gm.ns.RaidUI.Refresh()
 check(not abox.__shown, 'the suggestions stayed open on a closed event')
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.12.10 (#51): an event of 2 raids (a 10- or 20-player event with raids = 2). One signup; the Roster splits the
+# 0.12.11 (#51): an event of 2 raids (a 10- or 20-player event with raids = 2). One signup; the Roster splits the
 # players into an A raid (teams 1..k) and a B raid (k+1..2k), k = size / 5, sharing the Tartalék. An event of 1 raid
 # (or without raids) is as before.
 R = gm.R
@@ -900,20 +900,20 @@ for n, kw in enumerate(({}, {'raids': 1})):
     check(gm.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (1/10)',
           f'a 10-player event {kw} is titled {gm.g.KodoTimesRaidEventTab_roster.label.__text!r}')
 
-# the docs: README.txt's 0.12.10 changelog entry, its Roster description and manual test, README.md; all of them say
+# the docs: README.txt's 0.12.11 changelog entry, its Roster description and manual test, README.md; all of them say
 # that everyone must update before an event uses 2 raids
 readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
 toc_version = re.search(r'^## Version:\s*(\S+)', (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8'), re.MULTILINE).group(1)
-entry = re.search(r'^0\.12\.10:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
-check(tuple(int(x) for x in toc_version.split('.')) >= (0, 12, 10) and entry and 'Raidek száma' in entry.group(0)
-      and 'frissít' in entry.group(0), f'README.txt has no 0.12.10 changelog entry for 2 raids (version {toc_version})')
+entry = re.search(r'^0\.12\.11:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in toc_version.split('.')) >= (0, 12, 11) and entry and 'Raidek száma' in entry.group(0)
+      and 'frissít' in entry.group(0), f'README.txt has no 0.12.11 changelog entry for 2 raids (version {toc_version})')
 manual = readme.split('KÉZI TESZTEK')[1].split('TUDNIVALÓK')[0] if 'KÉZI TESZTEK' in readme else ''
 check('Raidek száma' in readme.split('KÉZI TESZTEK')[0] and 'Beosztva: B raid' in readme.split('KÉZI TESZTEK')[0]
-      and '0.12.10-re frissített' in readme.split('KÉZI TESZTEK')[0],
+      and '0.12.11-re frissített' in readme.split('KÉZI TESZTEK')[0],
       'README.txt does not describe 2 raids (and that everyone must update)')
 check('A1, A2, B1, B2' in manual and 'Roster (x/20)' in manual, 'README.txt has no manual test of 2 raids')
 md = (root / 'README.md').read_text(encoding='utf-8')
-check('Két raid egy eseményen' in md and '0.12.10-re frissített' in md, 'README.md does not describe 2 raids')
+check('Két raid egy eseményen' in md and '0.12.11-re frissített' in md, 'README.md does not describe 2 raids')
 
 if failures:
     print('FAIL:')
@@ -931,6 +931,6 @@ print(f'PASS: an officer\'s roster reaches the guild, a member\'s (or a malforme
       'a typed name (case, realm and accents ignored, two-part names by either word, a limit), under both officer '
       'Név fields while typing; a click or Down / Up and Enter fills the name (and the spec icons on Jelentkezők), '
       'Enter without a highlight adds as before, Escape, empty text, focus loss and a closed event close the list; '
-      '0.12.10: 10 x 2 offers A1-B2 (20 x 2 A1-B4), saves teams 3-4, refuses a sixth in a team, heads the A and B '
+      '0.12.11: 10 x 2 offers A1-B2 (20 x 2 A1-B4), saves teams 3-4, refuses a sixth in a team, heads the A and B '
       'raid, titles "Roster (x/20)", the bar and news say "B raid · 1. csapat", A1 -> B1 is raidrostermove; 1 raid '
       'as before')

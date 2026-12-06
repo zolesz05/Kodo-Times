@@ -398,7 +398,7 @@ Raid.STATUS = { Draft = "Vázlat", SignupsOpen = "Jelentkezés nyitva" }
 local function Trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 Raid.Trim = Trim
 
--- 0.12.10: data.raids, how many raids the event is (optional: missing is 1). A 10- or 20-player event may be 2 raids
+-- 0.12.11: data.raids, how many raids the event is (optional: missing is 1). A 10- or 20-player event may be 2 raids
 -- (A and B, each of that size, the role targets per raid): one signup, the Roster splits them. 2 only for 10 or 20.
 local function SplitSize(size) return size == 10 or size == 20 end
 -- 1 or 2 (2 only when data.raids is 2 and the size 10 or 20)
