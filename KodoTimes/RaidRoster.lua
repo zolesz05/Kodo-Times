@@ -234,6 +234,50 @@ function R.ResolveMember(name)
     return hit and hit.name or nil
 end
 
+-- 0.12.9: case folded for the suggestions: string.lower leaves accented capitals as they are, so Latin-1's (Á, É, Ö
+-- ... as UTF-8, C3 80-9E but ×) and Hungarian's Ő, Ű are lowered here too
+local function Fold(s)
+    return (Norm(s):gsub("\195([\128-\158])", function(b)
+        return b == "\151" and "\195\151" or "\195" .. string.char(b:byte() + 32)
+    end):gsub("\197([\144\176])", function(b) return "\197" .. string.char(b:byte() + 1) end))
+end
+local function StartsWith(s, prefix) return s:sub(1, #prefix) == prefix end
+
+-- 0.12.9: the guild members whose name starts with text (realm, case and accented capitals ignored), then those with
+-- a later word of a two-part name starting with it; each group by name, at most limit (default 8) entries
+-- { name, class, level }. Empty text: none. Feeds the officers' Név fields' suggestions (UI.Widgets.Suggest).
+function R.SuggestMembers(text, limit)
+    local want = Fold(Raid.Trim(text))
+    limit = tonumber(limit) or 8
+    if want == "" or limit < 1 then return {} end
+    local first, word = {}, {}
+    for key, m in pairs(Guild().byName) do
+        local folded = Fold(key)
+        if StartsWith(folded, want) then
+            first[#first + 1] = { name = m.name, class = m.class, level = m.level, key = folded }
+        else
+            for w in folded:gmatch("%s+(%S+)") do
+                if StartsWith(w, want) then
+                    word[#word + 1] = { name = m.name, class = m.class, level = m.level, key = folded }
+                    break
+                end
+            end
+        end
+    end
+    local function ByName(a, b) return a.key < b.key end
+    table.sort(first, ByName)
+    table.sort(word, ByName)
+    local list = {}
+    for _, group in ipairs({ first, word }) do
+        for _, e in ipairs(group) do
+            if #list >= limit then return list end
+            e.key = nil
+            list[#list + 1] = e
+        end
+    end
+    return list
+end
+
 -- class and level of a player for an event: from their signup, else the guild roster (nil when unknown)
 function R.ClassOf(eventId, name)
     local sg = S and eventId and Raid.Get("signup", S.Id(eventId, name))
@@ -566,6 +610,9 @@ local function BuildTab(panel)
     add:SetPoint("BOTTOMRIGHT", -10, 12)
     add:SetScript("OnClick", function() panel:AddByName(edit:GetText() or "") end)
     edit:SetScript("OnEnterPressed", function(self) self:ClearFocus(); panel:AddByName(self:GetText() or "") end)
+    -- 0.12.9: the guild members matching the typed name, under the field (4 rows: the window ends soon below it); a
+    -- pick only fills the name, Felvétel (or Enter) still adds it
+    W.Suggest(edit, R.SuggestMembers, nil, { rows = 4, name = "KodoTimesRaidRosterNameSuggest" })
     panel.nameEdit, panel.addButton = edit, add
 
     -- bottom (officers): the selected player's role and team, remove, save
@@ -711,6 +758,7 @@ local function BuildTab(panel)
         local teams = R.Teams(ev.data.size)
         side:SetShown(officer)
         tools:SetShown(officer)
+        if not officer then self.nameEdit.suggest:Close() end
         local grid = self.grid
         grid:ClearAllPoints()
         grid:SetPoint("TOPLEFT", self, "TOPLEFT", officer and SIDE_W + 10 or 0, -22)
