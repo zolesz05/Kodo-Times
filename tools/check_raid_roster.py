@@ -10,7 +10,10 @@ reserve and taken off each queue one "raidroster" news; the same version again, 
 db.enabled = false queue none. The player's row in Közelgő raidek has a Beosztva badge and the signup bar says
 "Beosztva: <n>. csapat · <role>" or "Tartalék". The Roster main tab shows the selected event's teams and reserve,
 read only. Also: the size of a full 40-player roster on the wire. 0.12.5: a level 59 guild member (who cannot sign
-up) is put on the roster by an officer and counts in their team.
+up) is put on the roster by an officer and counts in their team. 0.12.9: R.SuggestMembers finds guild members by a
+typed name (case, realm and accented capitals ignored, two-part names by either word, at most a limit), and both officer
+Név fields (Roster and Jelentkezők) list them under the field while typing; a click, or Down / Up and Enter, fills the
+name (on Jelentkezők with the member's spec icons); Escape, empty text, focus loss and a closed event close the list.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_roster.py
 """
@@ -608,6 +611,147 @@ check(ov.roster.cells.tank.count.__text == '1 / 2' and ov.roster.total.__text ==
 check(tag.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (1/20)',
       f'the tab is titled {tag.g.KodoTimesRaidEventTab_roster.label.__text!r}')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.12.9 (#47): R.SuggestMembers lists the guild members matching a typed name, and both officer Név fields (Roster's
+# and Jelentkezők') show them under the field while typing: a click, or Down / Up and Enter, fills the field; on
+# Jelentkezők the pick also gives the spec icons (add:Resolve). Escape, empty text, losing the focus and a closed event
+# close it. The accented names are on the GM's client only (the checks above do not see them).
+gm.lua.execute('RAID_CLASS_COLORS = { ROGUE = { r = 1, g = 0.96, b = 0.41 }, DRUID = { r = 1, g = 0.49, b = 0.04 }, '
+               'PALADIN = { r = 0.96, g = 0.55, b = 0.73 }, MAGE = { r = 0.25, g = 0.78, b = 0.92 } }')
+gm.g.SetRoster(to_lua(gm.lua, [[n, r, c] + ([ROSTER_LEVEL[n]] if n in ROSTER_LEVEL else []) for n, r, c in ROSTER]
+                      + [['Ádám-Forever', 4, 'PALADIN', 58], ['Őrs-Forever', 4, 'MAGE'], ['Lilla-Forever', 4, 'MAGE'],
+                         ['Ödön-Forever', 4, 'ROGUE']]))
+gm.R.ForgetGuild()
+
+
+def suggest(text, limit=None):
+    return [(e.name, e['class'], e.level) for e in gm.R.SuggestMembers(text, limit).values()]
+
+
+sok = [f'Sok{i}' for i in (1, 10, 11, 12, 13, 14, 15, 16)]
+check([n for n, _, _ in suggest('sok1')] == sok, f'"sok1" suggests {suggest("sok1")}')
+check(suggest('SOK1')[0] == ('Sok1', 'ROGUE', 60) and suggest('  Sok1  ') == suggest('sok1'),
+      f'case and spaces: {suggest("SOK1")[:1]}, {suggest("  Sok1  ")[:1]}')
+check(len(suggest('sok', 3)) == 3 and len(suggest('sok')) == 8, f'limits: {len(suggest("sok", 3))}, {len(suggest("sok"))}')
+check(suggest('') == [] and suggest('   ') == [] and suggest('zzz') == [],
+      f'empty or unknown text: {suggest("")}, {suggest("   ")}, {suggest("zzz")}')
+check(suggest('uj-Forever') == [('Uj', 'MAGE', 60)], f'a realm typed is ignored: {suggest("uj-Forever")}')
+check(suggest('ád') == [('Ádám', 'PALADIN', 58)] and suggest('ÁD') == suggest('ád') and suggest('Á') == suggest('ád'),
+      f'accented names: {suggest("ád")}, {suggest("ÁD")}, {suggest("Á")}')
+check(suggest('őr') == [('Őrs', 'MAGE', 60)] and suggest('Ő') == suggest('őr') and suggest('ö') == [('Ödön', 'ROGUE', 60)],
+      f'Hungarian accents: {suggest("őr")}, {suggest("Ő")}, {suggest("ö")}')
+check(suggest('higgs') == [('Higgsbozon Lightchaser', 'DRUID', 60)],
+      f'a two-part name by its first part: {suggest("higgs")}')
+check([n for n, _, _ in suggest('li')] == ['Lilla', 'Higgsbozon Lightchaser'],
+      f'names starting with the text first, then two-part names by their second word: {suggest("li")}')
+
+# typing: the text, then OnTextChanged with userInput (a SetText runs it without)
+gm.lua.execute('''
+function Type(edit, text) edit.__text = text; Run(edit, "OnTextChanged", true) end
+function Rows(box)
+    local out = {}
+    for _, r in ipairs(box.rows) do
+        if r.__shown then out[#out + 1] = { r.name.__text, r.level.__text, r.name.__textColor[1], r.hl.__shown } end
+    end
+    return out
+end
+''')
+
+
+same = gm.lua.eval('function(a, b) return a == b end')   # the same Lua table (lupa wraps each access anew)
+
+
+def rows(box):
+    return [tuple(r.values()) for r in gm.g.Rows(box).values()]
+
+
+sev = gm.event(name='Javaslat este', start=START + 6 * 86400, deadline=START + 6 * 86400 - 3600)
+net.run(3)
+sp = gm.open_event(sev.id, 'roster')
+name = gm.g.KodoTimesRaidRosterName
+box = gm.g.KodoTimesRaidRosterNameSuggest
+check(box is not None and same(name.suggest, box) and not box.__shown,
+      'the Roster tab\'s Név field has no closed suggestion list')
+name.SetText(name, 'sok')
+check(not box.__shown, 'a SetText (not typed) opened the suggestions')
+gm.g.Type(name, 'sok1')
+check(box.__shown and rows(box) == [('Sok1', '60', 1, False), ('Sok10', '60', 1, False), ('Sok11', '60', 1, False),
+                                    ('Sok12', '60', 1, False)],
+      f'typing "sok1" on the Roster tab lists {rows(box)} (shown {box.__shown})')
+gm.g.Type(name, 'sok2')
+check([r[0] for r in rows(box)] == ['Sok2', 'Sok20', 'Sok21', 'Sok22'], f'the next keystroke ("sok2") lists {rows(box)}')
+for key in ('DOWN', 'DOWN', 'UP', 'DOWN'):
+    gm.g.Run(name, 'OnArrowPressed', key)
+check(box.sel == 2 and [r[3] for r in rows(box)] == [False, True, False, False], f'Down, Down, Up, Down: row {box.sel}')
+gm.g.Run(name, 'OnEnterPressed')
+check(name.__text == 'Sok20' and not box.__shown and 'Sok20' not in dict(sp.ed.members.items()),
+      f'Enter on a highlighted row: {name.__text!r}, list shown {box.__shown}, members {dict(sp.ed.members.items())}')
+gm.click('KodoTimesRaidRosterAdd')
+check(dict(sp.ed.members.items()).get('Sok20') == 'DPS:0', f'Felvétel after a pick: {dict(sp.ed.members.items())}')
+gm.g.Type(name, 'Sok3')
+gm.g.Run(name, 'OnEnterPressed')
+check(dict(sp.ed.members.items()).get('Sok3') == 'DPS:0' and not box.__shown and name.__text == '',
+      f'Enter with no highlight adds as before: {dict(sp.ed.members.items())}, list shown {box.__shown}')
+gm.g.Type(name, 'higgs')
+gm.g.Click(gm.g.KodoTimesRaidRosterNameSuggest1)
+check(name.__text == 'Higgsbozon Lightchaser' and not box.__shown, f'a click on a row: {name.__text!r}')
+gm.g.Type(name, 'sok')
+gm.g.Run(name, 'OnEscapePressed')
+check(not box.__shown and name.__text == 'sok', f'Escape: list shown {box.__shown}, text {name.__text!r}')
+gm.g.Type(name, 'sok')
+gm.g.Type(name, '')
+check(not box.__shown, 'clearing the field left the list open')
+gm.g.Type(name, 'xyz')
+check(not box.__shown, 'a name nobody has opened the list')
+gm.g.Type(name, 'sok')
+gm.g.Run(name, 'OnEditFocusLost')
+gm.g.Advance(0.5)
+check(not box.__shown, 'the list stayed open after the field lost the focus')
+gm.g.Type(name, 'lil')
+gm.g.Run(gm.g.KodoTimesRaidRosterNameSuggest1, 'OnEnter')   # the mouse on a row: its click still lands
+gm.g.Run(name, 'OnEditFocusLost')
+gm.g.Advance(0.5)
+check(box.__shown, 'the list closed under the mouse before its click')
+gm.g.Click(gm.g.KodoTimesRaidRosterNameSuggest1)
+check(name.__text == 'Lilla' and not box.__shown, f'a click after the focus was lost: {name.__text!r}')
+
+# Jelentkezők: the pick also gives the member's spec icons (add:Resolve)
+pa = gm.open_event(sev.id, 'signups')
+add = pa.add
+aname = gm.g.KodoTimesRaidSignupAddName
+abox = gm.g.KodoTimesRaidSignupAddNameSuggest
+check(abox is not None and same(aname.suggest, abox) and not abox.__shown,
+      'the Jelentkezők Név field has no suggestion list')
+gm.g.Type(aname, 'hig')
+check(abox.__shown and rows(abox) == [('Higgsbozon Lightchaser', '60', 1, False)] and add.player is None
+      and not gm.g.KodoTimesRaidSignupAddSpec1.__shown,
+      f'typing "hig" on Jelentkezők lists {rows(abox)}, resolved {add.player!r}')
+gm.g.Run(aname, 'OnArrowPressed', 'DOWN')
+gm.g.Run(aname, 'OnEnterPressed')
+druid = [e.id for e in gm.ns.RaidSignups.SpecsOf('DRUID').values()]
+check(aname.__text == 'Higgsbozon Lightchaser' and not abox.__shown and add.player == 'Higgsbozon Lightchaser'
+      and add['class'] == 'DRUID' and [add.specs[i].specId for i in (1, 2, 3)] == druid
+      and all(add.specs[i].__shown for i in (1, 2, 3)) and len(gm.ns.RaidSignups.ForEvent(sev.id)) == 0,
+      f'Down and Enter on Jelentkezők: {aname.__text!r}, {add.player!r}, {add["class"]!r}, specs '
+      f'{[add.specs[i].specId for i in (1, 2, 3)]}')
+gm.g.Type(aname, 'őr')
+gm.g.Click(gm.g.KodoTimesRaidSignupAddNameSuggest1)
+mage = [e.id for e in gm.ns.RaidSignups.SpecsOf('MAGE').values()]
+check(aname.__text == 'Őrs' and not abox.__shown and add['class'] == 'MAGE'
+      and [add.specs[i].specId for i in (1, 2, 3)] == mage, f'a click on Jelentkezők: {aname.__text!r}, {add["class"]!r}')
+gm.g.Type(aname, 'sok')
+gm.g.Run(aname, 'OnEscapePressed')
+check(not abox.__shown, 'Escape left the Jelentkezők list open')
+gm.g.Type(aname, 'Sok5')
+gm.g.Run(aname, 'OnEnterPressed')
+check(add.msg.__text == 'Mentve: Sok5 · Jön · DPS' and not abox.__shown,
+      f'Enter with no highlight on Jelentkezők submits as before: {add.msg.__text!r}')
+gm.g.Type(aname, 'sok')
+check(abox.__shown, 'typing "sok" on Jelentkezők listed nobody')
+check(gm.ns.RaidAdmin.SetStatus(sev.id, 'SignupsClosed') is not None, 'Lezárás failed')
+gm.ns.RaidUI.Refresh()
+check(not abox.__shown, 'the suggestions stayed open on a closed event')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -620,4 +764,7 @@ print(f'PASS: an officer\'s roster reaches the guild, a member\'s (or a malforme
       'the teams, from the signups without a roster; one raidroster news for put in / moved / reserve / taken off, '
       'none for the same version, a role change, a past or draft event, db.enabled = false or showRaid = false; '
       'Beosztva badge and bar line (Tartalék); the Roster main tab read only, the selected or next published event; '
-      '0.12.5: a level 59 guild member put on the roster counts in their team')
+      '0.12.5: a level 59 guild member put on the roster counts in their team; 0.12.9: guild members suggested by '
+      'a typed name (case, realm and accents ignored, two-part names by either word, a limit), under both officer '
+      'Név fields while typing; a click or Down / Up and Enter fills the name (and the spec icons on Jelentkezők), '
+      'Enter without a highlight adds as before, Escape, empty text, focus loss and a closed event close the list')

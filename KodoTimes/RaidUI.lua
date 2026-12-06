@@ -291,6 +291,138 @@ local function Edit(parent, name, w, h, multi)
     return e
 end
 
+-- 0.12.9: suggestions under an edit box while the player types (the officers' Név fields). source(text, limit) gives
+-- the entries { name, class, level }; a row shows the name in its class colour and the level. A click, or Up / Down
+-- and then Enter or Tab, picks one: edit:SetText(name), then onPick(name, entry). Escape, empty text, any SetText
+-- (not typed) and losing the focus (unless the mouse is on the list, so its click still lands) close it. The edit's
+-- own OnTextChanged, OnEnterPressed and OnEscapePressed still run (Enter and Escape only when the list does not use
+-- them): attach this after setting them. opts: rows (default 8), width (default the edit's, 200 at least), name (the
+-- list's global name and its rows' with 1..rows after it; default the edit's name .. "Suggest").
+-- Returns the list (edit.suggest): list:Close(), list.items, list.sel.
+local SUGGEST_ROW_H = 20
+local function Suggest(edit, source, onPick, opts)
+    opts = opts or {}
+    local rows = opts.rows or 8
+    local base = edit:GetName()
+    base = opts.name or (type(base) == "string" and base .. "Suggest" or nil)
+    local box = CreateFrame("Frame", base, edit)
+    box:SetPoint("TOPLEFT", edit, "BOTTOMLEFT", 0, -2)
+    box:SetWidth(opts.width or math.max(200, tonumber(edit:GetWidth()) or 0))
+    box:SetFrameLevel((edit:GetFrameLevel() or 1) + 50)   -- over the panels below the edit, as the role menu
+    if box.SetClampedToScreen then box:SetClampedToScreen(true) end
+    box:EnableMouse(true)
+    box.glass = Glass(box, { radius = 6, alpha = 0.96, shadow = false })
+    box.rows, box.items = {}, {}
+    box:SetScript("OnEnter", function(self) self.hover = true end)
+    box:SetScript("OnLeave", function(self) self.hover = nil end)
+    for i = 1, rows do
+        local r = CreateFrame("Button", base and base .. i, box)
+        r:SetHeight(SUGGEST_ROW_H)
+        r:SetPoint("TOPLEFT", 4, -4 - (i - 1) * SUGGEST_ROW_H)
+        r:SetPoint("TOPRIGHT", -4, -4 - (i - 1) * SUGGEST_ROW_H)
+        r.index = i
+        r.hl = ns.Tex(r, "BACKGROUND", C.horde, 0.45)
+        r.hl:SetAllPoints()
+        r.hl:Hide()
+        r.level = ns.Font(r, "body", 11, C.sub, "RIGHT")
+        r.level:SetPoint("RIGHT", -6, 0)
+        r.level:SetWidth(28)
+        r.name = ns.Font(r, "bold", 12, C.text)
+        r.name:SetPoint("LEFT", 6, 0)
+        r.name:SetPoint("RIGHT", r.level, "LEFT", -4, 0)
+        r.name:SetWordWrap(false)
+        r:SetScript("OnClick", function(self) box:Pick(self.index) end)
+        r:SetScript("OnEnter", function(self) box.hover = true; box:Highlight(self.index) end)
+        r:SetScript("OnLeave", function() box.hover = nil end)
+        r:Hide()
+        box.rows[i] = r
+    end
+    box:Hide()
+
+    function box:Close()
+        self.items, self.sel, self.hover = {}, nil, nil
+        self:Hide()
+    end
+    function box:Highlight(i)
+        self.sel = self.items[i or 0] and i or nil
+        for k, r in ipairs(self.rows) do r.hl:SetShown(k == self.sel) end
+    end
+    -- the entries for the edit's text now
+    function box:Update()
+        local text = Trim(edit:GetText() or "")
+        local items = text ~= "" and source(text, rows) or {}
+        if #items == 0 then return self:Close() end
+        self.items = items
+        for i, r in ipairs(self.rows) do
+            local e = items[i]
+            if e then
+                r.name:SetText(Plain(e.name))
+                r.name:SetTextColor(ns.ClassColor(e.class))
+                r.level:SetText(e.level and tostring(e.level) or "")
+                r:Show()
+            else
+                r:Hide()
+            end
+        end
+        self:SetHeight(math.min(#items, rows) * SUGGEST_ROW_H + 8)
+        self:Highlight(nil)
+        self:Show()
+    end
+    -- Up / Down: the highlight moves, round the list
+    function box:Move(step)
+        local n = #self.items
+        if not self:IsShown() or n == 0 then return end
+        local i = self.sel and (self.sel - 1 + step) % n + 1 or (step > 0 and 1 or n)
+        self:Highlight(i)
+    end
+    function box:Pick(i)
+        local e = self.items[i or 0]
+        if not e then return end
+        self:Close()
+        edit:SetText(e.name)
+        if edit.SetCursorPosition then edit:SetCursorPosition(#e.name) end
+        if onPick then onPick(e.name, e) end
+    end
+
+    -- the edit's scripts, chained (GetScript and SetScript: a stub's HookScript may not chain)
+    local function Chain(script, fn)
+        local orig = edit:GetScript(script)
+        edit:SetScript(script, function(self, ...)
+            if fn(self, ...) then return end
+            if orig then return orig(self, ...) end
+        end)
+    end
+    local textChanged = edit:GetScript("OnTextChanged")
+    edit:SetScript("OnTextChanged", function(self, userInput, ...)
+        if textChanged then textChanged(self, userInput, ...) end
+        if userInput then box:Update() else box:Close() end
+    end)
+    Chain("OnEnterPressed", function()
+        if box:IsShown() and box.sel then box:Pick(box.sel); return true end
+        box:Close()
+    end)
+    Chain("OnTabPressed", function()
+        if box:IsShown() and box.sel then box:Pick(box.sel); return true end
+    end)
+    Chain("OnEscapePressed", function()
+        if box:IsShown() then box:Close(); return true end
+    end)
+    Chain("OnArrowPressed", function(_, key)
+        if key == "UP" or key == "DOWN" then box:Move(key == "DOWN" and 1 or -1) end
+    end)
+    Chain("OnHide", function() box:Close() end)
+    -- a click on a row takes the focus first: close a moment later, unless the edit has it again or the mouse is on us
+    local function Later()
+        if not box:IsShown() or (edit.HasFocus and edit:HasFocus()) then return end
+        if box.hover then return C_Timer.After(0.2, Later) end
+        box:Close()
+    end
+    Chain("OnEditFocusLost", function() C_Timer.After(0.2, Later) end)
+    if edit.SetAltArrowKeyMode then edit:SetAltArrowKeyMode(false) end   -- the arrows reach OnArrowPressed
+    edit.suggest = box
+    return box
+end
+
 -- Soon for a button that may become usable again (Áttekintés' Taktika megnyitása while Infó / Taktika is a placeholder)
 local function SetSoon(b, soon)
     b.soon = soon and true or nil
@@ -302,7 +434,8 @@ end
 
 -- the same pieces for the files that extend the window (Button and RegisterTab / RegisterAction take a UI.ICONS icon)
 UI.Widgets = { Glass = Glass, Button = Button, Soon = Soon, SetSoon = SetSoon, Panel = Panel, Edit = Edit, Icon = Icon,
-               SetIcon = SetIcon, SetClassIcon = SetClassIcon, Tip = Tip, HideTip = HideTip, Plain = Plain }
+               SetIcon = SetIcon, SetClassIcon = SetClassIcon, Tip = Tip, HideTip = HideTip, Plain = Plain,
+               Suggest = Suggest }
 
 ---------------------------------------------------------------------------
 -- Extension points

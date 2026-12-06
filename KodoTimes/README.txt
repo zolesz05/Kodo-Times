@@ -1,4 +1,4 @@
-Kodo Times 0.12.8 - WoW Forever (Interface 16001)
+Kodo Times 0.12.9 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -132,6 +132,11 @@ RAID MANAGEMENT (0.11.0)
     módosítja a tag jelentkezését (például aki chatben vagy Discordon szólt). A class és a szint a guild rosterből jön;
     minden kliens elfogadja, és a tag később a saját sávjáról módosíthatja. Nem guildtag nevére "... nem guildtag.",
     lezárt eseményen vagy a határidő után a mező szürke, és kiírja az okát.
+    Névjavaslat (0.12.9): gépelés közben a Név mező alatt legördül a beírt szöveggel kezdődő nevű guildtagok listája
+    (kétrészes névnél a második rész elejére is), class-színnel és szinttel; a kis- és nagybetű, az ékezetes nagybetű
+    és a realm nem számít. Kattintva, vagy a le / fel nyíllal kijelölve és Enterrel (Tabbal) a név a mezőbe kerül, és
+    megjelennek a class spec-ikonjai. Enter kijelölés nélkül a beírt nevet veszi fel, mint eddig. Esc, a mező
+    kiürítése vagy elhagyása bezárja a listát.
     A szerepek mellett (0.12.6) a beírt guildtag classának spec-ikonjai (rámutatva a nevük): egyre kattintva az lesz a
     jelentkezés specje, újra kattintva egyik sem. Ha a tagnak már van jelentkezése, annak specje van kijelölve.
     Olvasatlan változások (0.12.7, csak officernek): ha valaki jelentkezik, visszavonja vagy státuszt vált (Jön / Talán /
@@ -144,7 +149,9 @@ RAID MANAGEMENT (0.11.0)
     Vázlatnál és elmúlt eseménynél nincs számláló; felugró hír, chatsor vagy hang sincs.
   - Roster (0.12.0): az esemény Roster (x/méret) fülén az officer összeállítja a csapatokat (méret / 5 csapat, egyenként
     legfeljebb 5 fő) és a tartalékot. Bal oldalt a még be nem osztott Jön / Talán jelentkezők; a Név mezőbe írva és
-    Felvétel gombbal bármelyik guildtag felvehető, jelentkezés nélkül is (a nem guildtag nem). A kijelölt játékos
+    Felvétel gombbal bármelyik guildtag felvehető, jelentkezés nélkül is (a nem guildtag nem); gépelés közben
+    (0.12.9) a mező alatt a passzoló guildtagok listája, ahogy a Jelentkezők fülön: a választott név a mezőbe kerül, a
+    Felvétel (vagy még egy Enter) veszi fel. A kijelölt játékos
     szerepe (Tank / Gyógyító / DPS) és csapata (1-8, Tartalék) gombbal állítható, Eltávolítás kiveszi; a változás csak
     a Mentés gombbal megy el a guildnek (Elvetés: vissza a mentetthez). Másnak a fül csak olvasható. A tag szerzőjű
     rostert minden kliens eldobja, a vázlat rosterét csak az officerek látják. A roster csak tájékoztató: a játékbeli
@@ -237,6 +244,16 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
     6. Ha a GM egy rosteren is szerepel: a Beosztva / Tartalék jelvény és a "+1" egymás mellett látszik.
     7. /reload után a nullázott esemény jelvény nélkül marad; a következő változás után "+1".
     8. Vázlaton és befejezett (Korábbi raidek) eseményen nincs jelvény, a fül címe csak "Jelentkezők (N)".
+  Névjavaslat (0.12.9; GM, egy publikált esemény, a guildben legalább két hasonló kezdetű név):
+    1. A Jelentkezők fülön a Név mezőbe 2-3 betű: a mező alatt a passzoló guildtagok listája class-színnel és
+       szinttel, minden leütésre frissül; egy kitalált névre eltűnik.
+    2. Le nyíl kétszer, fel nyíl egyszer, Enter: az első név a mezőben, a lista bezárul, a szerepek mellett a classa
+       spec-ikonjai; még nem jött létre jelentkezés. Hozzáadás: "Mentve: <név> · ...".
+    3. Újra néhány betű, egy névre kattintva: ugyanígy. Néhány betű, Esc: a lista bezárul, a szöveg marad; a mezőt
+       kiürítve vagy máshová kattintva is bezárul.
+    4. A Roster fülön a Név mezőbe néhány betű: ugyanilyen lista (legfeljebb 4 sor); a választott név a mezőben,
+       Felvétel: a Tartalékba kerül. Egy ékezetes nevű tag kisbetűvel is megtalálható (pl. "ád" -> Ádám).
+    5. Lezárás után a Jelentkezők fülön nincs lista (a mező szürke); a Member gépén nincs Név mező.
   Az esemény fejléce és a kinézet (0.12.8; GM, alapméretű ablak, egy publikált 10 fős esemény néhány jelentkezővel):
     1. Raidek fül, az esemény kiválasztva: a dátum és a "10 fő" teljesen olvasható, a Lezárás (kulcs ikonnal), a
        Lemondás és a Befejezés tőlük jobbra, egy sorban áll, semmit nem takar. Az ablakot keskenyebbre húzva sem
@@ -525,3 +542,8 @@ TUDNIVALÓK
         sorok), a szinkron soron és az Újraszinkronizálás gombon; az officer felvevő doboza "Jelentkezés" címet és
         szélesebb gombokat kapott. Átfedések javítva: a Roster fül Mentés gombja és az átméretező sarok, az űrlap
         dátum-mintája és "összesen" sora (kilógtak az alapméretű ablakból).
+0.12.9: Névjavaslat az officer Név mezőiben (Jelentkezők fül: Hozzáadás, Roster fül: Felvétel): gépelés közben a mező
+        alatt a beírt szöveggel kezdődő nevű guildtagok (kétrészes névnél a második rész elejére is) class-színnel és
+        szinttel; a kis- és nagybetű, az ékezet nagybetűje és a realm nem számít. Kattintás, vagy le / fel nyíl és
+        Enter (Tab) a mezőbe írja a nevet (a Jelentkezők fülön a spec-ikonokkal együtt); Esc, üres mező, a mező
+        elhagyása és a lezárt esemény bezárja a listát. Enter kijelölés nélkül ugyanúgy felvesz, mint eddig.

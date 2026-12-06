@@ -769,6 +769,12 @@ local function BuildTab(panel)
     send:SetScript("OnClick", function() add:Submit() end)
     edit:SetScript("OnEnterPressed", function() add:Submit() end)
     edit:SetScript("OnTextChanged", function() add:Resolve() end)
+    -- 0.12.9: the guild members matching the typed name, under the field; a pick fills it and gives its spec icons
+    -- (Enter picks a highlighted suggestion, else submits as before)
+    W.Suggest(edit, function(text, n)
+        local RR = ns.RaidRoster
+        return RR and RR.SuggestMembers and RR.SuggestMembers(text, n) or {}
+    end, function() add:Resolve() end, { name = "KodoTimesRaidSignupAddNameSuggest" })
     add:Pick("DPS", "Attending")
     add:Hide()
     panel.add = add
@@ -938,6 +944,7 @@ local function ShowTab(panel, ev)
     -- the add panel: officers only, usable while the event takes signups
     local officer = Raid.CanOfficer()
     add:SetShown(officer)
+    if not officer or S.ClosedReason(ev) then add.name.suggest:Close() end   -- 0.12.9: no suggestions then
     list:ClearAllPoints()
     list:SetPoint("TOPLEFT", officer and add or panel.summary, "BOTTOMLEFT", 0, -10)
     list:SetPoint("BOTTOMRIGHT")
