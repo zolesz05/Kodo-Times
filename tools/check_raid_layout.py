@@ -16,6 +16,9 @@ tab's role summary with an icon per role and Összesen and separators between th
 titled "Jelentkezés" with wider role and status buttons, evenly spaced; the list's header with an icon per column,
 a class icon before each name, the role's icon, a check mark before "Jön", striped rows; the sidebar's sync line with
 a check mark when synced, Újraszinkronizálás with a refresh icon.
+0.12.11: the form with Raidek száma shown (right of the size buttons), and events of 2 raids with a roster swept as
+officer and member: 10 x 2 (Áttekintés with the A and B raid's buffs, Roster with the A raid and B raid headings,
+Buffok, the Roster main tab) and 20 x 2's Roster tab with A1-B4, Tartalék, Eltávolítás and Mentés in its rows.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
 """
 from pathlib import Path
@@ -570,6 +573,46 @@ gm.click('KodoTimesRaidNew')
 gm.sweep('officer, the event form')
 gm.click('KodoTimesRaidFormCancel')
 
+# 0.12.11 (#51): the form with Raidek száma shown (10 players, 2 raids picked)
+gm.click('KodoTimesRaidNew')
+gm.click('KodoTimesRaidFormRaid_barrow')
+gm.click('KodoTimesRaidFormRaids_2')
+check(shown(gm.g.KodoTimesRaidFormRaids) and gm.window().form.raids == 2, 'Raidek száma is not shown for 10 players')
+rb, sb = gm.box(gm.g.KodoTimesRaidFormRaids), gm.box(gm.g.KodoTimesRaidFormSize)
+check(rb[0] > sb[2] and rb[1] == sb[1], f'Raidek száma is not right of the size buttons: {rb}, {sb}')
+gm.sweep('officer, the event form with Raidek száma')
+gm.click('KodoTimesRaidFormCancel')
+# events of 2 raids with a roster: "10 fő × 2" in the header, the A and B raid headings over their teams, the 8 team
+# buttons of 20 x 2 (A1-B4, Tartalék, Eltávolítás, Elvetés / Mentés), the buff coverage per raid
+TEAM = {'Mcimbty Kodorider': 'TANK:1', 'Aravir Unkas': 'HEALER:1', 'Burnout Lexo': 'DPS:2', 'Dragu Zakhaar': 'DPS:2',
+        'Lazarus': 'HEALER:3', 'Suku': 'HEALER:3', 'Ferimihaly Pecás': 'DPS:4', 'Windchaser Higgsbozon': 'DPS:4',
+        'Tag': 'DPS:0'}
+two = gm.event(name='Két raid', raids=2)
+two20 = gm.event(name='Két Hyjal', raid='hyjal', size=20, raids=2,
+                 targets={'tank': 2, 'healer': 4, 'melee': 7, 'ranged': 7})
+for eid_, members in ((two.id, TEAM), (two20.id, dict(TEAM, Gm='TANK:8', Tiszt='HEALER:6'))):
+    rec, errs = gm.g.Try(gm.ns.RaidRoster.Save, eid_, to_lua(gm.lua, members), None)
+    check(rec is not None, f'the roster of 2 raids was not saved: {errs and dict(errs.items())}')
+net.run(10)
+for c, who in ((gm, 'officer'), (tag, 'member')):
+    for tab in ('overview', 'roster', 'buffs'):
+        c.open_event(two.id, tab)
+        c.sweep(f'{who}, 10 x 2, {tab} tab')
+    c.click('KodoTimesRaidMainTab_roster')
+    c.sweep(f'{who}, 10 x 2, main tab roster')
+    c.open_event(two20.id, 'roster')
+    c.sweep(f'{who}, 20 x 2, roster tab')
+c = gm.open_event(two.id)
+check(f.header.size.__text == '10 fő × 2', f'the header says {f.header.size.__text!r}')
+box = f.eventPanels.overview.buffs
+check(shown(box.countB) and all(gm.box(i)[3] <= gm.box(box)[3] for i in box.iconsB.values() if shown(i)),
+      'the B raid\'s buffs do not fit the Raid buff lefedettség block')
+gm.open_event(two20.id, 'roster')
+row = [gm.g[f'KodoTimesRaidRosterTeam_{t}'] for t in list(range(1, 9)) + [0]]
+check([b.label.__text for b in row[:8]] == ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4']
+      and gm.box(row[-1])[2] < gm.box(gm.g.KodoTimesRaidRosterSave)[0],
+      'the 20 x 2 team buttons do not fit left of Mentés')
+
 # ---------------------------------------------------------------------------------------------------------------
 # the look of the design
 gm.open_event(ev.id)
@@ -647,4 +690,5 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       'wider text; icons on the event and main tabs, Szerkesztés / Törlés / Lezárás / Újranyitás, the role summary '
       '(Tank / Gyógyító / DPS / Összesen) spread evenly with separators, the add panel titled Jelentkezés with 96 px '
       'roles and statuses evenly spaced, icons in the list\'s header, a class icon before each name, the role\'s icon, '
-      'a check mark before Jön only, striped rows; the sync line\'s check mark and Újraszinkronizálás\' refresh icon')
+      'a check mark before Jön only, striped rows; the sync line\'s check mark and Újraszinkronizálás\' refresh icon; '
+      '0.12.11: the form with Raidek száma, 10 x 2 and 20 x 2 events with a roster (headings, A1-B4, buffs per raid)')

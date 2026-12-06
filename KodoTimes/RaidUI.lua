@@ -42,7 +42,7 @@ local L = {
               noSource = "Nincs elérhető adatforrás (senki nincs online az addonnal)", noGuild = "Szinkron: nincs guild" },
     lastSync = "Utolsó sikeres szinkron: %s", never = "Utolsó sikeres szinkron: még nem volt",
     soon = "Hamarosan",
-    deadline = "Határidő: %s", players = "%d fő", bosses = "%d boss",
+    deadline = "Határidő: %s", players = "%d fő", playersRaids = "%d fő × %d", bosses = "%d boss",
     rosterState = "Roster állapot", headcount = "létszám", shortDesc = "Rövid leírás", noDesc = "Nincs leírás.",
     raidInfo = "Raid infó", buffCoverage = "Raid buff lefedettség",
     needed = "Szükséges", neededText = "Flaskok, bájitalok, étel",
@@ -52,10 +52,11 @@ local L = {
     conflictKept = "Megtartott változat: %s (%s)", conflictLost = "Elvetett változat: %s (%s)",
     conflictDeleted = "törlés", conflictHint = "Ellenőrizd, és ha kell, szerkeszd újra.",
     formNew = "Új raid esemény", formEdit = "Esemény szerkesztése",
-    fName = "Név", fRaid = "Raid", fSize = "Méret", fStart = "Kezdés", fDeadline = "Határidő",
+    fName = "Név", fRaid = "Raid", fSize = "Méret", fRaids = "Raidek száma", fStart = "Kezdés", fDeadline = "Határidő",
     fEnd = "Várható vége", fInvite = "Invite időpont", needDate = "Add meg ÉÉÉÉ.HH.NN ÓÓ:PP formában.",
     infoInvite = "Invite: %s", infoEnd = "Várható vége: %s",
     fTargets = "Role-célok", fDesc = "Rövid leírás", dateHint = "ÉÉÉÉ.HH.NN ÓÓ:PP", total = "összesen: %d / %d fő",
+    totalPerRaid = "raidenként: %d / %d fő",
     saveDraft = "Mentés vázlatként", publish = "Publikálás", saveChanges = "Mentés", cancel = "Mégse",
     badDate = "Hibás dátum: ÉÉÉÉ.HH.NN ÓÓ:PP formában add meg.",
     confirmDelete = "Biztosan törlöd ezt az eseményt?\n%s", yes = "Törlés", no = "Mégse",
@@ -105,6 +106,13 @@ function UI.ParseInput(s)
 end
 -- shown as typed: a "|" would start a WoW escape sequence in a font string
 local function Plain(s) return (tostring(s or ""):gsub("|", "||")) end
+
+-- 0.12.11: an event's size as shown: "10 fő", or "10 fő × 2" for an event of 2 raids
+function UI.SizeText(d)
+    local size = type(d) == "table" and tonumber(d.size) or 0
+    local raids = ns.Raid.RaidCount(d)
+    return raids > 1 and format(L.playersRaids, size, raids) or format(L.players, size)
+end
 
 local function IsOfficer() return ns.Raid.CanOfficer() end
 
@@ -842,6 +850,22 @@ local function BuildForm(f)
         sizeBox.buttons[size] = b
     end
     Row("size", L.fSize, -146, sizeBox)
+    -- 0.12.11: Raidek száma (1 or 2) right of the size; a 40-player event is always 1 raid, so it is hidden there
+    local raidsBox = CreateFrame("Frame", "KodoTimesRaidFormRaids", p)
+    raidsBox:SetSize(2 * 44 + 8, 34)
+    raidsBox.glass = Glass(raidsBox, { radius = 8, alpha = 0.2, shadow = false })
+    raidsBox.buttons = {}
+    for n = 1, 2 do
+        local b = Button(raidsBox, tostring(n), 40, 28, "KodoTimesRaidFormRaids_" .. n)
+        b:SetPoint("LEFT", 4 + (n - 1) * 44, 0)
+        b:SetScript("OnClick", function() p:SelectRaids(n) end)
+        raidsBox.buttons[n] = b
+    end
+    raidsBox.label = Label(p, L.fRaids, sizeBox, 3 * 84 + 8 + 16, -6)
+    raidsBox:SetPoint("TOPLEFT", sizeBox, "TOPLEFT", 3 * 84 + 8 + 116, 0)
+    raidsBox.err = ErrText(p, raidsBox)
+    raidsBox.key = "raids"
+    fields.raids = raidsBox
 
     -- 0.12.8: the date fields 140 wide and closer together, so the hint after Határidő fits the default window
     Row("start", L.fStart, -196, Edit(p, "KodoTimesRaidFormStart", 140, 26))
@@ -916,9 +940,19 @@ local function BuildForm(f)
         for key in pairs(fields) do self:Mark(key, nil) end
         self.general:SetText("")
     end
+    -- 0.12.11: 1 or 2 raids; only a 10- or 20-player event may be 2 (the selector is hidden for the others)
+    function p:SelectRaids(n)
+        local split = tonumber(self.size) == 10 or tonumber(self.size) == 20
+        self.raids = (split and n == 2) and 2 or 1
+        for k, b in pairs(raidsBox.buttons) do b:SetActive(k == self.raids) end
+        raidsBox:SetShown(split)
+        raidsBox.label:SetShown(split)
+        self:UpdateTotal()
+    end
     function p:SelectSize(size, keepTargets)
         self.size = size
         for s, b in pairs(sizeBox.buttons) do b:SetActive(s == size) end
+        self:SelectRaids(self.raids)
         if not keepTargets then
             local t = ns.RaidCatalog.DefaultTargets(size) or {}
             for role, e in pairs(tb.boxes) do e:SetText(tostring(t[role] or 0)) end
@@ -944,7 +978,7 @@ local function BuildForm(f)
     function p:UpdateTotal()
         local sum = 0
         for _, e in pairs(tb.boxes) do sum = sum + (tonumber(e:GetText()) or 0) end
-        tb.total:SetText(format(L.total, sum, tonumber(self.size) or 0))
+        tb.total:SetText(format(self.raids == 2 and L.totalPerRaid or L.total, sum, tonumber(self.size) or 0))
     end
     -- what the form holds, as event data (start / deadline / end / invite nil when they do not parse)
     function p:Collect()
@@ -955,6 +989,7 @@ local function BuildForm(f)
         end
         return {
             name = Trim(fields.name:GetText()), raid = self.raid, size = self.size,
+            raids = self.raids == 2 and 2 or nil,   -- 1 raid is left out: such an event is as before 0.12.11
             start = UI.ParseInput(fields.start:GetText()), deadline = UI.ParseInput(fields.deadline:GetText()),
             ["end"] = UI.ParseInput(fields["end"]:GetText()), invite = UI.ParseInput(fields.invite:GetText()),
             targets = t, desc = desc:GetText() or "", status = self.status,
@@ -1016,11 +1051,13 @@ local function BuildForm(f)
         for _, b in pairs(raidBox.buttons) do b:SetActive(false) end
         if d.raid then self:SelectRaid(d.raid, false) end
         self.size = nil
+        self.raids = ns.Raid.RaidCount(d)
         for _, b in pairs(sizeBox.buttons) do b:SetActive(false) end
         if d.size then
             self:SelectSize(d.size, true)
             for role, e in pairs(tb.boxes) do e:SetText(tostring((d.targets or {})[role] or 0)) end
         else
+            self:SelectRaids(1)
             for _, e in pairs(tb.boxes) do e:SetText("") end
         end
         self:UpdateTotal()
@@ -1151,7 +1188,8 @@ local function ShowOverview(panel, rec)
     -- (RaidSignups.lua): Attending and Tentative, per role against its target
     local sum = rosterSummary and rosterSummary(rec)
     if not sum then sum = ns.RaidSignups and ns.RaidSignups.RoleSummary(rec) or {} end
-    local have, size = tonumber(sum.have) or 0, tonumber(d.size) or 0
+    -- 0.12.11: an event of 2 raids counts both: size x raids (the role targets are per raid, the summaries double them)
+    local have, size = tonumber(sum.have) or 0, ns.Raid.TotalSize(d)
     for _, role in ipairs(SUMMARY_ROLES) do
         local r = sum[role] or {}
         local n, want = tonumber(r.have) or 0, tonumber(r.want) or 0
@@ -1167,7 +1205,7 @@ local function ShowOverview(panel, rec)
     panel.desc.text:SetText(text ~= "" and Plain(text) or L.noDesc)
     local r = ns.RaidCatalog.Get(d.raid) or {}
     panel.info.zone:SetText(r.zone or "?")
-    panel.info.size:SetText(format(L.players, size))
+    panel.info.size:SetText(UI.SizeText(d))
     panel.info.bosses:SetText(format(L.bosses, r.bosses or 0))
     local invite, finish = tonumber(d.invite), tonumber(d["end"])
     panel.info.invite:SetText(invite and format(L.infoInvite, UI.FormatTime(invite, d.start)) or "")
@@ -1319,7 +1357,7 @@ function ShowDetail(rec)
     hd.icon:SetTexture(r.icon)
     hd.name:SetText(Plain(d.name))
     hd.when:SetText(UI.FormatWhen(d.start))
-    hd.size:SetText(format(L.players, tonumber(d.size) or 0))
+    hd.size:SetText(UI.SizeText(d))
     local sc = STATUS_COLOR[d.status] or C.sub
     hd.status:Set(ns.Raid.STATUS[d.status] or tostring(d.status), sc, sc, 0.18, sc, 0.6)
     hd.status.statusKey = d.status
@@ -1485,7 +1523,7 @@ function Refresh()
             row.icon:SetTexture(r.icon)
             row.name:SetText(Plain(d.name))
             row.when:SetText(UI.FormatWhen(d.start))
-            row.size:SetText(format(L.players, tonumber(d.size) or 0))
+            row.size:SetText(UI.SizeText(d))
             row.flag:SetText(rec.conflict and "!" or (d.status == "Draft" and "•" or ""))
             local badge, badgeColor = UI.RowBadge(rec)
             local count, countColor = UI.RowCount(rec)

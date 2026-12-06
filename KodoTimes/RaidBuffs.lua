@@ -6,6 +6,8 @@
 -- player's talents. Leader of the Pack counts only from a druid with the DPS role (a feral damage dealer).
 -- Shaman totems and paladin blessings are listed for the player's faction, the others' only when someone gives them.
 -- Shown on the Buffok tab and in Áttekintés' Raid buff lefedettség block.
+-- 0.12.11: an event of 2 raids with a roster shows the A raid's and the B raid's coverage apart (a buff helps only
+-- the raid its giver is in); without a roster it stays one list from the signups, which belong to no raid.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format = string.format
@@ -51,19 +53,31 @@ local L = {
     likelyNote = "Valószínű: tehetségfától (talent) függ, a kliens nem látja a másik játékos talentjeit.",
     cols = { buff = "Buff", from = "Ki adja", state = "Állapot" },
     more = "Görgess: %d–%d / %d",
+    raid = "%s raid", raidCount = "%s raid · Megvan: %d · Valószínű: %d · Hiányzik: %d",
+    split = "Raidenként: az A raid %d, a B raid %d fő.",
 }
 B.L = L
 local STATE_TEXT = { have = L.have, likely = L.likely, missing = L.missing }
 local STATE_COLOR = { have = C.green, likely = C.loot, missing = C.kill }
 B.STATE_TEXT = STATE_TEXT
 
--- who counts for an event: { name, class, role } and where they come from ("roster" or "signups")
-function B.Sources(ev)
+-- 0.12.11: true when the event is 2 raids and has a roster: its coverage is shown per raid
+function B.Split(ev)
+    return Raid.RaidCount(ev and ev.data) == 2 and RR ~= nil and RR.Get(ev.id) ~= nil
+end
+
+-- who counts for an event: { name, class, role } and where they come from ("roster" or "signups").
+-- raid ("A" or "B", 0.12.11): only that raid's teams on an event of 2 raids with a roster (ignored otherwise)
+function B.Sources(ev, raid)
     local list = {}
     local rec = RR and RR.Get(ev.id)
     if rec then
+        local d = type(ev.data) == "table" and ev.data or {}
         for _, m in ipairs(RR.Members(rec.data.members)) do
-            if m.team > 0 then list[#list + 1] = { name = m.name, class = (RR.ClassOf(ev.id, m.name)), role = m.role } end
+            local inRaid = not raid or Raid.RaidCount(d) ~= 2 or RR.TeamPlace(m.team, d.size, d.raids) == raid
+            if m.team > 0 and inRaid then
+                list[#list + 1] = { name = m.name, class = (RR.ClassOf(ev.id, m.name)), role = m.role }
+            end
         end
         return list, "roster"
     end
@@ -77,9 +91,10 @@ function B.Sources(ev)
     return list, "signups"
 end
 
--- every buff listed for this event: { buff, state = have | likely | missing, from = { names } }, and the counts
-function B.Coverage(ev)
-    local players, from = B.Sources(ev)
+-- every buff listed for this event: { buff, state = have | likely | missing, from = { names } }, and the counts.
+-- raid: as B.Sources
+function B.Coverage(ev, raid)
+    local players, from = B.Sources(ev, raid)
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     local out = { from = from, players = #players, list = {}, have = 0, likely = 0, missing = 0 }
     for _, buff in ipairs(BUFFS) do
@@ -101,14 +116,12 @@ end
 ---------------------------------------------------------------------------
 local ICON, GAP, PER_ROW = 24, 4, 8
 
-local function BuildBlock(panel)
-    local box = panel.buffs
-    box.count = ns.Font(box, "body", 12, C.sub)
-    box.count:SetPoint("TOPLEFT", 12, -32)
-    box.count:SetPoint("RIGHT", -12, 0)
-    box.icons = {}
+-- one line of counts and a set of icons: the block has one (an event of 1 raid, or no roster yet) and a second for
+-- the B raid (0.12.11; its icons named KodoTimesRaidBuffIconB_<id>)
+local function BuildIcons(box, prefix)
+    local icons = {}
     for i, buff in ipairs(BUFFS) do
-        local f = CreateFrame("Frame", "KodoTimesRaidBuffIcon_" .. buff.id, box)
+        local f = CreateFrame("Frame", prefix .. buff.id, box)
         f:SetSize(ICON, ICON)
         f.icon = W.Icon(f, ICON - 2, buff.icon)
         f.icon:SetPoint("CENTER")
@@ -126,25 +139,36 @@ local function BuildBlock(panel)
         end)
         f:SetScript("OnLeave", W.HideTip)
         f:Hide()
-        box.icons[i] = f
+        icons[i] = f
     end
+    return icons
 end
 
-local function ShowBlock(panel, ev)
+local function BuildBlock(panel)
     local box = panel.buffs
-    local cov = B.Coverage(ev)
-    box.count:SetText(format(L.count, cov.have, cov.likely, cov.missing))
-    box.coverage = cov
+    box.count = ns.Font(box, "body", 12, C.sub)
+    box.count:SetPoint("TOPLEFT", 12, -32)
+    box.count:SetPoint("RIGHT", -12, 0)
+    box.icons = BuildIcons(box, "KodoTimesRaidBuffIcon_")
+    box.countB = ns.Font(box, "body", 12, C.sub)
+    box.countB:SetPoint("TOPLEFT", 12, -110)
+    box.countB:SetPoint("RIGHT", -12, 0)
+    box.countB:Hide()
+    box.iconsB = BuildIcons(box, "KodoTimesRaidBuffIconB_")
+end
+
+-- a coverage's icons from y down (nil cov: all hidden); returns the y under the last line
+local function PlaceIcons(box, icons, cov, y)
     local shown = {}
-    for _, row in ipairs(cov.list) do shown[row.buff.id] = row end
+    for _, row in ipairs(cov and cov.list or {}) do shown[row.buff.id] = row end
     local n = 0
-    for _, f in ipairs(box.icons) do
+    for _, f in ipairs(icons) do
         local row = shown[f.buff.id]
         f.state, f.from = row and row.state or nil, row and row.from or {}
         if row then
             local col, line = n % PER_ROW, math.floor(n / PER_ROW)
             f:ClearAllPoints()
-            f:SetPoint("TOPLEFT", box, "TOPLEFT", 12 + col * (ICON + GAP), -54 - line * (ICON + GAP))
+            f:SetPoint("TOPLEFT", box, "TOPLEFT", 12 + col * (ICON + GAP), y - line * (ICON + GAP))
             f.icon:SetDesaturated(row.state == "missing")
             f.icon:SetAlpha(row.state == "missing" and 0.35 or (row.state == "likely" and 0.75 or 1))
             local c = STATE_COLOR[row.state]
@@ -155,6 +179,32 @@ local function ShowBlock(panel, ev)
             f:Hide()
         end
     end
+    return y - math.ceil(n / PER_ROW) * (ICON + GAP)
+end
+
+local function ShowBlock(panel, ev)
+    local box = panel.buffs
+    if B.Split(ev) then
+        -- 0.12.11: the A raid's counts and icons, then the B raid's under them
+        local a, b = B.Coverage(ev, "A"), B.Coverage(ev, "B")
+        box.count:SetText(format(L.raidCount, "A", a.have, a.likely, a.missing))
+        local y = PlaceIcons(box, box.icons, a, -50)
+        box.countB:ClearAllPoints()
+        box.countB:SetPoint("TOPLEFT", box, "TOPLEFT", 12, y - 4)
+        box.countB:SetPoint("RIGHT", -12, 0)
+        box.countB:SetText(format(L.raidCount, "B", b.have, b.likely, b.missing))
+        box.countB:Show()
+        PlaceIcons(box, box.iconsB, b, y - 22)
+        box.coverage, box.coverageB = a, b
+        return
+    end
+    local cov = B.Coverage(ev)
+    box.count:SetText(format(L.count, cov.have, cov.likely, cov.missing))
+    box.coverage, box.coverageB = cov, nil
+    PlaceIcons(box, box.icons, cov, -54)
+    box.countB:SetText("")
+    box.countB:Hide()
+    PlaceIcons(box, box.iconsB, nil, 0)
 end
 
 UI.AddOverviewHook({ build = BuildBlock, show = ShowBlock })
@@ -211,7 +261,17 @@ local function BuildTab(panel)
         self.offset = math.max(0, math.min(self.offset, #items - ROWS))
         for i, row in ipairs(self.rows) do
             local it = items[self.offset + i]
-            if it then
+            if it and it.head then
+                -- 0.12.11: a raid's heading (an event of 2 raids): "A raid" and its counts
+                row.icon:Hide()
+                row.name:SetText(it.head)
+                row.name:SetTextColor(unpack(C.gold))
+                row.from:SetText(format(L.count, it.cov.have, it.cov.likely, it.cov.missing))
+                row.state:SetText("")
+                row.item = it
+                row:Show()
+            elseif it then
+                row.icon:Show()
                 row.icon:SetTexture(it.buff.icon)
                 row.icon:SetDesaturated(it.state == "missing")
                 row.name:SetText(it.buff.name)
@@ -240,10 +300,22 @@ local function ShowTab(panel, ev)
     if cov.players == 0 then panel.source:SetText(L.nobody)
     else panel.source:SetText(format(cov.from == "roster" and L.fromRoster or L.fromSignups, cov.players)) end
     panel.count:SetText(format(L.count, cov.have, cov.likely, cov.missing))
-    panel.coverage = cov
+    panel.coverage, panel.coverageB = cov, nil
+    local items = cov.list
+    if B.Split(ev) then
+        -- 0.12.11: an event of 2 raids with a roster: the A raid's buffs under its heading, then the B raid's
+        local a, b = B.Coverage(ev, "A"), B.Coverage(ev, "B")
+        panel.count:SetText(format(L.split, a.players, b.players))
+        panel.coverage, panel.coverageB = a, b
+        items = {}
+        for _, part in ipairs({ { "A", a }, { "B", b } }) do
+            items[#items + 1] = { head = format(L.raid, part[1]), raid = part[1], cov = part[2] }
+            for _, it in ipairs(part[2].list) do items[#items + 1] = it end
+        end
+    end
     local list = panel.list
     if list.eventId ~= ev.id then list.eventId, list.offset = ev.id, 0 end
-    list.items = cov.list
+    list.items = items
     list:Draw()
 end
 

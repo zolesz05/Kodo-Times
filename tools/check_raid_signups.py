@@ -20,6 +20,8 @@ at 60 it works as before. A level 59 signup from the guild is taken and listed g
 one is picked, starting from the shown event's signup) and the officer's spec icons (the typed member's class, starting
 from their signup's spec). It is saved as given and synced; a spec of another class is refused and dropped, a signup
 without one (older clients) is valid. The Jelentkezők list shows the spec's icon before the name, greyed when withdrawn.
+0.12.11: a 10-player event of 2 raids (one signup for both) counts on Jelentkezők and in Roster állapot against 20,
+with the role targets (per raid) twice.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_signups.py
 """
@@ -453,6 +455,30 @@ check(after == before, 'signing up changed or added a record other than signups 
 check({r.type for r in tag.ns.Raid.Records().values()} == {'event', 'signup'}, 'a record type other than event/signup')
 check(tag.ns.Raid.Get('event', small.id).data.roster is None and tag.ns.Raid.Get('event', small.id).v == 1,
       'the event got a roster')
+
+# 0.12.11 (#51): a 10-player event of 2 raids is signed up to once; its Jelentkezők summary and Roster állapot count
+# against 20, the role targets (per raid) twice
+two = gm.event(name='Két Barrow', raid='barrow', size=10, raids=2, start=START + 3600,
+               targets={'tank': 2, 'healer': 3, 'melee': 2, 'ranged': 3})
+check(two is not None, 'a 10-player event of 2 raids was not saved')
+net.run(3)
+tag.submit(two.id, 'Attending', 'TANK', '')
+uj.submit(two.id, 'Tentative', 'HEALER', '')
+net.run(3)
+for c in (gm, tag):
+    summary = c.S.RoleSummary(c.ns.Raid.Get('event', two.id))
+    got = {k: (summary[k].have, summary[k].want) for k in ('tank', 'healer', 'dps')}
+    check(got == {'tank': (1, 4), 'healer': (1, 6), 'dps': (0, 10)} and summary.have == 2 and summary.size == 20,
+          f'{c.name}: the summary of 10 x 2 is {got}, {summary.have} / {summary.size}')
+ov = tag.open_event(two.id)
+tag.click('KodoTimesRaidEventTab_overview')
+check(ov.roster.total.__text == '2 / 20' and ov.roster.cells.tank.count.__text == '1 / 4',
+      f'Roster állapot of 10 x 2 without a roster: {ov.roster.total.__text}, {ov.roster.cells.tank.count.__text}')
+tag.click('KodoTimesRaidEventTab_signups')
+panel = tag.g.KodoTimesRaidFrame.eventPanels.signups
+cells = {k: panel.summary.cells[k].__text for k in ('tank', 'healer', 'dps', 'total')}
+check(cells == {'tank': 'Tank  1 / 4', 'healer': 'Gyógyító  1 / 6', 'dps': 'DPS  0 / 10', 'total': 'Összesen  2 / 20'},
+      f'the Jelentkezők summary of 10 x 2 shows {cells}')
 
 # ---------------------------------------------------------------------------------------------------------------
 # 0.12.3 (#37): an officer types a guild member's name on the Jelentkezők tab, picks a role and a status, Hozzáadás:
@@ -1060,4 +1086,5 @@ print('PASS: a member signs up Attending / Tentative / Declined with role and no
       'from the guild is taken, listed grey with the level now and left out of Count, the role summaries and the buff '
       'sources until the guild roster says 60; 0.12.6: the spec is picked on the bar (our class\'s specs) and on the '
       'officer\'s add (the member\'s class), saved as given and synced, another class\'s spec refused and dropped, '
-      'its icon before the name in the list (none without a spec, greyed when withdrawn); TOC, version, README')
+      'its icon before the name in the list (none without a spec, greyed when withdrawn); 0.12.11: a 10-player event '
+      'of 2 raids counts its signups against 20 (targets twice); TOC, version, README')

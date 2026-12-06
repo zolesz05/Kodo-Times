@@ -16,6 +16,9 @@ Taktika megnyitása (greyed out "Hamarosan" until Infó / Taktika is filled in, 
 glow; the active event tab is gold (the active main tab stays Horde red); the window is at least 880 x 680.
 0.12.2: guild members only - without a guild the minimap button is hidden and /kodo raid opens nothing but says so;
 joining a guild shows the button without a reload, leaving hides it after a 2 s re-check and closes the window.
+0.12.11: an event's raids (how many raids it is): missing, 1, or 2 for a 10- or 20-player event; the form's Raidek
+száma 1 / 2 (hidden for 40 players, back to 1 there) is saved and shown again when editing; the header and the list
+row say "10 fő × 2", Roster állapot counts against size x raids.
 The sync itself (chunks, rate limit, HELLO, conflicts) is tools/check_raid_sync.py; it reuses RAID_STUBS from here.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_data.py
 """
@@ -292,6 +295,25 @@ check(ns.Raid.ValidateEvent(event(lua)) is None, f'a valid event fails: {to_py(n
 check(ns.Raid.ValidateEvent(event(lua, invite=start)) is None, 'an invite at the start time fails')
 errs = to_py(ns.Raid.ValidateEvent(event(lua, end=start, invite=start + 1)))
 check(set(errs) == {'end', 'invite'}, f'a bad end and invite are marked as {errs}')
+# 0.12.11: raids, how many raids the event is: missing (1), 1, or 2 for 10 and 20 players; nothing else
+TEN = {'raid': 'barrow', 'size': 10, 'targets': {'tank': 2, 'healer': 3, 'melee': 2, 'ranged': 3}}
+FORTY = {'raid': 'onyxia', 'size': 40, 'targets': {'tank': 4, 'healer': 8, 'melee': 14, 'ranged': 14}}
+for kw, count in [({}, 1), ({'raids': 1}, 1), (dict(TEN, raids=1), 1), (dict(TEN, raids=2), 2), ({'raids': 2}, 2),
+                  (dict(FORTY, raids=1), 1)]:
+    data = event(lua, **kw)
+    check(ns.Raid.ValidateEvent(data) is None, f'an event with {kw} fails: {to_py(ns.Raid.ValidateEvent(data))}')
+    check(ns.Raid.RaidCount(data) == count and ns.Raid.TotalSize(data) == count * data.size,
+          f'{kw}: RaidCount {ns.Raid.RaidCount(data)}, TotalSize {ns.Raid.TotalSize(data)}')
+for kw in (dict(FORTY, raids=2), {'raids': 3}, {'raids': 0}, {'raids': 1.5}, {'raids': 'x'}, {'raids': '2'},
+           dict(TEN, raids=3)):
+    errs = to_py(ns.Raid.ValidateEvent(event(lua, **kw)))
+    check(errs is not None and set(errs) == {'raids'} and errs['raids'], f'an event with {kw} is marked as {errs}')
+    r, errs = g.Try(ns.Raid.Save, 'event', None, event(lua, **kw), None)
+    check(r is None and errs is not None and errs.raids, f'an event with {kw} was saved')
+check(to_py(ns.Raid.ValidateEvent(event(lua, **dict(FORTY, raids=2))))['raids']
+      == 'Két raid csak 10 vagy 20 fős eseménynél lehet.', 'raids = 2 at 40 players does not say why')
+check(ns.Raid.RaidCount(event(lua, **dict(FORTY, raids=2))) == 1, 'a 40-player event counts as 2 raids')
+check(records(lua) == 0, f'events with a bad raids were stored: {records(lua)}')
 
 # the form: the size loads DefaultTargets, picking a raid takes its size, a bad field is marked and nothing is saved
 g.SlashCmdList.KODOTIMES('raid')
@@ -572,6 +594,64 @@ g.KodoTimesRaidFormName.SetText(g.KodoTimesRaidFormName, 'Ony 2')
 g.Click(g.KodoTimesRaidFormPublish)
 e = ns.Raid.List('event')[1]
 check(e.data.name == 'Ony 2' and e.v == 2 and e.base == 1 and e.data.status == 'SignupsOpen', 'editing did not save version 2')
+check(e.data.raids is None and g.KodoTimesRaidFrame.header.size.__text == '20 fő',
+      f'an event of 1 raid saved raids = {e.data.raids!r}, shows {g.KodoTimesRaidFrame.header.size.__text!r}')
+
+# ---------------------------------------------------------------------------------------------------------------
+# 0.12.11: Raidek száma. Shown for 10 and 20 players (1 picked), hidden for 40 (and back to 1 there); a published
+# event keeps 2, the header and the list row say "10 fő × 2", Roster állapot counts against 20; editing shows 2 again,
+# and 1 saves the event without raids again
+lua, g, ns = client()
+lua.execute('texts = {}')
+g.SlashCmdList.KODOTIMES('raid')
+g.Click(g.KodoTimesRaidNew)
+form = g.KodoTimesRaidFrame.form
+check(not g.KodoTimesRaidFormRaids.__shown, 'Raidek száma is shown before a size is picked')
+g.Click(g.KodoTimesRaidFormRaid_barrow)
+check(g.KodoTimesRaidFormRaids.__shown and form.raids == 1 and g.KodoTimesRaidFormRaids_1.label.__text == '1'
+      and g.KodoTimesRaidFormRaids_2.label.__text == '2' and 'Raidek száma' in list(g.texts.values()),
+      f'a 10-player form: Raidek száma shown {g.KodoTimesRaidFormRaids.__shown}, raids {form.raids}')
+g.Click(g.KodoTimesRaidFormRaids_2)
+check(form.raids == 2, 'Raidek száma 2 was not picked')
+total_text = [t for t in g.texts.values() if isinstance(t, str) and t.startswith('raidenként')]
+check(total_text and total_text[-1] == 'raidenként: 10 / 10 fő', f'with 2 raids the targets total says {total_text}')
+g.Click(g.KodoTimesRaidFormSize_40)
+check(not g.KodoTimesRaidFormRaids.__shown and form.raids == 1, f'40 players: Raidek száma shown, raids {form.raids}')
+g.Click(g.KodoTimesRaidFormSize_20)
+check(g.KodoTimesRaidFormRaids.__shown and form.raids == 1, f'back to 20 players the raids are {form.raids}')
+g.Click(g.KodoTimesRaidFormRaid_barrow)
+g.Click(g.KodoTimesRaidFormRaids_2)
+g.KodoTimesRaidFormName.SetText(g.KodoTimesRaidFormName, 'Két Barrow')
+g.Click(g.KodoTimesRaidFormPublish)
+lst = ns.Raid.List('event')
+check(len(lst) == 1 and lst[1].data.raids == 2 and lst[1].data.size == 10 and lst[1].data.targets.tank == 2,
+      f'the published event has raids {lst[1].data.raids if len(lst) else None!r}')
+eid2 = lst[1].id if len(lst) else None
+hd = g.KodoTimesRaidFrame.header
+check(hd.size.__text == '10 fő × 2', f'the header says {hd.size.__text!r}')
+check(g.KodoTimesRaidRow1.size.__text == '10 fő × 2', f'the list row says {g.KodoTimesRaidRow1.size.__text!r}')
+ov = g.KodoTimesRaidFrame.eventPanels.overview
+check(ov.roster.total.__text == '0 / 20' and ov.roster.cells.tank.count.__text == '0 / 4'
+      and ov.roster.cells.dps.count.__text == '0 / 10' and ov.info.size.__text == '10 fő × 2',
+      f'Roster állapot of 10 x 2: {ov.roster.total.__text}, tank {ov.roster.cells.tank.count.__text}, '
+      f'dps {ov.roster.cells.dps.count.__text}, info {ov.info.size.__text!r}')
+# it travels: the encoding keeps raids
+back = ns.Raid.DecodeRecord(ns.Raid.EncodeRecord(lst[1]))
+check(back is not None and back.data.raids == 2 and ns.Raid.ValidateEvent(back.data) is None,
+      'raids does not survive the encoding')
+# editing: Raidek száma shows 2 again; picking 1 saves the event without raids
+g.Click(g.KodoTimesRaidAction_edit)
+check(g.KodoTimesRaidFormRaids.__shown and form.raids == 2, f'editing shows raids {form.raids}')
+g.Click(g.KodoTimesRaidFormRaids_1)
+g.Click(g.KodoTimesRaidFormPublish)
+e = ns.Raid.Get('event', eid2)
+check(e.v == 2 and e.data.raids is None and hd.size.__text == '10 fő' and g.KodoTimesRaidRow1.size.__text == '10 fő',
+      f'picking 1 raid saved raids {e.data.raids!r}, header {hd.size.__text!r}')
+g.Click(g.KodoTimesRaidAction_edit)
+check(form.raids == 1, f'editing an event of 1 raid shows raids {form.raids}')
+g.Click(g.KodoTimesRaidFormRaids_2)
+g.Click(g.KodoTimesRaidFormPublish)
+check(ns.Raid.Get('event', eid2).data.raids == 2 and hd.size.__text == '10 fő × 2', 'picking 2 again was not saved')
 
 # ---------------------------------------------------------------------------------------------------------------
 # the expected end and the invite time (0.11.3): the form pre-fills, marks and saves them, the page shows them,
@@ -1041,4 +1121,6 @@ print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); K
       'active main tabs, gold active event tab, no violet/cyan/navy, Theme.lua colours of the news/map/options kept; '
       'icons (0.12.1): all RaidUI.ICONS are Interface\\ client textures, Textures/ unchanged, kodo portrait and two '
       'banners, main tab / Szerkesztés / Törlés / date / size / role / Raid infó icons, check mark only on a met target, '
-      'Bossok (13), Taktika megnyitása Hamarosan or opening Infó / Taktika; at least 880 x 680')
+      'Bossok (13), Taktika megnyitása Hamarosan or opening Infó / Taktika; at least 880 x 680; 0.12.11: raids '
+      'missing / 1 / 2 (10 and 20 players) valid, 2 at 40, 3, 0, 1.5, "x" refused; Raidek száma 1 / 2 on the form '
+      '(hidden at 40), saved, shown again when editing; "10 fő × 2" in the header and the list row')

@@ -250,13 +250,16 @@ end
 
 -- per role { have, want } (tank, healer, dps: its target is melee + ranged), have = everyone counted, size,
 -- tentative = how many of them are Tentative. Attending and Tentative count; Declined and Withdrawn do not, nor
--- (0.12.5) a player below level 60 now.
+-- (0.12.5) a player below level 60 now. 0.12.11: an event of 2 raids is signed up to once, so its size and role
+-- targets (both per raid) count twice: size x raids, targets x raids.
 function S.RoleSummary(ev)
     local d = ev and type(ev.data) == "table" and ev.data or {}
     local t = type(d.targets) == "table" and d.targets or {}
-    local function N(v) return tonumber(v) or 0 end
+    local raids = Raid.RaidCount(d)
+    local function N(v) return (tonumber(v) or 0) * raids end
     local sum = { tank = { have = 0, want = N(t.tank) }, healer = { have = 0, want = N(t.healer) },
-                  dps = { have = 0, want = N(t.melee) + N(t.ranged) }, have = 0, size = N(d.size), tentative = 0 }
+                  dps = { have = 0, want = N(t.melee) + N(t.ranged) }, have = 0, size = Raid.TotalSize(d),
+                  tentative = 0 }
     if not ev then return sum end
     for _, rec in ipairs(S.ForEvent(ev.id)) do
         local s, r = rec.data.status, sum[SUMMARY_KEY[rec.data.role] or ""]

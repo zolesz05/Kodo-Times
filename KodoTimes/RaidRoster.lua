@@ -5,6 +5,10 @@
 -- (TANK | HEALER | DPS, as in a signup) and the team (1..8; 0 is the reserve, Tartalék). Flat on purpose: RaidData's
 -- encoding escapes every table level again, so a table per player would make a 40-player record several times longer.
 -- Class and level are not stored: they come from the player's signup or the guild roster.
+-- 0.12.11: an event of 2 raids (data.raids = 2, a 10- or 20-player event; RaidData's Raid.RaidCount) keeps this record
+-- as it is: with k = size / 5 teams per raid, teams 1..k are the A raid and k+1..2k the B raid (2 x 20 = 8 teams,
+-- TEAM_MAX). The reserve (0) is shared. An older client knows only k teams for such an event: it drops a roster with
+-- a player in the B raid and cannot save one, so every officer and member needs 0.12.11 before an event uses it.
 -- Officers write it (Raid.CanOfficer, as events); every client checks that on a roster from the guild, and that its
 -- data is well formed. Its event does not have to be here (the sync may bring the roster first); a roster whose event is
 -- a draft, or is not here yet, is seen only by officers. An officer may put any guild member on it, signed up or not.
@@ -21,8 +25,9 @@ local L = {
     roles = { TANK = "Tank", HEALER = "Gyógyító", DPS = "DPS" },
     short = { TANK = "Tank", HEALER = "Gyógy.", DPS = "DPS" },
     team = "%d. csapat", reserve = "Tartalék", reserveLower = "tartalék",
+    teamIn = "%s raid · %d. csapat", teamButton = "%s%d", raidHead = "%s raid", raidCount = "%d/%d fő",
     tab = "Roster (%d/%d)", mainTab = "Roster",
-    placed = "Beosztva: %d. csapat · %s", placedReserve = "Tartalék",
+    placed = "Beosztva: %s · %s", placedReserve = "Tartalék",
     badge = "Beosztva", badgeReserve = "Tartalék",
     candidates = "Jelentkezők", noCandidates = "Nincs beosztatlan jelentkező.", more = "Görgess: %d–%d / %d",
     name = "Név", add = "Felvétel", remove = "Eltávolítás", save = "Mentés", revert = "Elvetés",
@@ -36,6 +41,7 @@ local L = {
     noEvents = "Nincs közelgő publikált raid: válassz egyet a Raidek fülön.",
     status = { Attending = "Jön", Tentative = "Talán", Declined = "Nem jön" },
     mainHead = "%s · %s", mainCount = "Beosztva: %d / %d fő · tartalék: %d",
+    mainCountRaids = "Beosztva: %d / %d fő (A raid: %d · B raid: %d) · tartalék: %d",
 }
 R.L = L
 
@@ -60,9 +66,39 @@ function R.Parse(v)
 end
 function R.Value(role, team) return tostring(role) .. ":" .. tostring(team) end
 
--- the teams of an event this size: 5 players each, 1 to 8
-function R.Teams(size)
+-- the teams of one raid this size: 5 players each, 1 to 8
+function R.PerRaid(size)
     return math.max(1, math.min(R.TEAM_MAX, floor((tonumber(size) or 0) / R.TEAM_SIZE)))
+end
+-- the teams of an event this size: 5 players each, 1 to 8. 0.12.11: raids = 2 (a 10- or 20-player event of 2 raids)
+-- doubles them, the A raid's teams first
+function R.Teams(size, raids)
+    local k = R.PerRaid(size)
+    if Raid.RaidCount({ size = size, raids = raids }) == 2 then return math.min(R.TEAM_MAX, 2 * k) end
+    return k
+end
+
+-- 0.12.11: where a team is: its raid's letter ("A" or "B"; nil on an event of 1 raid, or for the reserve) and its
+-- number in that raid (team itself on an event of 1 raid). A team past the B raid's (an edited event) counts in B.
+R.RAIDS = { "A", "B" }
+function R.TeamPlace(team, size, raids)
+    team = tonumber(team) or 0
+    if team <= 0 or Raid.RaidCount({ size = size, raids = raids }) ~= 2 then return nil, team end
+    local k = R.PerRaid(size)
+    if team <= k then return "A", team end
+    return "B", team - k
+end
+-- "B raid · 1. csapat" on an event of 2 raids, else "1. csapat"
+function R.TeamLabel(team, size, raids)
+    local raid, n = R.TeamPlace(team, size, raids)
+    if raid then return format(L.teamIn, raid, n) end
+    return format(L.team, tonumber(team) or 0)
+end
+-- a team button's label: "B1" on an event of 2 raids, else "1"
+function R.TeamButton(team, size, raids)
+    local raid, n = R.TeamPlace(team, size, raids)
+    if raid then return format(L.teamButton, raid, n) end
+    return tostring(team)
 end
 
 -- nil when the roster is fine, else { field = message }. teams: the event's team count (our own save; a roster from the
@@ -114,7 +150,7 @@ end
 
 local function EventTeams(eventId)
     local ev = type(eventId) == "string" and Raid.Get("event", eventId)
-    return ev and type(ev.data) == "table" and R.Teams(ev.data.size) or nil
+    return ev and type(ev.data) == "table" and R.Teams(ev.data.size, ev.data.raids) or nil
 end
 
 Raid.RegisterType("roster", {
@@ -168,19 +204,28 @@ function R.PlaceIn(rec, name)
 end
 function R.MyPlace(eventId) return R.PlaceIn(R.Get(eventId), Raid.Me()) end
 
--- the Roster állapot counts from the roster's teams (the reserve is not counted), or nil when the event has none
+-- the Roster állapot counts from the roster's teams (the reserve is not counted), or nil when the event has none.
+-- 0.12.11: on an event of 2 raids size and role targets count for both (size x raids, targets x raids), and
+-- raids = { A = { have, size }, B = { have, size } } counts each raid (nil on an event of 1 raid).
 function R.Summary(ev)
     local rec = ev and R.Get(ev.id)
     if not rec then return nil end
     local d = type(ev.data) == "table" and ev.data or {}
     local t = type(d.targets) == "table" and d.targets or {}
-    local function N(v) return tonumber(v) or 0 end
+    local count = Raid.RaidCount(d)
+    local function N(v) return (tonumber(v) or 0) * count end
     local sum = { tank = { have = 0, want = N(t.tank) }, healer = { have = 0, want = N(t.healer) },
-                  dps = { have = 0, want = N(t.melee) + N(t.ranged) }, have = 0, size = N(d.size), reserve = 0 }
+                  dps = { have = 0, want = N(t.melee) + N(t.ranged) }, have = 0, size = Raid.TotalSize(d), reserve = 0 }
+    if count == 2 then
+        local size = tonumber(d.size) or 0
+        sum.raids = { A = { have = 0, size = size }, B = { have = 0, size = size } }
+    end
     for _, m in ipairs(R.Members(rec.data.members)) do
         if m.team > 0 then
             sum[SUMMARY_KEY[m.role]].have = sum[SUMMARY_KEY[m.role]].have + 1
             sum.have = sum.have + 1
+            local raid = sum.raids and R.TeamPlace(m.team, d.size, d.raids)
+            if raid then sum.raids[raid].have = sum.raids[raid].have + 1 end
         else
             sum.reserve = sum.reserve + 1
         end
@@ -338,7 +383,8 @@ function R.Notify(rec)
     local _, class = UnitClass("player")
     local raid = ns.RaidCatalog.Get(ev.data.raid) or {}
     ns.Toast("raidroster", { name = Raid.Me(), class = class, event = tostring(ev.data.name or "?"),
-        team = team == nil and "" or (team == 0 and L.reserveLower or format(L.team, team)) }, raid.icon, lines)
+        team = team == nil and "" or (team == 0 and L.reserveLower or R.TeamLabel(team, ev.data.size, ev.data.raids)) },
+        raid.icon, lines)
     return lines
 end
 
@@ -362,13 +408,14 @@ function UI.RowBadge(ev)
     return L.badge, C.green
 end
 
--- "Beosztva: 2. csapat · Tank" or "Tartalék"; "" when not on the roster
+-- "Beosztva: 2. csapat · Tank" (0.12.11: "Beosztva: B raid · 1. csapat · Tank" on an event of 2 raids) or
+-- "Tartalék"; "" when not on the roster
 function R.PlaceText(ev)
     if not ev or type(ev.data) ~= "table" or ev.data.status == "Draft" then return "" end
     local role, team = R.MyPlace(ev.id)
     if not role then return "" end
     if team == 0 then return L.placedReserve end
-    return format(L.placed, team, L.roles[role])
+    return format(L.placed, R.TeamLabel(team, ev.data.size, ev.data.raids), L.roles[role])
 end
 
 -- RaidSignups.lua's bar is left as it is: its spec is wrapped, the way RaidAdmin.lua wraps the signup type
@@ -399,7 +446,7 @@ end
 -- The team grid (the event's Roster tab and the Roster main tab)
 ---------------------------------------------------------------------------
 local W = UI.Widgets
-local SLOT_H, BOX_H, RES_COLS, RES_ROWS = 17, 24 + 5 * 17 + 6, 5, 2
+local SLOT_H, BOX_H, RES_COLS, RES_ROWS, HEAD_H = 17, 24 + 5 * 17 + 6, 5, 2, 24
 
 local function SlotButton(parent, name, onClick)
     local s = CreateFrame("Button", name, parent)
@@ -470,27 +517,60 @@ local function BuildGrid(parent, name, onClick)
     res:SetHeight(30 + RES_ROWS * SLOT_H + 6)
     if res.SetClipsChildren then res:SetClipsChildren(true) end
     g.reserve = res
+    -- 0.12.11: the A raid's and the B raid's heading (an event of 2 raids), with how many are in its teams
+    g.heads = {}
+    for i, letter in ipairs(R.RAIDS) do
+        local head = CreateFrame("Frame", name and (name .. "Raid" .. letter) or nil, content)
+        head:SetHeight(HEAD_H - 4)
+        head.title = ns.Font(head, "title", 15, C.gold)
+        head.title:SetPoint("LEFT", 4, 0)
+        head.title:SetText(format(L.raidHead, letter))
+        head.count = ns.Font(head, "body", 11, C.muted, "RIGHT")
+        head.count:SetPoint("RIGHT", -8, 0)
+        head:Hide()
+        g.heads[i] = head
+    end
 
     -- teams in rows of up to 4, the reserve under them (as many rows as it needs). Everything is anchored to the
     -- scroll child (never to the grid frame): only frames anchored to it move when the ScrollFrame scrolls.
-    function g:Place(teams)
-        local cols = math.min(4, teams)
+    -- 0.12.11: split = the teams of one raid on an event of 2 raids (nil otherwise): the A raid's teams (1..split) and
+    -- the B raid's (the rest) each in their own rows, under their heading
+    function g:Place(teams, split)
+        local cols = math.min(4, split or teams)
         local w = tonumber(self:GetWidth()) or 0
         content:SetWidth(math.max(1, w))
         local bw = cols > 0 and math.max(60, (w - (cols - 1) * 8) / cols) or w
-        for t, box in ipairs(self.teams) do
+        local groups = split and { { 1, math.min(split, teams) }, { split + 1, teams } } or { { 1, teams } }
+        for _, box in ipairs(self.teams) do
             box:ClearAllPoints()
-            box:SetShown(t <= teams)
-            if t <= teams then
-                local col, row = (t - 1) % cols, floor((t - 1) / cols)
-                box:SetPoint("TOPLEFT", content, "TOPLEFT", col * (bw + 8), -row * (BOX_H + 8))
-                box:SetWidth(bw)
-            end
+            box:Hide()
         end
-        local rows = math.ceil(teams / cols)
+        local y = 0
+        for i, head in ipairs(self.heads) do
+            head:ClearAllPoints()
+            head:SetShown(split ~= nil and groups[i] ~= nil)
+        end
+        for i, grp in ipairs(groups) do
+            local first, last = grp[1], grp[2]
+            if split then
+                local head = self.heads[i]
+                head:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+                head:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -y)
+                y = y + HEAD_H
+            end
+            for t = first, last do
+                local box = self.teams[t]
+                local col, row = (t - first) % cols, floor((t - first) / cols)
+                box:SetPoint("TOPLEFT", content, "TOPLEFT", col * (bw + 8), -y - row * (BOX_H + 8))
+                box:SetWidth(bw)
+                box:Show()
+            end
+            y = y + math.ceil(math.max(0, last - first + 1) / cols) * (BOX_H + 8)
+        end
+        local top = y
         res:ClearAllPoints()
-        res:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -rows * (BOX_H + 8))
-        res:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -rows * (BOX_H + 8))
+        res:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -top)
+        res:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -top)
         local sw = math.max(60, (w - 8) / RES_COLS)
         for i, s in ipairs(res.slots) do
             local col, row = (i - 1) % RES_COLS, floor((i - 1) / RES_COLS)
@@ -501,12 +581,12 @@ local function BuildGrid(parent, name, onClick)
         end
         local resH = 30 + res.rows * SLOT_H + 6
         res:SetHeight(resH)
-        content:SetHeight(rows * (BOX_H + 8) + resH)
-        local max = math.max(0, rows * (BOX_H + 8) + resH - (tonumber(scroll:GetHeight()) or 0))
+        content:SetHeight(top + resH)
+        local max = math.max(0, top + resH - (tonumber(scroll:GetHeight()) or 0))
         if (tonumber(scroll:GetVerticalScroll()) or 0) > max then scroll:SetVerticalScroll(max) end
-        self.placed = teams
+        self.placed, self.split = teams, split
     end
-    g:SetScript("OnSizeChanged", function(self) if self.placed then self:Place(self.placed) end end)
+    g:SetScript("OnSizeChanged", function(self) if self.placed then self:Place(self.placed, self.split) end end)
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel", function(self, delta)
         local max = math.max(0, (tonumber(content:GetHeight()) or 0) - (tonumber(self:GetHeight()) or 0))
@@ -514,8 +594,9 @@ local function BuildGrid(parent, name, onClick)
         self:SetVerticalScroll(math.max(0, math.min(max, at)))
     end)
 
-    -- members: { [name] = "TANK:2" }; teams: how many to show (more when a member is in a higher one)
-    function g:Draw(members, teams, eventId, selected)
+    -- members: { [name] = "TANK:2" }; teams: how many to show (more when a member is in a higher one); split: the
+    -- teams of one raid on an event of 2 raids (nil otherwise)
+    function g:Draw(members, teams, eventId, selected, split)
         local list = R.Members(members)
         for _, m in ipairs(list) do if m.team > teams then teams = m.team end end
         local byTeam = {}
@@ -524,11 +605,19 @@ local function BuildGrid(parent, name, onClick)
             table.insert(byTeam[m.team], m)
         end
         res.rows = math.max(RES_ROWS, math.ceil(#(byTeam[0] or {}) / RES_COLS))
-        self:Place(teams)
+        self:Place(teams, split)
+        local inRaid = { 0, 0 }
         for t, box in ipairs(self.teams) do
             local in_ = byTeam[t] or {}
             for i, s in ipairs(box.slots) do s:Set(in_[i], eventId, selected) end
             box.count:SetText(format("%d/%d", #in_, R.TEAM_SIZE))
+            -- on an event of 2 raids a team is named by its number in its raid
+            local raid = split and (t > split and 2 or 1)
+            box.title:SetText(format(L.team, raid == 2 and t - split or t))
+            if raid then inRaid[raid] = inRaid[raid] + #in_ end
+        end
+        for i, head in ipairs(self.heads) do
+            head.count:SetText(split and format(L.raidCount, inRaid[i], split * R.TEAM_SIZE) or "")
         end
         local reserve = byTeam[0] or {}
         for i, s in ipairs(res.slots) do s:Set(reserve[i], eventId, selected) end
@@ -755,7 +844,8 @@ local function BuildTab(panel)
         if not ev then return end
         local officer = Raid.CanOfficer()
         local rec = R.Get(ev.id)
-        local teams = R.Teams(ev.data.size)
+        local teams = R.Teams(ev.data.size, ev.data.raids)
+        local split = Raid.RaidCount(ev.data) == 2 and R.PerRaid(ev.data.size) or nil
         side:SetShown(officer)
         tools:SetShown(officer)
         if not officer then self.nameEdit.suggest:Close() end
@@ -768,7 +858,7 @@ local function BuildTab(panel)
         side:SetPoint("BOTTOMLEFT", 0, 70)
         side:SetWidth(SIDE_W)
         if officer then
-            grid:Draw(ed.members, teams, ev.id, ed.sel)
+            grid:Draw(ed.members, teams, ev.id, ed.sel, split)
             -- the signups not on the roster yet
             local cands = Candidates(ev.id, ed.members)
             side.offset = math.max(0, math.min(side.offset, #cands - CAND_ROWS))
@@ -795,6 +885,9 @@ local function BuildTab(panel)
             for t, b in pairs(tools.teams) do
                 b:SetShown(t <= teams)
                 if t > 0 and t <= teams then
+                    -- 0.12.11: A1..B4 on an event of 2 raids, else 1..8
+                    b:SetLabel(R.TeamButton(t, ev.data.size, ev.data.raids))
+                    b.tip = { R.TeamLabel(t, ev.data.size, ev.data.raids) }
                     b:ClearAllPoints()
                     if t == 1 then b:SetPoint("BOTTOMLEFT", 4, 2)
                     else b:SetPoint("LEFT", tools.teams[t - 1], "RIGHT", 4, 0) end
@@ -815,7 +908,7 @@ local function BuildTab(panel)
             self.state:SetText(msg or "")
             self.state:SetTextColor(unpack(color or C.sub))
         else
-            grid:Draw(rec and rec.data.members or {}, teams, ev.id, nil)
+            grid:Draw(rec and rec.data.members or {}, teams, ev.id, nil, split)
             self.state:SetText(rec and L.readOnly or L.empty)
             self.state:SetTextColor(unpack(C.sub))
         end
@@ -841,7 +934,7 @@ end
 
 local function TabTitle(ev)
     local sum = R.Summary(ev)
-    return format(L.tab, sum and sum.have or 0, tonumber(ev.data.size) or 0)
+    return format(L.tab, sum and sum.have or 0, Raid.TotalSize(ev.data))
 end
 
 UI.RegisterTab("event", { id = "roster", label = format(L.tab, 0, 0), order = 30, title = TabTitle,
@@ -897,12 +990,17 @@ local function ShowMain(panel)
     panel.head.name:SetText(format(L.mainHead, W.Plain(d.name), UI.FormatWhen(d.start)))
     local rec = R.Get(ev.id)
     local sum = R.Summary(ev)
-    panel.head.count:SetText(format(L.mainCount, sum and sum.have or 0, tonumber(d.size) or 0, sum and sum.reserve or 0))
+    if sum and sum.raids then
+        panel.head.count:SetText(format(L.mainCountRaids, sum.have, sum.size, sum.raids.A.have, sum.raids.B.have, sum.reserve))
+    else
+        panel.head.count:SetText(format(L.mainCount, sum and sum.have or 0, Raid.TotalSize(d), sum and sum.reserve or 0))
+    end
     panel.note:SetText(rec and "" or L.empty)
     panel.grid:ClearAllPoints()
     panel.grid:SetPoint("TOPLEFT", panel.head, "BOTTOMLEFT", 0, rec and -10 or -30)
     panel.grid:SetPoint("BOTTOMRIGHT")
-    panel.grid:Draw(rec and rec.data.members or {}, R.Teams(d.size), ev.id, nil)
+    panel.grid:Draw(rec and rec.data.members or {}, R.Teams(d.size, d.raids), ev.id, nil,
+        Raid.RaidCount(d) == 2 and R.PerRaid(d.size) or nil)
 end
 
 UI.RegisterTab("main", { id = "roster", label = L.mainTab, order = 20, icon = UI.ICONS.roster, build = BuildMain,
