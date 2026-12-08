@@ -29,10 +29,14 @@ smallest window, 880 x 680 (every OnSizeChanged run, as WoW does): officer and m
 tabs, a closed event, a long name, the form (with Raidek száma), 10 x 2 and 20 x 2. There the form is narrower (the
 description, 160 / 140 / 100 px buttons, the date hint under Kezdés) and the Buffok list shows 12 rows, at 920 x 740
 as before (13). A frame that clips its children (SetClipsChildren: the Áttekintés blocks) cuts what is seen of them.
+0.13.1: the resize grip (KodoTimesRaidResize, 18 x 18 at the bottom right) shows ICONS.resize, the list headers' down
+arrow turned 45 degrees to point down-right, bronze at 0.7, gold at 1 on hover; pressed it sizes the window from the
+corner, let go it saves the size and turns bronze again. The stub textures remember their alpha and rotation.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
 """
 from pathlib import Path
 import ast
+import math
 import struct
 import sys
 
@@ -183,6 +187,10 @@ local function Patch(r, layer)
             -- 0.13.0: which part of the texture (a raid_* cell) and how it is blended (the material's light: ADD)
             t.SetTexCoord = function(s, l, r, top, bottom) s.__coords = { l, r, top, bottom } end
             t.SetBlendMode = function(s, mode) s.__blend = mode end
+            -- 0.13.1: the alpha of the vertex colour (the resize grip's arrow) and the turn (SetRotation, radians)
+            local setVertexColor = t.SetVertexColor
+            t.SetVertexColor = function(s, r, g, b, a) setVertexColor(s, r, g, b); s.__vertexA = a or 1 end
+            t.SetRotation = function(s, radians) s.__rotation = radians end
             return Patch(t, texLayer or "ARTWORK")
         end
     end
@@ -848,6 +856,50 @@ check(rgb(idle.glass.fill[1]) == col(C.hordeGlass) and not shown(idle.glow[1]), 
 row = gm.g.KodoTimesRaidRow1
 check(row.selected and shown(row.glow[1]) and rgb(row.glass.light[1]) == col(C.gold), 'the selected row has no gold light')
 
+# 0.13.1, the resize grip: 18 x 18 in the bottom-right corner, the list headers' down arrow (a client texture) turned
+# 45 degrees counter-clockwise to point down-right, bronze at 0.7; gold at full alpha while the mouse is on it, bronze
+# again when it leaves. Pressed it sizes the window from that corner; let go it stops, saves the size and the place,
+# and goes back to bronze when the mouse is no longer on it
+grip = gm.g.KodoTimesRaidResize
+arrow = grip.tex
+gp = grip.GetPoint(grip, 1)
+check(gm.lua.eval('KodoTimesRaidResize:GetParent() == KodoTimesRaidFrame') and (grip.GetWidth(grip), grip.GetHeight(grip)) == (18, 18)
+      and tuple(gp) == ('BOTTOMRIGHT', -4, 4), f'the resize grip is {grip.GetWidth(grip)} x {grip.GetHeight(grip)} at {gp}')
+check(texture(arrow) == ICONS['resize'] == ICONS['arrowDown'] and shown(arrow) and arrow.__layer == 'OVERLAY',
+      f'the resize grip shows {texture(arrow)!r}, not the arrow {ICONS["resize"]!r}')
+check(arrow.__rotation is not None and abs(arrow.__rotation - math.pi / 4) < 1e-9,
+      f'the resize grip\'s arrow is turned {arrow.__rotation} radians, not pi / 4 (down turned to down-right)')
+gb, ab = gm.box(grip), gm.box(arrow)
+check(gb[0] <= ab[0] and gb[1] <= ab[1] and ab[2] <= gb[2] and ab[3] <= gb[3] and (ab[2] - ab[0]) >= 12,
+      f'the resize grip\'s arrow {ab} is not inside the grip {gb}')
+
+
+def grip_look():
+    return rgb(arrow), round(float(arrow.__vertexA), 2)
+
+
+rest = (col(C.bronze), 0.7)
+check(grip_look() == rest, f'the resize grip\'s arrow rests as {grip_look()}, not bronze at 0.7')
+gm.g.Run(grip, 'OnEnter')
+check(grip_look() == (col(C.gold), 1.0), f'hovered, the resize grip\'s arrow is {grip_look()}, not gold at 1')
+gm.g.Run(grip, 'OnLeave')
+check(grip_look() == rest, f'left, the resize grip\'s arrow is {grip_look()}, not bronze at 0.7 again')
+gm.lua.execute('''gripCalls = {}
+KodoTimesRaidFrame.StartSizing = function(self, point) gripCalls[#gripCalls + 1] = "size " .. tostring(point) end
+KodoTimesRaidFrame.StopMovingOrSizing = function(self) gripCalls[#gripCalls + 1] = "stop" end
+KodoTimesRaidResize.IsMouseOver = function() return false end''')
+gm.g.Run(grip, 'OnEnter')
+gm.g.Run(grip, 'OnMouseDown', 'LeftButton')
+check(list(gm.g.gripCalls.values()) == ['size BOTTOMRIGHT'], f'pressing the grip did {list(gm.g.gripCalls.values())}')
+f.SetSize(f, 1000, 760)   # the window followed the mouse, which left the grip
+gm.g.Run(grip, 'OnMouseUp', 'LeftButton')
+ui = gm.g.KodoTimesDB.raid.ui
+check(list(gm.g.gripCalls.values()) == ['size BOTTOMRIGHT', 'stop'] and (ui.w, ui.h) == (1000, 760),
+      f'letting go of the grip did {list(gm.g.gripCalls.values())} and saved {ui.w} x {ui.h}, not 1000 x 760')
+check(grip_look() == rest, f'let go away from the grip, its arrow is {grip_look()}, not bronze at 0.7')
+f.SetSize(f, 920, 740)
+gm.g.Run(grip, 'OnMouseUp', 'LeftButton')
+
 
 
 def form_and_buffs(c, narrow, rows):
@@ -917,4 +969,5 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       '0.12.11: the form with Raidek száma, 10 x 2 and 20 x 2 events with a roster (headings, A1-B4, buffs per raid); '
       '0.13.0: raid_button / raid_panel / raid_inset / raid_frame / raid_header where they belong, on background layers; '
       'hover lights a button gold, pressed its label goes 1 px down and back, Hamarosan stays dark; the active main tab '
-      'red, the active event tab gold; the same sweeps at 880 x 680 pass (the form narrower, 12 Buffok rows)')
+      'red, the active event tab gold; 0.13.1: the resize grip a bronze arrow turned to down-right, gold on hover, '
+      'sizing from the corner and saving on release; the same sweeps at 880 x 680 pass (the form narrower, 12 Buffok rows)')
