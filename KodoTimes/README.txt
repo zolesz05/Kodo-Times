@@ -1,4 +1,4 @@
-Kodo Times 0.13.0 - WoW Forever (Interface 16001)
+Kodo Times 0.13.1 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -65,7 +65,8 @@ PARANCSOK (/kodo, régi formában /mpal is)
 
 RAID MANAGEMENT (0.11.0)
   Magyar nyelvű raidszervező ablak: /kodo raid vagy a minimap gomb (kodo-ikon) nyitja és zárja. Mozgatható (a fejlécénél
-  fogva), a jobb alsó sarkánál átméretezhető; a helye, a mérete és a minimap gomb helye megmarad.
+  fogva), a jobb alsó sarkánál átméretezhető (0.13.1: ott egy jobbra lefelé mutató bronz nyíl, rámutatva arany);
+  a helye, a mérete és a minimap gomb helye megmarad.
   Csak guildtagoknak (0.12.2): guild nélkül nincs minimap gomb, a /kodo raid csak kiírja, hogy lépj be egy guildbe.
   Guildbe lépéskor a gomb újratöltés nélkül megjelenik, kilépéskor eltűnik és a nyitott ablak bezárul.
   Horda-stílusú (0.11.4): sötét üveg, bronz keretek és címek, vörös fény, vörös fő gombok (Új raid esemény,
@@ -363,6 +364,12 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        névjavaslat-lista, a Szerep menü és a Törlés megerősítő ablaka (díszkerettel) ugyanebből az anyagból.
     6. Az ablak 880 x 680-ra és 1600 x 1100-ra húzva a keret és az anyag nem torzul, és semmi nem mozdult el a
        0.12.11-hez képest (fülek, gombok, mezők ugyanott).
+  Átméretező nyíl (0.13.1):
+    1. /kodo raid: az ablak jobb alsó sarkában a lapos bronz négyzet helyett jobbra lefelé mutató (↘) bronz nyíl,
+       ugyanolyan, mint a bal oldali lista-fejlécek nyila; nincs zöld "hiányzó textúra" négyzet.
+    2. Rámutatva a nyíl arany és erősebb, elmozdítva az egeret újra halványabb bronz.
+    3. A nyilat húzva az ablak a jobb alsó sarkánál fogva méreteződik, mint eddig; elengedve a nyíl újra bronz.
+       /reload után az ablak ugyanott, ugyanakkora. A Roster fül Mentés gombja nem ér a nyílra.
 
 TUDNIVALÓK
   - Dungeonban / raidben harc közben a játék korlátozhatja az addon-üzeneteket; ilyenkor a hír
@@ -608,3 +615,6 @@ TUDNIVALÓK
         12 sort mutat (eddig ott kilógtak az ablakból, illetve takarták a "Görgess" sort). Öt új textúrafájl
         (Textures\raid_*): a klienst TELJESEN újra kell indítani (a /reload nem elég), különben a panelek és a gombok
         helyén fekete vagy zöld négyzet látszik.
+0.13.1: A Raid Management ablak jobb alsó sarkában az átméretező fogantyú lapos, halvány bronz négyzet helyett
+        jobbra lefelé mutató bronz nyíl (a lista-fejlécek nyila, a kliens saját textúrája elforgatva), rámutatva arany.
+        A húzás és a méret mentése nem változott.

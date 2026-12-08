@@ -155,6 +155,7 @@ UI.ICONS = {
     note = "Interface\\Icons\\INV_Misc_Note_01",
     refresh = "Interface\\Buttons\\UI-RefreshButton",            -- Újraszinkronizálás
     classes = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes",   -- one sheet: UI.CLASS_COORDS
+    resize = "Interface\\Buttons\\Arrow-Down-Up",                  -- 0.13.1: the resize grip, turned to point ↘
 }
 local ICONS = UI.ICONS
 -- 0.12.8: each class's square on ICONS.classes (as the game's CLASS_ICON_TCOORDS)
@@ -1694,13 +1695,27 @@ local function Build()
     BuildForm(f)
 
     -- resize from the bottom-right corner; size and place are saved when let go
+    -- (0.13.1: a bronze arrow pointing ↘ as the list headers' arrows, gold while the mouse is on it)
     local grip = CreateFrame("Button", "KodoTimesRaidResize", f)
     grip:SetSize(18, 18)
     grip:SetPoint("BOTTOMRIGHT", -4, 4)
-    grip.tex = ns.Tex(grip, "OVERLAY", C.bronze, 0.35)
-    grip.tex:SetAllPoints()
+    grip.tex = Icon(grip, 14, ICONS.resize, "OVERLAY")
+    grip.tex:SetPoint("CENTER", 0, 0)
+    -- the down arrow turned 45 degrees counter-clockwise; a client without SetRotation shows it pointing down
+    if grip.tex.SetRotation then grip.tex:SetRotation(math.pi / 4) end
+    function grip:SetHover(on)
+        local c = on and C.gold or C.bronze
+        self.tex:SetVertexColor(c[1], c[2], c[3], on and 1 or 0.7)
+    end
+    grip:SetHover(false)
+    grip:SetScript("OnEnter", function(self) self:SetHover(true) end)
+    grip:SetScript("OnLeave", function(self) self:SetHover(false) end)
     grip:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
-    grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); SavePos() end)
+    -- let go away from the grip (the window followed the mouse), it goes back to bronze
+    grip:SetScript("OnMouseUp", function(self)
+        f:StopMovingOrSizing(); SavePos()
+        self:SetHover(self:IsMouseOver() and true or false)
+    end)
     f.grip = grip
 
     f:SetScript("OnShow", function() Refresh() end)
