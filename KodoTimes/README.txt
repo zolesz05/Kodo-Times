@@ -1,4 +1,4 @@
-Kodo Times 0.15.0 - WoW Forever (Interface 16001)
+Kodo Times 0.15.1 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -125,7 +125,8 @@ RAID MANAGEMENT (0.11.0)
     Határidő után vagy ha az esemény nem "Jelentkezés nyitva", a sáv szürke, és kiírja az okát ("Lejárt a határidő",
     "A jelentkezés lezárva"). Mindenki csak a saját nevében jelentkezhet (kivéve az officert, lásd lent); a más nevében
     küldött, vagy a határidő után keltezett jelentkezést minden kliens eldobja. A lezárás előtt leadott jelentkezést a később szinkronizáló kliens
-    is megtartja (0.11.2). A méretnél több "Jön" is lehet, a rosterbe nem kerül senki magától.
+    is megtartja (0.11.2). A méretnél több "Jön" is lehet; a rosterbe csak officer tesz be bárkit, a jelentkezés
+    magától senkit nem tesz rá (a lejelentkezés viszont leveszi, lásd Roster).
     Csak 60-as karakter jelentkezhet (0.12.5): 60 alatt a sáv minden gombja, a szerepválasztó és a megjegyzés is
     szürke, és kiírja: "Csak 60-as karakter jelentkezhet." (lezárt eseménynél vagy a határidő után az az ok látszik).
     A már meglévő, 60 alatti jelentkezés a Jelentkezők fülön szürkén látszik, de nem számít bele a fül számába, a
@@ -173,7 +174,19 @@ RAID MANAGEMENT (0.11.0)
     szerepe (Tank / Gyógyító / DPS) és csapata (1-8, Tartalék) gombbal állítható, Eltávolítás kiveszi; a változás csak
     a Mentés gombbal megy el a guildnek (Elvetés: vissza a mentetthez). Másnak a fül csak olvasható. A tag szerzőjű
     rostert minden kliens eldobja, a vázlat rosterét csak az officerek látják. A roster csak tájékoztató: a játékbeli
-    raidcsoportot nem állítja, és a jelentkezést sem módosítja.
+    raidcsoportot nem állítja.
+    Lejelentkezés (0.15.1): ha egy beosztott (csapatban vagy tartalékban lévő) játékos a roster mentése után
+    Visszavonom-ot vagy Nem jövök-et nyom, vagy egy officer a Jelentkezők fülön "Nem jön"-re állítja, minden
+    0.15.1-es kliensen azonnal lekerül a csapatából, új roster-mentés nélkül. Nem számít bele a Roster állapotba, a
+    "Roster (x/méret)" címbe, a Roster fő fül létszámába és a buffokba; nála nincs "Beosztva" jelvény, felirat és
+    "RAIDBEOSZTÁS" hír sem (a lejelentkezésről nincs új felugró hír vagy chatsor, az officer a megszokott "+1"-et
+    látja). A Roster fülön és a Roster fő fülön, a csapatok fölött "Lejelentkezett" blokk listázza mindenkinek: név,
+    korábbi hely (pl. "2. csapat" vagy "Tartalék") és "Visszavonta" / "Nem jön". Ha újra jelentkezik (Jön / Talán),
+    nem a régi helyére kerül vissza, hanem a be nem osztott jelentkezők közé (a blokkból is kikerül); az officer újra
+    beoszthatja, és Mentés után újra beosztottként számít. Az officer következő Mentése (a Mentés ilyenkor
+    változtatás nélkül is aktív) a lejelentkezetteket a mentett rosterből is kiveszi, és a blokk kiürül. Akit
+    jelentkezés nélkül vettek fel a rosterre, arra ez nem vonatkozik. A régebbi verzió ezt nem tudja: ott a
+    lejelentkezett a csapatában látszik, amíg egy 0.15.1-es officer nem ment.
   - Beosztás hír (0.12.0): ha egy közelgő, publikált raidnél bekerülsz egy csapatba, csapatot váltasz, tartalékba
     kerülsz vagy kikerülsz, "RAIDBEOSZTÁS" felugró hír jön (változatonként egyszer; múltbeli raidnél, vázlatnál, a
     Kodo Times kikapcsolva vagy a "Raid-beosztás" kapcsoló kikapcsolva nem). A Közelgő raidek során "Beosztva" (vagy
@@ -347,6 +360,22 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        fülön a Barrow Deeps gombbal ugyanez, Onyxiára váltva a bosssor eltűnik.
     6. Az ablakot a legkisebbre (0.12.1 óta 880x680) húzva az Áttekintés blokkjai nem lógnak egymásba vagy ki az
        ablakból (ami nem fér el, levágódik).
+  Lejelentkezés a rosterről (0.15.1; GM és két Member, mindhárom 0.15.1):
+    1. GM: egy publikált eseményen mindkét Member jelentkezik (Jön), a GM a Roster fülön beosztja őket (pl. 1. csapat)
+       és egy jelentkezés nélküli guildtagot is, Mentés. A fül címe "Roster (3/méret)".
+    2. Az 1. Member Visszavonom-ot nyom: pár mp-en belül a GM-nél és a 2. Membernél is eltűnik az 1. csapatból (új
+       Mentés nélkül), a fül címe "Roster (2/méret)", az Áttekintés Roster állapota, a Roster fő fül létszáma és a
+       Buffok eggyel kevesebbet számol. A csapatok fölött "Lejelentkezett" blokk: a neve, "1. csapat · Visszavonta",
+       a Roster fő fülön is, a GM-nél és a Membernél is. Az 1. Membernél nincs "Beosztva" jelvény és felirat,
+       "RAIDBEOSZTÁS" hír sem jön; a GM a Közelgő raidek során a szokásos "+1"-et látja, más hír vagy chatsor nincs.
+    3. A 2. Member Nem jövök-et nyom (vagy a GM a Jelentkezők fülön "Nem jön"-re állítja): ugyanígy lekerül,
+       a blokkban "1. csapat · Nem jön". A jelentkezés nélkül felvett guildtag a helyén marad.
+    4. Az 1. Member újra Jelentkezem: a GM Roster fülén bal oldalt a be nem osztott jelentkezők között van, nem a régi
+       csapatában, és a blokkból is eltűnt. A GM beosztja a 2. csapatba, Mentés: újra számít, nála "Beosztva:
+       2. csapat · <szerep>" és "RAIDBEOSZTÁS" hír. A Mentés után a 2. Member a mentett rosterben sincs, a blokk
+       üres; a 2. Member erről sem kap hírt.
+    5. Az ablakot 880 x 680-ra húzva a Lejelentkezett blokk a Roster fülön és a Roster fő fülön sem lóg ki és nem
+       takar mást.
   Napfejlécek a Közelgő raidek listában (0.14.1; egy guildtag, legalább 3 közelgő raid két napon, pl. kettő szerdán,
   egy csütörtökön):
     1. Raidek fül, Közelgő raidek lenyitva: "Szerda, dec. 16." fejléc, alatta a két szerdai raid kezdés szerint (a
@@ -686,3 +715,12 @@ TUDNIVALÓK
         eseménynél nincs Buffok fül és buff-lefedettség doboz, a Bossok gomb szürke; a Taktikák fül marad a három
         raidé. A battleground események és a jelentkezések csak a 0.15.0-s és újabb verzión látszanak: a régebbi
         verzió eldobja őket, ezért aki battleground eseményt akar látni vagy szerkeszteni, frissítsen.
+0.15.1: Aki a roster mentése után visszavonja a jelentkezését vagy "Nem jön"-t mond (vagy az officer állítja "Nem
+        jön"-re), minden 0.15.1-es kliensen azonnal lekerül a csapatából, új roster-mentés nélkül: nem számít bele a
+        Roster állapotba, a "Roster (x/méret)" címbe, a Roster fő fül létszámába és a buffokba, nincs "Beosztva"
+        jelvénye, felirata és "RAIDBEOSZTÁS" híre. A Roster fülön és a Roster fő fülön mindenkinek látható
+        "Lejelentkezett" blokk listázza (név, korábbi hely, "Visszavonta" / "Nem jön"). Újrajelentkezve a be nem
+        osztott jelentkezők közé kerül, nem a régi helyére; az officer következő Mentése a mentett rosterből is
+        kiveszi. A jelentkezés új, nem kötelező mezőt kap (mikor jelentkezett le utoljára), a régebbi verzió is
+        elfogadja; a régebbi verzió viszont a lejelentkezettet a csapatában mutatja, amíg egy 0.15.1-es officer nem
+        ment. Új felugró hír vagy chatsor nincs, a "+1" a régi.

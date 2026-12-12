@@ -7,6 +7,8 @@ reserve; a member without a signup by the guild roster's class). A buff nobody g
 "Valószínű", and Leader of the Pack comes only from a druid with the DPS role. Paladin blessings are not listed for a
 Horde guild that has no paladin. 0.12.11: on an event of 2 raids with a roster the Buffok tab and the block show
 the A raid's and the B raid's coverage apart; without a roster they stay one list from the signups.
+0.15.1: a rostered player who withdraws or declines after the roster's save gives no buff (signed up again, unplaced,
+neither); one on the roster without a signup still does.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_buffs.py
 """
@@ -434,6 +436,38 @@ gm.open_event(eid, 'buffs')
 check(not [i for i in tab_items(gm) if i[1] == ''] and not gm.ns.RaidBuffs.Split(gm.ns.Raid.Get('event', eid)),
       'an event of 1 raid with a roster shows raid sections')
 
+# 0.15.1 (#61): a rostered player who withdraws or says Nem jön after the roster's save gives no buff any more, on
+# every client and without a new save; signed up again (unplaced) still none. One put on without a signup still counts.
+lev = gm.event(raid='onyxia', size=40, name='Lelépők', start=START + 2 * 86400, deadline=START + 2 * 86400 - 3600,
+               targets={'tank': 4, 'healer': 8, 'melee': 14, 'ranged': 14})
+net.run(3)
+mage.ns.RaidSignups.Submit(lev.id, 'Attending', 'DPS', '')
+shaman.ns.RaidSignups.Submit(lev.id, 'Attending', 'HEALER', '')
+net.run(4)
+gm.save(lev.id, {'Gm': 'TANK:1', 'Uj': 'DPS:1', 'Sok2': 'HEALER:1', 'Sok3': 'DPS:2'})
+net.run(4)
+cov, raw = coverage(priest, lev.id)
+check(raw.players == 4 and cov['Arcane Intellect'] == ('have', ['Uj']) and cov['Windfury Totem'] == ('have', ['Sok2']),
+      f'before anyone leaves the coverage is {raw.players} players, {cov}')
+mage.ns.RaidSignups.Submit(lev.id, 'Withdrawn')
+shaman.ns.RaidSignups.Submit(lev.id, 'Declined')
+net.run(4)
+for c in (gm, priest):
+    cov, raw = coverage(c, lev.id)
+    check(raw['from'] == 'roster' and raw.players == 2 and cov['Arcane Intellect'] == ('missing', [])
+          and cov['Windfury Totem'] == ('missing', []) and cov['Blood Pact'] == ('have', ['Sok3'])
+          and c.ns.Raid.Get('roster', lev.id).v == 1,
+          f'{c.name}: after the mage withdrew and the shaman declined: {raw.players} players, {cov}')
+priest.open_event(lev.id, 'buffs')
+rows, source, _ = tab_rows(priest)
+check(source == 'A roster csapatai alapján (2 fő).' and rows['Arcane Intellect'] == ('Hiányzik', ''),
+      f'the Buffok tab after two left says {source!r}, {rows.get("Arcane Intellect")}')
+mage.ns.RaidSignups.Submit(lev.id, 'Attending', 'DPS', '')
+net.run(4)
+cov, raw = coverage(priest, lev.id)
+check(raw.players == 2 and cov['Arcane Intellect'] == ('missing', []),
+      f'the mage signed up again (unplaced) gives a buff: {raw.players}, {cov["Arcane Intellect"]}')
+
 code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidBuffs.lua').read_text(encoding='utf-8').splitlines())
 for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture('):
     check(banned not in code, f'RaidBuffs.lua uses {banned}')
@@ -470,4 +504,5 @@ print('PASS: Buffok and Raid buff lefedettség from the Jön / Talán signups wi
       'roster\'s teams with one (the reserve left out, a member without a signup by the guild roster\'s class); missing '
       'buffs Hiányzik, talent buffs Valószínű, Leader of the Pack only from a DPS druid; no blessings for a Horde guild '
       'without a paladin; Hungarian; 0.12.11: an event of 2 raids with a roster shows the A and the B raid apart (a buff '
-      'given only in A is Megvan there, Hiányzik in B), without a roster one list from the signups')
+      'given only in A is Megvan there, Hiányzik in B), without a roster one list from the signups; 0.15.1: a player who '
+      'left after the roster\'s save (Withdrawn or Declined, signed up again too) gives no buff')

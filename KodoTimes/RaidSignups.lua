@@ -19,6 +19,9 @@
 -- event's row, "Jelentkezők (N) · +2" on the tab): kept per character in KodoTimesChar.raidSignupsSeen, nothing synced.
 -- 0.12.8: the Jelentkezők tab as in the design: icons in the role summary (spread evenly, separators) and in the list
 -- (its header, the class before the name, the role, a check mark before "Jön", striped rows), the add panel titled.
+-- 0.15.1: data.leftAt (optional, server time) is when the player last left: set when a save makes the status Withdrawn
+-- or Declined from another one, then carried over on every later save (back to Attending too). RaidRoster.lua drops a
+-- roster member whose leftAt is later than the roster's save, so they come back unassigned if they sign up again.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format = string.format
@@ -129,6 +132,8 @@ S.L = L
 local ROLE_SET, STATUS_SET, ROLE_ORDER, STATUS_ORDER = {}, {}, {}, {}
 for i, r in ipairs(S.ROLES) do ROLE_SET[r], ROLE_ORDER[r] = true, i end
 for i, s in ipairs(S.STATUSES) do STATUS_SET[s], STATUS_ORDER[s] = true, i end
+-- 0.15.1: the statuses that take a player off the roster (RaidRoster.lua's R.LeftAfter)
+S.LEAVING = { Withdrawn = true, Declined = true }
 -- the summary key of each role (RaidUI's Roster állapot cells)
 local SUMMARY_KEY = { TANK = "tank", HEALER = "healer", DPS = "dps" }
 
@@ -201,6 +206,8 @@ function S.Validate(d)
     if not STATUS_SET[d.status or ""] then e.status = "Ismeretlen státusz." end
     -- 0.12.6: optional (older clients send none); else one of the specs of the signup's class
     if d.spec ~= nil and (type(d.spec) ~= "string" or not S.SpecOf(d.class, d.spec)) then e.spec = L.badSpec end
+    -- 0.15.1: optional (older clients send none); a server time
+    if d.leftAt ~= nil and (type(d.leftAt) ~= "number" or d.leftAt <= 0) then e.leftAt = "Hibás időpont." end
     if d.note ~= nil and (type(d.note) ~= "string" or #d.note > S.NOTE_MAX) then
         e.note = format("A megjegyzés legfeljebb %d bájt lehet.", S.NOTE_MAX)
     end
@@ -388,6 +395,18 @@ end)
 ---------------------------------------------------------------------------
 -- Writing
 ---------------------------------------------------------------------------
+-- 0.15.1: the leftAt of a signup saved with status over old (the record before, or nil): now when it starts leaving
+-- (Withdrawn or Declined from another status or from none), else the old one's. An old signup that left without one
+-- (an older client wrote it) left when it was saved.
+function S.LeftAt(old, status)
+    local od = old and type(old.data) == "table" and old.data or nil
+    local was = od ~= nil and S.LEAVING[od.status] == true
+    if S.LEAVING[status] and not was then return Raid.Now() end
+    if od and type(od.leftAt) == "number" and od.leftAt > 0 then return od.leftAt end
+    if was and tonumber(old.ts) and old.ts > 0 then return tonumber(old.ts) end
+    return nil
+end
+
 -- sign up to an event, or change the signup: status, role (nil: the one we had) and note (nil: the one we had).
 -- Name, class and level come from the player. Returns the record, or nil and { field = message }.
 -- 0.12.5: nothing (not even Withdrawn) below level 60.
@@ -406,7 +425,7 @@ function S.Submit(eventId, status, role, note, spec)
         event = eventId, player = me, class = type(class) == "string" and class or nil, level = level,
         role = role or (old and old.data.role) or nil,
         note = note ~= nil and Raid.Trim(note) or (old and old.data.note) or "",
-        status = status, spec = spec,
+        status = status, spec = spec, leftAt = S.LeftAt(old, status),
     }
     if not S.RoleAllowed(Raid.Get("event", eventId), data.role) then return nil, { role = L.noTank } end
     return Raid.Save("signup", id, data, old and old.v)
@@ -437,7 +456,7 @@ function S.SubmitFor(eventId, name, status, role, note, spec)
         event = eventId, player = player, class = type(class) == "string" and class or nil, level = tonumber(level),
         role = role or (old and old.data.role) or "DPS",
         note = note ~= nil and Raid.Trim(note) or (old and old.data.note) or "",
-        status = status, spec = spec,
+        status = status, spec = spec, leftAt = S.LeftAt(old, status),
     }
     if not S.RoleAllowed(Raid.Get("event", eventId), data.role) then return nil, { role = L.noTank } end
     return Raid.Save("signup", id, data, old and old.v)
