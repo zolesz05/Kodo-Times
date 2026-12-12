@@ -73,6 +73,7 @@ UI.L = L
 local Trim = ns.Raid.Trim
 
 local DAYS = { "V", "H", "K", "Sze", "Cs", "P", "Szo" }
+local DAY_NAMES = { "Vasárnap", "Hétfő", "Kedd", "Szerda", "Csütörtök", "Péntek", "Szombat" }
 local MONTHS = { "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec." }
 -- 0.12.0: 700 high by default (was 600), so Áttekintés has room for the buff block next to Raid infó and the description.
 -- 0.12.1: 920 x 740 by default, 880 x 680 at least (was 760 x 520): the taller header (icon tabs) and Raid infó (its
@@ -81,6 +82,10 @@ local MONTHS = { "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", 
 local W, H, MIN_W, MIN_H, MAX_W, MAX_H = 920, 740, 880, 680, 1600, 1100
 local SIDE_W, HEAD_H = 250, 82
 local ROWS = 9
+-- 0.14.1: the sidebar list's steps (a row 50 high, a day heading 18, 4 apart), the room kept under the list for the
+-- sync line and Újraszinkronizálás, the "+ még N esemény" line and the folded Korábbi raidek header
+local ROW_STEP, DAY_H, DAY_STEP = 54, 18, 22
+local LIST_BOTTOM, MORE_H, FOLDED_H = 100, 20, 26
 
 -- "Sze, dec. 9. 20:00"
 function UI.FormatWhen(ts)
@@ -88,6 +93,13 @@ function UI.FormatWhen(ts)
     if not ts then return "?" end
     local t = date("*t", ts)
     return format("%s, %s %d. %02d:%02d", DAYS[t.wday], MONTHS[t.month], t.day, t.hour, t.min)
+end
+-- "Szerda, dec. 16." (0.14.1: the day headings of Közelgő raidek)
+function UI.FormatDay(ts)
+    ts = tonumber(ts)
+    if not ts then return "?" end
+    local t = date("*t", ts)
+    return format("%s, %s %d.", DAY_NAMES[t.wday], MONTHS[t.month], t.day)
 end
 -- "20:00" when ts is on the day of ref, else as UI.FormatWhen
 function UI.FormatTime(ts, ref)
@@ -739,6 +751,21 @@ local function BuildSidebar(f)
         end)
         r:Hide()
         f.rows[i] = r
+    end
+    -- 0.14.1: a day heading before each day's first raid under Közelgő raidek ("Szerda, dec. 16.", a thin bronze line
+    -- after it); placed and filled by Refresh / PlaceList, hidden under Korábbi raidek
+    f.dayHeads = {}
+    for i = 1, ROWS do
+        local h = CreateFrame("Frame", "KodoTimesRaidDay" .. i, side)
+        h:SetHeight(DAY_H)
+        h.text = ns.Font(h, "label", 12, C.bronzePale)
+        h.text:SetPoint("LEFT", 4, 0)
+        h.line = ns.Tex(h, "ARTWORK", C.bronze, 0.35)
+        h.line:SetHeight(1)
+        h.line:SetPoint("LEFT", h.text, "RIGHT", 8, 0)
+        h.line:SetPoint("RIGHT", -4, 0)
+        h:Hide()
+        f.dayHeads[i] = h
     end
     f.moreText = ns.Font(side, "body", 12, C.muted)
     local empty = ns.Font(side, "body", 13, C.muted)
@@ -1540,8 +1567,37 @@ local function Upcoming()
 end
 UI.Upcoming = Upcoming
 
--- the two folding list headers and the rows under the open one
-local function PlaceList(f, past, shown, more)
+-- the room for the open list's rows and day headings: from under its header to above the sync line, less the
+-- "+ még N esemény" line and (under Közelgő raidek) the folded Korábbi raidek header; nil when the window has no size
+local function ListRoom(f, past)
+    local h = tonumber(f:GetHeight())
+    if not h or h <= 0 then return nil end
+    local sideH = h - HEAD_H - 8 - 14
+    return sideH - (past and 112 or 82) - LIST_BOTTOM - MORE_H - (past and 0 or FOLDED_H)
+end
+
+-- 0.14.1: what the open list shows, in order: { kind = "day", ts = start } before each day's first raid under
+-- Közelgő raidek, { kind = "event", rec = rec } for each raid; at most ROWS raids and only as many as fit the room.
+-- Returns the items and the number of raids among them
+local function ListItems(list, past, room)
+    local items, shown, used, lastDay = {}, 0, 0, nil
+    for _, rec in ipairs(list) do
+        if shown >= ROWS then break end
+        local start = tonumber(rec.data.start) or 0
+        local day = not past and date("%Y%m%d", start) or nil
+        local head = day ~= nil and day ~= lastDay
+        local need = ROW_STEP + (head and DAY_STEP or 0)
+        -- the last step's gap needs no room; the first raid is always shown
+        if room and shown > 0 and used + need - 4 > room then break end
+        if head then items[#items + 1] = { kind = "day", ts = start } end
+        items[#items + 1] = { kind = "event", rec = rec }
+        shown, used, lastDay = shown + 1, used + need, day or lastDay
+    end
+    return items, shown
+end
+
+-- the two folding list headers and, under the open one, its rows and day headings (items: ListItems) stacked
+local function PlaceList(f, past, items, more)
     local side, top = f.side, -52
     local function At(region, y, h)
         region:ClearAllPoints()
@@ -1556,11 +1612,24 @@ local function PlaceList(f, past, shown, more)
         At(f.pastHeader, y, 26)
         y = y - 30
     end
-    for i, row in ipairs(f.rows) do At(row, y - (i - 1) * 54) end
+    local used, nRow, nDay = 0, 0, 0
+    for _, item in ipairs(items) do
+        if item.kind == "day" then
+            nDay = nDay + 1
+            At(f.dayHeads[nDay], y - used, DAY_H)
+            used = used + DAY_STEP
+        else
+            nRow = nRow + 1
+            At(f.rows[nRow], y - used)
+            used = used + ROW_STEP
+        end
+    end
+    -- the rows not used keep their old step under the last one (hidden)
+    for i = nRow + 1, #f.rows do At(f.rows[i], y - used - (i - nRow - 1) * ROW_STEP) end
     At(f.emptyText, y - 6)
-    At(f.moreText, y - shown * 54 - 2)
+    At(f.moreText, y - used - 2)
     if not past then
-        At(f.pastHeader, y - math.max(shown, 1) * 54 - (more and 20 or 0))
+        At(f.pastHeader, y - math.max(used, ROW_STEP) - (more and MORE_H or 0))
     end
     f.pastHeader:SetOpen(past)
 end
@@ -1595,8 +1664,21 @@ function Refresh()
     local past = view.sideList == "past"
     local list = not inGuild and {} or past and UI.PastEvents() or Upcoming()
     local selectedRec
+    local items, shown = ListItems(list, past, ListRoom(f, past))
+    local recs, days = {}, {}
+    for _, item in ipairs(items) do
+        if item.kind == "day" then days[#days + 1] = item.ts else recs[#recs + 1] = item.rec end
+    end
+    for i, h in ipairs(f.dayHeads) do
+        if days[i] then
+            h.text:SetText(UI.FormatDay(days[i]))
+            h:Show()
+        else
+            h:Hide()
+        end
+    end
     for i, row in ipairs(f.rows) do
-        local rec = list[i]
+        local rec = recs[i]
         if rec then
             local d = rec.data
             local r = ns.RaidCatalog.Get(d.raid) or {}
@@ -1646,10 +1728,10 @@ function Refresh()
     for _, rec in ipairs(inGuild and ns.Raid.List("event") or {}) do
         if ns.Raid.Key("event", rec.id) == view.selected then selectedRec = rec end
     end
-    f.moreText:SetText(#list > ROWS and format(L.more, #list - ROWS) or "")
+    f.moreText:SetText(#list > shown and format(L.more, #list - shown) or "")
     f.emptyText:SetText(#list == 0 and (not inGuild and L.noGuild or past and L.emptyPast
         or (L.empty .. "\n" .. (officer and L.emptyOfficer or L.emptyMember))) or "")
-    PlaceList(f, past, math.min(#list, ROWS), #list > ROWS)
+    PlaceList(f, past, items, #list > shown)
     f.listed = list
 
     if view.form and officer and inGuild then
@@ -1711,9 +1793,10 @@ local function Build()
     grip:SetScript("OnEnter", function(self) self:SetHover(true) end)
     grip:SetScript("OnLeave", function(self) self:SetHover(false) end)
     grip:SetScript("OnMouseDown", function() f:StartSizing("BOTTOMRIGHT") end)
-    -- let go away from the grip (the window followed the mouse), it goes back to bronze
+    -- let go away from the grip (the window followed the mouse), it goes back to bronze; the sidebar list then fits
+    -- as many raids as the new height has room for (0.14.1)
     grip:SetScript("OnMouseUp", function(self)
-        f:StopMovingOrSizing(); SavePos()
+        f:StopMovingOrSizing(); SavePos(); Refresh()
         self:SetHover(self:IsMouseOver() and true or false)
     end)
     f.grip = grip
