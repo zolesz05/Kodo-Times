@@ -1,0 +1,39 @@
+Winterspring entrance
+
+
+Chillmaw
+	stacking debuff on tanks swap at 10-15 stacks
+	hógolyó dodge
+	blizzard futás ki pocsoját hagy arrébhúzás
+-*/*
+Elder tangleclaw
+	solo tank
+	range spread a little bit
+	Totem prio single target spells 
+		water totem valakit belokkol water prio bubit is le kell ütni
+		earth totem addokat spawnol
+		fire totem prio 1 aoe dmg ()
+		wind totem boss gets haste
+	30% all 4 totem spawns cd here
+		prio fire wind water earth
+
+Amethrax
+	2 tanks tank should be at the wall
+	kite away from the big crystal
+	crystal break pushes and does huge dmg tank swap
+		it does it 3 times in the row 
+		every crystal breaks needs a tank swap
+
+Well of sorrow 	dps check frost res maybe
+	solo tank
+	vael debuff for 3 ppl these ppl doing dmg around them periodically
+	3 ooze - kill adds spawns puddle that cleanse the stacks - don't cleanse immediately only when it's getting too much
+	30% warriors in execute range don't cleanse just nuke
+
+Broodweaver duo 
+	- one is fixates kite it
+	slow the fixating one and it trivializes the boss
+	go in circle so they stay close to eachother
+	cleanse the poison
+	dreadful pity - tank crusher ability use defenses 
+	
