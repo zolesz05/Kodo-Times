@@ -13,6 +13,11 @@
 -- data is well formed. Its event does not have to be here (the sync may bring the roster first); a roster whose event is
 -- a draft, or is not here yet, is seen only by officers. An officer may put any guild member on it, signed up or not.
 -- The roster only tells who goes where: nobody is put in a raid group in the game, and signups do not change.
+-- 0.14.2: but a member who leaves (their signup turns Withdrawn or Declined, RaidSignups' leftAt) after the roster's
+-- save is off it on every updated client at once, without a new save (only officers write the record): R.LeftAfter
+-- decides it from the roster's ts and the signup. They are not counted, have no Beosztva, are listed under
+-- Lejelentkezett, and come back as an unplaced candidate if they sign up again. An officer's next Mentés leaves them
+-- out of the record. An older client knows none of this: it shows them in their team until that save.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format, floor = string.format, math.floor
@@ -37,9 +42,11 @@ local L = {
     badName = "Hibás név a rosteren.", tooMany = "Legfeljebb %d fő lehet a rosteren.", noEvent = "Nincs ilyen esemény.",
     noMembers = "Hiányzó rostertagok.",
     dirty = "Nem mentett változás: Mentés gombbal küldheted el.", saved = "Mentve, a guild megkapja.",
+    leftSave = "Lejelentkeztek: Mentés gombbal a rosterből is kikerülnek.",
     readOnly = "A rostert az officerek állítják össze.", empty = "Még nincs roster.",
     noEvents = "Nincs közelgő publikált raid: válassz egyet a Raidek fülön.",
     status = { Attending = "Jön", Tentative = "Talán", Declined = "Nem jön" },
+    left = "Lejelentkezett", leftStatus = { Withdrawn = "Visszavonta", Declined = "Nem jön" }, leftPlace = "%s · %s",
     mainHead = "%s · %s", mainCount = "Beosztva: %d / %d fő · tartalék: %d",
     mainCountRaids = "Beosztva: %d / %d fő (A raid: %d · B raid: %d) · tartalék: %d",
 }
@@ -195,11 +202,64 @@ function R.Find(members, name)
     return nil
 end
 
--- a player's role and team on a roster record (nil, nil when not on it)
+-- 0.14.2: the signup data of a player who left the event later than ts (server time): their signup's leftAt is later,
+-- or (a signup an older client wrote, without leftAt) it is Withdrawn or Declined and was saved later. nil when not,
+-- and always for a player without a signup (an officer may put anyone on the roster: they never leave by this)
+function R.LeftSince(eventId, name, ts)
+    local sg = S and type(eventId) == "string" and type(name) == "string" and Raid.Get("signup", S.Id(eventId, name))
+    local d = sg and type(sg.data) == "table" and sg.data or nil
+    if not d then return nil end
+    ts = tonumber(ts) or 0
+    if type(d.leftAt) == "number" then return d.leftAt > ts and d or nil end
+    if S.LEAVING[d.status] and (tonumber(sg.ts) or 0) > ts then return d end
+    return nil
+end
+-- has this member of a roster record left since the record was saved: their signup's data, or nil
+function R.LeftAfter(rec, name)
+    if not rec or rec.deleted or type(rec.data) ~= "table" then return nil end
+    return R.LeftSince(rec.id, name, rec.ts)
+end
+
+-- 0.14.2: a roster record's members still on it ({ [name] = "TANK:2" }, those who left after its save left out)
+function R.Current(rec)
+    local out = {}
+    if not rec or rec.deleted or type(rec.data) ~= "table" or type(rec.data.members) ~= "table" then return out end
+    for name, v in pairs(rec.data.members) do
+        if not R.LeftAfter(rec, name) then out[name] = v end
+    end
+    return out
+end
+
+-- 0.14.2: does the record still hold anyone who left after its save (an officer's Mentés takes them off)
+function R.HasLeft(rec)
+    if not rec or rec.deleted or type(rec.data) ~= "table" or type(rec.data.members) ~= "table" then return false end
+    for name in pairs(rec.data.members) do
+        if R.LeftAfter(rec, name) then return true end
+    end
+    return false
+end
+
+-- 0.14.2: the Lejelentkezett list: the members who left after the record's save and are still Withdrawn or Declined
+-- ({ name, role, team, status }, by name). One who signed up again is a candidate instead.
+function R.Left(rec)
+    local list = {}
+    if not rec or rec.deleted or type(rec.data) ~= "table" then return list end
+    for _, m in ipairs(R.Members(rec.data.members)) do
+        local d = R.LeftAfter(rec, m.name)
+        if d and S.LEAVING[d.status] then
+            m.status = d.status
+            list[#list + 1] = m
+        end
+    end
+    table.sort(list, function(a, b) return a.name:lower() < b.name:lower() end)
+    return list
+end
+
+-- a player's role and team on a roster record (nil, nil when not on it; 0.14.2: or when they left after its save)
 function R.PlaceIn(rec, name)
     if not rec or rec.deleted or type(rec.data) ~= "table" then return nil end
     local key = R.Find(rec.data.members, name)
-    if not key then return nil end
+    if not key or R.LeftAfter(rec, key) then return nil end
     return R.Parse(rec.data.members[key])
 end
 function R.MyPlace(eventId) return R.PlaceIn(R.Get(eventId), Raid.Me()) end
@@ -207,6 +267,7 @@ function R.MyPlace(eventId) return R.PlaceIn(R.Get(eventId), Raid.Me()) end
 -- the Roster állapot counts from the roster's teams (the reserve is not counted), or nil when the event has none.
 -- 0.12.11: on an event of 2 raids size and role targets count for both (size x raids, targets x raids), and
 -- raids = { A = { have, size }, B = { have, size } } counts each raid (nil on an event of 1 raid).
+-- 0.14.2: those who left after the roster's save are not counted.
 function R.Summary(ev)
     local rec = ev and R.Get(ev.id)
     if not rec then return nil end
@@ -220,7 +281,7 @@ function R.Summary(ev)
         local size = tonumber(d.size) or 0
         sum.raids = { A = { have = 0, size = size }, B = { have = 0, size = size } }
     end
-    for _, m in ipairs(R.Members(rec.data.members)) do
+    for _, m in ipairs(R.Members(R.Current(rec))) do
         if m.team > 0 then
             sum[SUMMARY_KEY[m.role]].have = sum[SUMMARY_KEY[m.role]].have + 1
             sum.have = sum.have + 1
@@ -368,13 +429,20 @@ function R.Notify(rec)
         if not records[Raid.Key("event", id)] then char.raidRoster[id] = nil end
     end
     local seen = char.raidRoster[rec.id]
-    if type(seen) == "table" and seen.v == rec.v then return end
+    if type(seen) == "table" and seen.v == rec.v then
+        -- 0.14.2: we left since (our signup): the place noted goes quietly, so being put back later is news again
+        if seen.place and not R.PlaceIn(rec, Raid.Me()) then seen.place = false end
+        return
+    end
     local role, team = R.PlaceIn(rec, Raid.Me())
     local oldRole, oldTeam = R.Parse(type(seen) == "table" and seen.place or nil)
     char.raidRoster[rec.id] = { v = rec.v, place = role and R.Value(role, team) or false }
     if not Upcoming(ev) or Raid.IsMe(rec.author) then return end   -- our own save: we know it
     if not db.enabled or not ns.WantsKind("raidroster") then return end
     if team == oldTeam then return end                              -- the same place (or only the role changed)
+    -- 0.14.2: off it while our signup says we are not coming (we left): no news, we know
+    local mine = team == nil and S and S.Mine(rec.id)
+    if mine and type(mine.data) == "table" and S.LEAVING[mine.data.status] then return end
     local lines
     if team == nil then lines = "raidrosterout"
     elseif team == 0 then lines = "raidrosterbench"
@@ -393,6 +461,10 @@ Raid.OnChange(function(rec)
     if rec.type == "roster" then R.Notify(rec)
     elseif rec.type == "event" then
         local roster = Raid.Records()[Raid.Key("roster", rec.id)]
+        if roster then R.Notify(roster) end
+    elseif rec.type == "signup" and type(rec.data) == "table" and Raid.IsMe(rec.data.player) then
+        -- 0.14.2: our own signup (ours or an officer's save): leaving takes us off the roster
+        local roster = Raid.Records()[Raid.Key("roster", tostring(rec.data.event))]
         if roster then R.Notify(roster) end
     end
 end)
@@ -447,6 +519,7 @@ end
 ---------------------------------------------------------------------------
 local W = UI.Widgets
 local SLOT_H, BOX_H, RES_COLS, RES_ROWS, HEAD_H = 17, 24 + 5 * 17 + 6, 5, 2, 24
+local LEFT_W = 300   -- 0.14.2: the width of a Lejelentkezett column (name, former place, status)
 
 local function SlotButton(parent, name, onClick)
     local s = CreateFrame("Button", name, parent)
@@ -517,6 +590,26 @@ local function BuildGrid(parent, name, onClick)
     res:SetHeight(30 + RES_ROWS * SLOT_H + 6)
     if res.SetClipsChildren then res:SetClipsChildren(true) end
     g.reserve = res
+    -- 0.14.2: Lejelentkezett: who left after the roster's save (name, former place, status), read only; over the teams
+    -- while there is anyone in it
+    local gone = W.Panel(content, L.left)
+    gone.count = ns.Font(gone, "body", 11, C.muted, "RIGHT")
+    gone.count:SetPoint("TOPRIGHT", -8, -10)
+    gone.rows, gone.n = {}, 0
+    for i = 1, R.MEMBERS_MAX do
+        local r = CreateFrame("Frame", name and (name .. "Left" .. i) or nil, gone)
+        r:SetHeight(SLOT_H)
+        r.info = ns.Font(r, "body", 11, C.sub, "RIGHT")
+        r.info:SetPoint("RIGHT", -4, 0)
+        r.name = ns.Font(r, "bold", 12, C.text)
+        r.name:SetPoint("LEFT", 4, 0)
+        r.name:SetPoint("RIGHT", r.info, "LEFT", -6, 0)
+        r:Hide()
+        gone.rows[i] = r
+    end
+    if gone.SetClipsChildren then gone:SetClipsChildren(true) end
+    gone:Hide()
+    g.left = gone
     -- 0.12.11: the A raid's and the B raid's heading (an event of 2 raids), with how many are in its teams
     g.heads = {}
     for i, letter in ipairs(R.RAIDS) do
@@ -546,6 +639,25 @@ local function BuildGrid(parent, name, onClick)
             box:Hide()
         end
         local y = 0
+        -- 0.14.2: Lejelentkezett first, as many columns as fit, as many rows as it needs
+        gone:ClearAllPoints()
+        gone:SetShown(gone.n > 0)
+        if gone.n > 0 then
+            local lc = math.max(1, math.min(3, floor(w / LEFT_W)))
+            local lw = math.max(60, (w - 8) / lc)
+            for i, r in ipairs(gone.rows) do
+                local col, row = (i - 1) % lc, floor((i - 1) / lc)
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", gone, "TOPLEFT", 4 + col * lw, -30 - row * SLOT_H)
+                r:SetWidth(lw - 4)
+                r:SetShown(i <= gone.n)
+            end
+            local h = 30 + math.ceil(gone.n / lc) * SLOT_H + 6
+            gone:SetPoint("TOPLEFT", content, "TOPLEFT", 0, 0)
+            gone:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, 0)
+            gone:SetHeight(h)
+            y = h + 8
+        end
         for i, head in ipairs(self.heads) do
             head:ClearAllPoints()
             head:SetShown(split ~= nil and groups[i] ~= nil)
@@ -595,8 +707,27 @@ local function BuildGrid(parent, name, onClick)
     end)
 
     -- members: { [name] = "TANK:2" }; teams: how many to show (more when a member is in a higher one); split: the
-    -- teams of one raid on an event of 2 raids (nil otherwise)
-    function g:Draw(members, teams, eventId, selected, split)
+    -- teams of one raid on an event of 2 raids (nil otherwise); left (0.14.2): R.Left's list, for Lejelentkezett
+    function g:Draw(members, teams, eventId, selected, split, left)
+        left = left or {}
+        gone.n = math.min(#left, #gone.rows)
+        local ev = Raid.Get("event", eventId)
+        local ed_ = ev and type(ev.data) == "table" and ev.data or {}
+        for i, r in ipairs(gone.rows) do
+            local m = left[i]
+            if m then
+                r.name:SetText(W.Plain(m.name))
+                r.name:SetTextColor(ns.ClassColor((R.ClassOf(eventId, m.name))))
+                local place = m.team == 0 and L.reserve or R.TeamLabel(m.team, ed_.size, ed_.raids)
+                r.info:SetText(format(L.leftPlace, place, L.leftStatus[m.status] or "?"))
+                r.member = m.name
+            else
+                r.name:SetText("")
+                r.info:SetText("")
+                r.member = nil
+            end
+        end
+        gone.count:SetText(tostring(#left))
         local list = R.Members(members)
         for _, m in ipairs(list) do if m.team > teams then teams = m.team end end
         local byTeam = {}
@@ -645,7 +776,9 @@ local function Candidates(eventId, members)
 end
 
 local function BuildTab(panel)
-    local ed = { members = {} }
+    -- placed (0.14.2): when a member was put on the roster in this edit (Raid.Now(), by name); baseTs: the loaded
+    -- record's ts (the members from the record left when they left after it)
+    local ed = { members = {}, placed = {} }
     panel.ed = ed
 
     panel.state = ns.Font(panel, "bold", 12, C.sub)
@@ -744,11 +877,24 @@ local function BuildTab(panel)
 
     function panel:Message(text, color) ed.msg, ed.msgColor = text, color end
 
+    -- 0.14.2: those who left drop out of the edit: a member from the record when they left after its save, one put
+    -- on the roster in this edit when they left after that. Not a change of its own: the next Mentés leaves them out.
+    function panel:Prune()
+        for name in pairs(ed.members) do
+            if R.LeftSince(ed.eventId, name, ed.placed[name] or ed.baseTs) then
+                ed.members[name], ed.placed[name] = nil, nil
+                if ed.sel and Norm(ed.sel) == Norm(name) then ed.sel = nil end
+            end
+        end
+    end
+
     -- start again from the record (keep: the selection stays)
     function panel:Reset(keepSel)
         local rec = R.Get(ed.eventId)
         ed.members = rec and Raid.Copy(rec.data.members) or {}
         ed.base = rec and rec.v or nil
+        ed.baseTs = rec and tonumber(rec.ts) or 0
+        ed.placed = {}
         ed.stamp = ed.eventId .. "@" .. (rec and rec.v or 0)
         ed.dirty = false
         if not keepSel then ed.sel, ed.role = nil, nil end
@@ -790,6 +936,7 @@ local function BuildTab(panel)
             if n >= R.TEAM_SIZE then self:Message(format(L.teamFull, R.TEAM_SIZE), C.kill); return self:Draw() end
         end
         ed.members[key] = R.Value(ed.role or "DPS", t)
+        ed.placed[key] = Raid.Now()
         ed.sel, ed.dirty, ed.msg = key, true, nil
         self:Draw()
     end
@@ -797,7 +944,7 @@ local function BuildTab(panel)
     function panel:Remove()
         local key = ed.sel and R.Find(ed.members, ed.sel)
         if key then
-            ed.members[key] = nil
+            ed.members[key], ed.placed[key] = nil, nil
             ed.dirty = true
         end
         ed.sel, ed.msg = nil, nil
@@ -821,12 +968,14 @@ local function BuildTab(panel)
         if count >= R.MEMBERS_MAX then self:Message(format(L.tooMany, R.MEMBERS_MAX), C.kill); return self:Draw() end
         local sg = S and Raid.Get("signup", S.Id(ed.eventId, name))
         ed.members[name] = R.Value((sg and sg.data.role) or "DPS", 0)
+        ed.placed[name] = Raid.Now()
         ed.sel, ed.dirty = name, true
         self.nameEdit:SetText("")
         self:Select(name)
     end
 
     function panel:Save()
+        self:Prune()   -- 0.14.2: who left since the last Draw stays out too
         local rec, errs = R.Save(ed.eventId, ed.members, ed.base)
         if not rec then
             local msg
@@ -835,6 +984,7 @@ local function BuildTab(panel)
             return self:Draw()
         end
         ed.base, ed.stamp, ed.dirty = rec.v, ed.eventId .. "@" .. rec.v, false
+        ed.baseTs, ed.placed = tonumber(rec.ts) or 0, {}
         self:Message(L.saved, C.green)
         UI.Refresh()
     end
@@ -857,8 +1007,10 @@ local function BuildTab(panel)
         side:SetPoint("TOPLEFT", 0, -22)
         side:SetPoint("BOTTOMLEFT", 0, 70)
         side:SetWidth(SIDE_W)
+        local left = R.Left(rec)
         if officer then
-            grid:Draw(ed.members, teams, ev.id, ed.sel, split)
+            self:Prune()
+            grid:Draw(ed.members, teams, ev.id, ed.sel, split, left)
             -- the signups not on the roster yet
             local cands = Candidates(ev.id, ed.members)
             side.offset = math.max(0, math.min(side.offset, #cands - CAND_ROWS))
@@ -900,15 +1052,18 @@ local function BuildTab(panel)
             tools.teams[0]:SetPoint("LEFT", tools.teams[teams], "RIGHT", 10, 0)
             if selKey then tools.remove:Enable() else tools.remove:Disable() end
             tools.remove:SetAlpha(selKey and 1 or 0.45)
-            if ed.dirty then tools.save:Enable() else tools.save:Disable() end
-            tools.save:SetAlpha(ed.dirty and 1 or 0.45)
+            -- 0.14.2: Mentés also takes those who left off the record, with nothing else changed
+            local canSave = ed.dirty or R.HasLeft(rec)
+            if canSave then tools.save:Enable() else tools.save:Disable() end
+            tools.save:SetAlpha(canSave and 1 or 0.45)
             tools.revert:SetShown(ed.dirty and true or false)
             local msg, color = ed.msg, ed.msgColor
             if not msg and ed.dirty then msg, color = L.dirty, C.loot end
+            if not msg and canSave then msg, color = L.leftSave, C.loot end
             self.state:SetText(msg or "")
             self.state:SetTextColor(unpack(color or C.sub))
         else
-            grid:Draw(rec and rec.data.members or {}, teams, ev.id, nil, split)
+            grid:Draw(R.Current(rec), teams, ev.id, nil, split, left)
             self.state:SetText(rec and L.readOnly or L.empty)
             self.state:SetTextColor(unpack(C.sub))
         end
@@ -999,8 +1154,8 @@ local function ShowMain(panel)
     panel.grid:ClearAllPoints()
     panel.grid:SetPoint("TOPLEFT", panel.head, "BOTTOMLEFT", 0, rec and -10 or -30)
     panel.grid:SetPoint("BOTTOMRIGHT")
-    panel.grid:Draw(rec and rec.data.members or {}, R.Teams(d.size, d.raids), ev.id, nil,
-        Raid.RaidCount(d) == 2 and R.PerRaid(d.size) or nil)
+    panel.grid:Draw(R.Current(rec), R.Teams(d.size, d.raids), ev.id, nil,
+        Raid.RaidCount(d) == 2 and R.PerRaid(d.size) or nil, R.Left(rec))
 end
 
 UI.RegisterTab("main", { id = "roster", label = L.mainTab, order = 20, icon = UI.ICONS.roster, build = BuildMain,

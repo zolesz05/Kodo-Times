@@ -22,6 +22,9 @@ from their signup's spec). It is saved as given and synced; a spec of another cl
 without one (older clients) is valid. The Jelentkezők list shows the spec's icon before the name, greyed when withdrawn.
 0.12.11: a 10-player event of 2 raids (one signup for both) counts on Jelentkezők and in Roster állapot against 20,
 with the role targets (per raid) twice.
+0.14.2: data.leftAt (server time): Withdrawn and Declined set it when they start leaving, every later save keeps it
+(back to Attending too), an officer's Nem jön on Jelentkezők sets it; only a positive number validates, a signup without
+one (an older client) is valid and taken, and the next save of an updated client dates its leaving by its ts.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_signups.py
 """
@@ -989,6 +992,80 @@ check(not english, f'English words with the specs: {english}')
 gm.g.KodoTimesRaidSignupAddName.SetText(gm.g.KodoTimesRaidSignupAddName, '')
 
 # ---------------------------------------------------------------------------------------------------------------
+# 0.14.2 (#61): data.leftAt, when the player last left (server time). Withdrawn and Declined set it (from another
+# status), a later save keeps it (back to Attending too), an officer's "Nem jön" sets it; a signup without one (an older
+# client) still validates and is taken, and a newer client's next save dates its leaving by that signup's ts
+lev = gm.event(name='Lejelentkezés', start=START + 86400, deadline=DEADLINE + 86400)
+net.run(2)
+
+
+def left_at(c, player):
+    rec = c.mine(lev.id, player)
+    return rec.data.leftAt if rec is not None else 'none'
+
+
+tag.submit(lev.id, 'Attending', 'DPS', '')
+net.run(2)
+check(left_at(tag, 'Tag') is None, f'an Attending signup has leftAt {left_at(tag, "Tag")}')
+withdrawn_at = tag.g.GetServerTime()
+rec, errs = tag.submit(lev.id, 'Withdrawn')
+net.run(2)
+check(rec is not None and left_at(tag, 'Tag') == withdrawn_at and left_at(gm, 'Tag') == withdrawn_at,
+      f'Withdrawn set leftAt {left_at(tag, "Tag")} (the officer has {left_at(gm, "Tag")}), expected {withdrawn_at}')
+net.run(3)
+tag.submit(lev.id, 'Attending', 'DPS', 'mégis jövök')
+net.run(2)
+check(tag.mine(lev.id).data.status == 'Attending' and left_at(tag, 'Tag') == withdrawn_at
+      and left_at(gm, 'Tag') == withdrawn_at, f'a later Attending save did not keep leftAt: {left_at(gm, "Tag")}')
+net.run(3)
+declined_at = tag.g.GetServerTime()
+tag.submit(lev.id, 'Declined')
+net.run(2)
+check(declined_at > withdrawn_at and left_at(gm, 'Tag') == declined_at, f'Declined set leftAt {left_at(gm, "Tag")}')
+net.run(3)
+tag.submit(lev.id, 'Declined', None, 'csak a megjegyzés')
+tag.submit(lev.id, 'Withdrawn')
+net.run(2)
+check(left_at(gm, 'Tag') == declined_at, f'staying away (a note, then Withdrawn) moved leftAt: {left_at(gm, "Tag")}')
+# the officer sets someone "Nem jön" on the Jelentkezők tab
+gm.S.SubmitFor(lev.id, 'Uj', 'Attending', 'DPS', '')
+net.run(3)
+check(left_at(gm, 'Uj') is None, 'an officer\'s Jön set leftAt')
+f = gm.g.KodoTimesRaidFrame
+if f is not None and next((r for r in f.rows.values() if r.key == 'event:' + lev.id), None) is None:
+    f.SetSize(f, 1600, 1100)
+    gm.ns.RaidUI.Refresh()
+signups_tab(gm, lev.id)
+nem_at = gm.g.GetServerTime()
+add_via_tab(gm, 'Uj', 'DPS', 'Declined')
+net.run(2)
+check(gm.mine(lev.id, 'Uj').data.status == 'Declined' and left_at(gm, 'Uj') == nem_at and left_at(uj, 'Uj') == nem_at,
+      f'the officer\'s Nem jön set leftAt {left_at(gm, "Uj")} (Uj has {left_at(uj, "Uj")}), expected {nem_at}')
+# validation: a positive number or nothing
+for bad in (0, -5, 'tegnap'):
+    errs = gm.S.Validate(to_lua(gm.lua, {'event': lev.id, 'player': 'Uj', 'role': 'DPS', 'status': 'Withdrawn',
+                                         'leftAt': bad}))
+    check(errs is not None and errs.leftAt is not None, f'leftAt = {bad!r} was accepted')
+check(gm.S.Validate(to_lua(gm.lua, {'event': lev.id, 'player': 'Uj', 'role': 'DPS', 'status': 'Withdrawn'})) is None,
+      'a signup without leftAt does not validate')
+# an older client: its Withdrawn carries no leftAt, and every client still takes it
+tiszt.lua.execute('NewLeftAt = NS.RaidSignups.LeftAt; NS.RaidSignups.LeftAt = function() return nil end')
+tiszt.submit(lev.id, 'Attending', 'HEALER', '')
+net.run(3)
+tiszt.submit(lev.id, 'Withdrawn')
+old_ts = tiszt.mine(lev.id).ts
+net.run(3)
+check(gm.mine(lev.id, 'Tiszt') is not None and gm.mine(lev.id, 'Tiszt').data.status == 'Withdrawn'
+      and left_at(gm, 'Tiszt') is None, f'an older client\'s Withdrawn (no leftAt) was not taken: {left_at(gm, "Tiszt")}')
+# updated, its next save (back to Jön) dates the leaving by the old signup's ts
+tiszt.lua.execute('NS.RaidSignups.LeftAt = NewLeftAt')
+net.run(3)
+tiszt.submit(lev.id, 'Attending', 'HEALER', '')
+net.run(3)
+check(left_at(gm, 'Tiszt') == old_ts and old_ts < gm.g.GetServerTime(),
+      f'the re-signup after an older client\'s Withdrawn has leftAt {left_at(gm, "Tiszt")}, expected {old_ts}')
+
+# ---------------------------------------------------------------------------------------------------------------
 # AC3: when the event is not SignupsOpen, or after the deadline, the bar is greyed out and says why
 gm.open_event(draft.id)   # the draft is listed for the officer
 gm.g.Click(gm.g.KodoTimesRaidEventTab_overview)
@@ -1087,4 +1164,5 @@ print('PASS: a member signs up Attending / Tentative / Declined with role and no
       'sources until the guild roster says 60; 0.12.6: the spec is picked on the bar (our class\'s specs) and on the '
       'officer\'s add (the member\'s class), saved as given and synced, another class\'s spec refused and dropped, '
       'its icon before the name in the list (none without a spec, greyed when withdrawn); 0.12.11: a 10-player event '
-      'of 2 raids counts its signups against 20 (targets twice); TOC, version, README')
+      'of 2 raids counts its signups against 20 (targets twice); 0.14.2: Withdrawn / Declined set leftAt, later saves '
+      'keep it, the officer\'s Nem jön sets it, a signup without it (older client) is valid; TOC, version, README')

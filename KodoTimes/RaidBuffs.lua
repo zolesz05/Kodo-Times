@@ -73,7 +73,8 @@ function B.Sources(ev, raid)
     local rec = RR and RR.Get(ev.id)
     if rec then
         local d = type(ev.data) == "table" and ev.data or {}
-        for _, m in ipairs(RR.Members(rec.data.members)) do
+        -- 0.14.2: not those who left after the roster's save (RaidRoster.lua's R.Current)
+        for _, m in ipairs(RR.Members(RR.Current(rec))) do
             local inRaid = not raid or Raid.RaidCount(d) ~= 2 or RR.TeamPlace(m.team, d.size, d.raids) == raid
             if m.team > 0 and inRaid then
                 list[#list + 1] = { name = m.name, class = (RR.ClassOf(ev.id, m.name)), role = m.role }

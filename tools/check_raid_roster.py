@@ -19,6 +19,14 @@ and 4 of a 10-player event save, a sixth in a team or a team past them do not; t
 heading with their teams in rows of their own, the boxes numbered within the raid; the tab is "Roster (x/20)"; the
 member's bar line and news name "B raid · 1. csapat", A1 -> B1 is a raidrostermove; a 10-player event of 1 raid
 (raids missing or 1) still refuses team 3 and draws teams 1 and 2 as before.
+0.14.2: a rostered player who presses Visszavonom or Nem jövök (or whom an officer sets to Nem jön on Jelentkezők)
+after the roster's save is off it on the officer's and another member's client without a new save: not in their team,
+not counted in Roster állapot, the tab's title, the main tab's count or the buffs, no Beosztva badge, bar line or news
+on their own client (the officer's "+1" as before, no chat line), listed under Lejelentkezett (name, former place,
+status) on the Roster tab and the main tab, for officer and member. Signed up again (Jön / Talán) they are an unplaced
+candidate; placed again and saved they count, with a raidroster news; that save leaves the others out of the record
+(and a save while someone declines does not put them back). Someone put on without a signup is unaffected; an older
+client's Withdrawn (no leftAt) newer than the roster's save counts as leaving.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_roster.py
 """
@@ -904,6 +912,202 @@ for n, kw in enumerate(({}, {'raids': 1})):
     check(gm.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (1/10)',
           f'a 10-player event {kw} is titled {gm.g.KodoTimesRaidEventTab_roster.label.__text!r}')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.14.2 (#61): a rostered player who withdraws or says "Nem jövök" (or whom an officer sets to "Nem jön") after the
+# roster's save is off it on every client at once, without a new save: not in their team, not counted (Roster állapot,
+# the tab's title, the main tab, the buffs), no Beosztva and no news for them, listed under Lejelentkezett (officer and
+# member, event tab and main tab). Signed up again they are an unplaced candidate; placed and saved they count again; the
+# officer's next save leaves the others out of the record. Someone put on without a signup is unaffected; an older
+# client's Withdrawn (no leftAt) newer than the roster's save counts as leaving too.
+sok6 = Client('Sok6', 4, 13, 'PRIEST')   # an older client: its signups carry no leftAt
+sok6.lua.execute('NS.RaidSignups.LeftAt = function() return nil end')
+net.clients.append(sok6)
+# one server clock for all (the stub's starts when a client is made): leaving is judged against the roster's ts
+for c in net.clients:
+    if c.g.now < gm.g.now:
+        c.g.Advance(gm.g.now - c.g.now)
+check(len({c.g.GetServerTime() for c in net.clients}) == 1, 'the clients\' server clocks differ')
+sok6.ns.RaidSync.Resync()
+net.run(15)
+lev = gm.event(name='Lelépők', start=START + 1800, deadline=START - 3600)   # early: listed in the sidebar
+lid = lev.id
+net.run(3)
+for c, role in ((tag, 'TANK'), (uj, 'HEALER'), (sok4, 'DPS'), (sok6, 'HEALER')):
+    c.ns.RaidSignups.Submit(lid, 'Attending', role, '')
+net.run(4)
+LEV = {'Tag': 'TANK:1', 'Uj': 'HEALER:1', 'Sok4': 'DPS:1', 'Sok6': 'HEALER:2', 'Kicsi': 'DPS:2', 'Gm': 'HEALER:3'}
+rec, errs = gm.save(lid, LEV)
+check(rec is not None, f'the roster of Lelépők was not saved: {errs and dict(errs.items())}')
+net.run(4)
+check(all(c.roster(lid) == LEV for c in (tag, uj, sok4)), 'the roster of Lelépők did not reach the members')
+
+
+def lev_state(c, main=False):
+    """What c sees of Lelépők: the grid's names by team, the Lejelentkezett rows, the counts."""
+    if main:
+        c.open_event(lid)
+        c.click('KodoTimesRaidMainTab_roster')
+        panel = c.window().mainPanels.roster
+    else:
+        panel = c.open_event(lid, 'roster')
+    left = panel.grid.left
+    rows = [(r.name.__text, r.info.__text) for r in left.rows.values() if r.__shown]
+    return {'teams': {t: [n for n, _ in v] for t, v in grid(panel).items()}, 'left': rows if left.__shown else None,
+            'title': left.title.__text, 'count': left.count.__text, 'panel': panel}
+
+
+def placed(c):
+    return {n for t, v in lev_state(c)['teams'].items() for n in v}
+
+
+def lev_counts(c):
+    ev_ = c.ns.Raid.Get('event', lid)
+    sm = c.R.Summary(ev_)
+    ov = c.open_event(lid)
+    title = c.g.KodoTimesRaidEventTab_roster.label.__text
+    cells = {k: ov.roster.cells[k].count.__text for k in ('tank', 'healer', 'dps')}
+    c.click('KodoTimesRaidMainTab_roster')
+    main = c.window().mainPanels.roster.head.count.__text
+    buffs = sorted(p_.name for p_ in c.ns.RaidBuffs.Sources(ev_)[0].values())
+    return sm.have, title, cells, ov.roster.total.__text, main, buffs
+
+
+base_toasts = {c.name: len(c.toasts()) for c in (gm, tag, uj, sok4, sok6)}
+check(lev_counts(uj)[0] == 6 and placed(uj) == set(LEV), f'before anyone leaves Uj sees {lev_counts(uj)}, {placed(uj)}')
+# the officer has seen every signup: from here each change is +1 (once the guild's first sync is over: before it, what
+# arrives counts as seen; this officer has not run one in this check)
+gm.ns.Raid.Bucket().lastSync = gm.g.GetServerTime()
+gm.open_event(lid, 'signups')
+check(gm.ns.RaidSignups.Unread(lid) == 0, 'the officer has unread signups after opening Jelentkezők')
+gm.open_event(lid)   # off Jelentkezők, where a change is seen as it comes
+net.run(3)
+
+# Tag presses Visszavonom on the signup bar
+printed0 = {c.name: len(list(c.g.printed.values())) for c in (gm, tag, uj)}
+tag.open_event(lid)
+tag.click('KodoTimesRaidSignup_withdraw')
+net.run(4)
+check(tag.ns.RaidSignups.Mine(lid).data.status == 'Withdrawn', 'Tag did not withdraw')
+for c in (gm, uj):
+    check(c.ns.Raid.Get('roster', lid).v == rec.v and c.roster(lid) == LEV, f'{c.name}: the roster record changed')
+    st = lev_state(c)
+    check('Tag' not in placed(c) and st['teams'][2] == ['Sok6', 'Kicsi'] and st['left'] == [('Tag', '1. csapat · Visszavonta')]
+          and st['title'] == 'Lejelentkezett' and st['count'] == '1',
+          f'{c.name} after Tag withdrew: teams {st["teams"]}, Lejelentkezett {st["left"]}')
+    have, title, cells, total, main, buffs = lev_counts(c)
+    check(have == 5 and title == 'Roster (5/20)' and cells['tank'] == '0 / 2' and total == '5 / 20'
+          and 'Beosztva: 5 / 20' in main and 'Tag' not in buffs and 'Uj' in buffs,
+          f'{c.name}: Tag is still counted: {have}, {title!r}, {cells}, {total!r}, {main!r}, buffs {buffs}')
+    mst = lev_state(c, main=True)
+    check('Tag' not in {n for v in mst['teams'].values() for n in v} and mst['left'] == [('Tag', '1. csapat · Visszavonta')],
+          f'{c.name}: the Roster main tab shows {mst["teams"]}, Lejelentkezett {mst["left"]}')
+# Tag's own client: no Beosztva, no bar line, no news; the officer's "+1" as before, no new popup or chat line
+tag.open_event(lid)
+check(tag.window().eventPanels.overview.bar.placed.__text == '' and not tag.row(lid).badge.__shown
+      and tag.R.MyPlace(lid) is None, f'Tag still sees {tag.window().eventPanels.overview.bar.placed.__text!r}')
+check(gm.ns.RaidSignups.Unread(lid) == 1 and gm.row(lid).countText == '+1',
+      f'the officer\'s unread count after a withdrawal is {gm.ns.RaidSignups.Unread(lid)}')
+check(all(len(c.toasts()) == base_toasts[c.name] for c in (gm, tag, uj)),
+      f'a withdrawal brought news: {[c.toasts()[base_toasts[c.name]:] for c in (gm, tag, uj)]}')
+check(all(len(list(c.g.printed.values())) == printed0[c.name] for c in (gm, tag, uj)), 'a withdrawal printed a chat line')
+
+# Sok4 presses Nem jövök; the officer sets Uj to Nem jön on Jelentkezők
+sok4.open_event(lid)
+sok4.click('KodoTimesRaidSignup_decline')
+gm.open_event(lid, 'signups')
+gm.g.KodoTimesRaidSignupAddName.SetText(gm.g.KodoTimesRaidSignupAddName, 'Uj')
+gm.click('KodoTimesRaidSignupAddRole_HEALER')
+gm.click('KodoTimesRaidSignupAddStatus_Declined')
+gm.click('KodoTimesRaidSignupAdd')
+net.run(4)
+check(uj.ns.RaidSignups.Mine(lid).data.status == 'Declined' and sok4.ns.RaidSignups.Mine(lid).data.status == 'Declined',
+      'Uj (by the officer) or Sok4 did not decline')
+want_left = [('Sok4', '1. csapat · Nem jön'), ('Tag', '1. csapat · Visszavonta'), ('Uj', '1. csapat · Nem jön')]
+for c in (gm, tag):
+    st = lev_state(c)
+    check(st['teams'][1] == [] and st['left'] == want_left and st['count'] == '3',
+          f'{c.name} after the declines: teams {st["teams"]}, Lejelentkezett {st["left"]}')
+    check(lev_counts(c)[:2] == (3, 'Roster (3/20)'), f'{c.name}: the declines are counted: {lev_counts(c)}')
+for c in (uj, sok4):
+    c.open_event(lid)
+    check(c.window().eventPanels.overview.bar.placed.__text == '' and not c.row(lid).badge.__shown,
+          f'{c.name} still sees Beosztva after declining')
+    check(len(c.toasts()) == base_toasts[c.name], f'{c.name} got news for declining: {c.toasts()[base_toasts[c.name]:]}')
+
+# an older client's Withdrawn (no leftAt), newer than the roster's save: left as well
+sok6.open_event(lid)
+sok6.click('KodoTimesRaidSignup_withdraw')
+net.run(4)
+sg6 = gm.ns.Raid.Get('signup', f'{lid}:Sok6')
+check(sg6.data.status == 'Withdrawn' and sg6.data.leftAt is None, 'the older client\'s Withdrawn carries leftAt')
+st = lev_state(uj)
+check(st['teams'][2] == ['Kicsi'] and ('Sok6', '2. csapat · Visszavonta') in st['left'],
+      f'an older client\'s Withdrawn after the save: teams {st["teams"]}, Lejelentkezett {st["left"]}')
+check(gm.R.LeftSince(lid, 'Sok6', sg6.ts) is None and gm.R.LeftSince(lid, 'Sok6', sg6.ts - 1) is not None,
+      'an older client\'s Withdrawn is not judged by its ts against the roster\'s')
+# Kicsi was put on without a signup: unaffected; and so the counts: Kicsi and Gm
+check(placed(uj) == {'Kicsi', 'Gm'} and uj.R.LeftAfter(uj.ns.Raid.Get('roster', lid), 'Kicsi') is None
+      and lev_counts(uj)[:2] == (2, 'Roster (2/20)'), f'without a signup Kicsi is affected: {placed(uj)}')
+
+# Tag signs up again (Jön) and Sok4 says Talán: unplaced candidates, not in their team, not under Lejelentkezett
+tag.open_event(lid)
+tag.click('KodoTimesRaidSignup_attend')
+sok4.open_event(lid)
+sok4.click('KodoTimesRaidSignup_tentative')
+net.run(4)
+gp = gm.open_event(lid, 'roster')
+cands = [gm.g[f'KodoTimesRaidRosterCand{i}'].player for i in range(1, 11) if gm.g[f'KodoTimesRaidRosterCand{i}'].__shown]
+st = lev_state(gm)
+check(sorted(cands) == ['Sok4', 'Tag'] and 'Tag' not in placed(gm) and 'Sok4' not in placed(gm)
+      and [n for n, _ in st['left']] == ['Sok6', 'Uj'],
+      f'signed up again: candidates {cands}, teams {st["teams"]}, Lejelentkezett {st["left"]}')
+check(dict(gp.ed.members.items()) == {'Kicsi': 'DPS:2', 'Gm': 'HEALER:3'},
+      f'the officer\'s editor still holds who left: {dict(gp.ed.members.items())}')
+check(gm.shown('KodoTimesRaidRosterSave') and gm.g.KodoTimesRaidRosterSave.__enabled is not False
+      and gp.state.__text == 'Lejelentkeztek: Mentés gombbal a rosterből is kikerülnek.',
+      f'Mentés is not offered to take those who left off the record: {gp.state.__text!r}')
+st = lev_state(uj)
+check('Tag' not in placed(uj) and [n for n, _ in st['left']] == ['Sok6', 'Uj'],
+      f'the member sees Tag after the re-signup: {st["teams"]}, {st["left"]}')
+tag.open_event(lid)
+check(tag.window().eventPanels.overview.bar.placed.__text == '' and not tag.row(lid).badge.__shown,
+      'Tag is back in their old team after signing up again')
+
+# the officer puts Tag in team 2 and saves: Tag counts again; those who left are not in the record any more
+gp = gm.open_event(lid, 'roster')
+n = next(i for i in range(1, 11) if gm.g[f'KodoTimesRaidRosterCand{i}'].player == 'Tag')
+gm.click(f'KodoTimesRaidRosterCand{n}')
+gm.click('KodoTimesRaidRosterTeam_2')
+gm.click('KodoTimesRaidRosterSave')
+net.run(4)
+saved = {'Kicsi': 'DPS:2', 'Gm': 'HEALER:3', 'Tag': 'TANK:2'}
+check(gm.roster(lid) == saved and uj.roster(lid) == saved, f'the saved record is {gm.roster(lid)} (Uj has {uj.roster(lid)})')
+for c in (gm, uj):
+    st = lev_state(c)
+    have, title, cells, total, main, buffs = lev_counts(c)
+    check(st['teams'][2] == ['Tag', 'Kicsi'] and st['left'] is None and have == 3 and title == 'Roster (3/20)'
+          and cells['tank'] == '1 / 2' and 'Tag' in buffs,
+          f'{c.name} after the save: teams {st["teams"]}, Lejelentkezett {st["left"]}, {have}, {title!r}, {cells}')
+tag.open_event(lid)
+check(tag.window().eventPanels.overview.bar.placed.__text == 'Beosztva: 2. csapat · Tank' and tag.row(lid).badge.__shown,
+      f'Tag placed again says {tag.window().eventPanels.overview.bar.placed.__text!r}')
+check([t['lines'] for t in tag.toasts()[base_toasts['Tag']:]] == ['raidroster'],
+      f'Tag put back brought {tag.toasts()[base_toasts["Tag"]:]}')
+for c in (uj, sok4, sok6):
+    check(not [t for t in c.toasts()[base_toasts[c.name]:] if t['event'] == 'Lelépők'],
+          f'{c.name} left on their own and still got news when the save took them off: {c.toasts()[base_toasts[c.name]:]}')
+# the officer edits while someone leaves: the save does not put them back
+gp = gm.open_event(lid, 'roster')
+gm.click('KodoTimesRaidRosterSlot3_1')   # Gm in team 3
+gm.click('KodoTimesRaidRosterTeam_4')
+check(gp.ed.dirty, 'moving Gm did not make the roster dirty')
+tag.open_event(lid)
+tag.click('KodoTimesRaidSignup_decline')
+net.run(3)
+gm.click('KodoTimesRaidRosterSave')
+net.run(3)
+check(gm.roster(lid) == {'Kicsi': 'DPS:2', 'Gm': 'HEALER:4'}, f'a save during a decline kept Tag: {gm.roster(lid)}')
+
 # the docs: README.txt's 0.12.11 changelog entry, its Roster description and manual test, README.md; all of them say
 # that everyone must update before an event uses 2 raids
 readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
@@ -918,6 +1122,21 @@ check('Raidek száma' in readme.split('KÉZI TESZTEK')[0] and 'Beosztva: B raid'
 check('A1, A2, B1, B2' in manual and 'Roster (x/20)' in manual, 'README.txt has no manual test of 2 raids')
 md = (root / 'README.md').read_text(encoding='utf-8')
 check('Két raid egy eseményen' in md and '0.12.11-re frissített' in md, 'README.md does not describe 2 raids')
+# 0.14.2 (#61): the docs describe leaving the roster, and no longer say signups never change it
+desc = readme.split('KÉZI TESZTEK')[0]
+entry = re.search(r'^0\.14\.2:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in toc_version.split('.')) >= (0, 14, 2) and entry and 'Lejelentkezett' in entry.group(0),
+      f'README.txt has no 0.14.2 changelog entry for leaving the roster (version {toc_version})')
+check('Lejelentkezés (0.14.2)' in desc and 'Lejelentkezett' in desc and 'újra jelentkezik' in desc,
+      'README.txt\'s Roster description does not describe leaving the roster')
+check('a jelentkezést sem módosítja' not in readme and 'a rosterbe nem kerül senki magától' not in readme,
+      'README.txt still says signups never change the roster')
+check('Lejelentkezés a rosterről (0.14.2' in manual and '880 x 680' in manual.split('Lejelentkezés a rosterről')[1][:2500],
+      'README.txt has no manual test of leaving the roster')
+check('Lejelentkezés a rosterről (0.14.2)' in md and 'Lejelentkezett' in md, 'README.md does not describe leaving the roster')
+code = (ADDON / 'RaidRoster.lua').read_text(encoding='utf-8')
+check('R.LeftAfter' in code.split('local ADDON_NAME')[0],
+      'RaidRoster.lua\'s header does not say that leaving takes a member off the roster')
 
 if failures:
     print('FAIL:')
@@ -937,4 +1156,7 @@ print(f'PASS: an officer\'s roster reaches the guild, a member\'s (or a malforme
       'Enter without a highlight adds as before, Escape, empty text, focus loss and a closed event close the list; '
       '0.12.11: 10 x 2 offers A1-B2 (20 x 2 A1-B4), saves teams 3-4, refuses a sixth in a team, heads the A and B '
       'raid, titles "Roster (x/20)", the bar and news say "B raid · 1. csapat", A1 -> B1 is raidrostermove; 1 raid '
-      'as before')
+      'as before; 0.14.2: a player who withdraws, declines or is set to Nem jön after the roster\'s save drops out of '
+      'their team on every client without a save (not counted, no Beosztva or news, listed under Lejelentkezett), '
+      'signed up again is an unplaced candidate, placed and saved counts again, the officer\'s save leaves the others '
+      'out of the record; no signup: unaffected; an older client\'s Withdrawn counts by its ts')

@@ -36,6 +36,9 @@ corner, let go it saves the size and turns bronze again. The stub textures remem
 raid, the day's raids under it by start, keeping their date, selection, Beosztva / Tartalék and "+1"; headings and rows
 stacked without overlap, as many raids as fit above the sync line (at most 9) at 920 x 740, 880 x 680 and 1600 x 1100
 (letting go of the resize grip fills the list again), "+ még N esemény" counting the rest; none under Korábbi raidek.
+0.14.2 (#61): the 10 x 2 and 20 x 2 rosters have players who left after the save (2 and 4): the Lejelentkezett block
+over the teams on the Roster tab and the Roster main tab, swept with the rest at 920 x 740 and 880 x 680 (officer and
+member), inside its grid and above the A raid's heading.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
 """
 from pathlib import Path
@@ -670,6 +673,26 @@ for eid_, members in ((two.id, TEAM), (two20.id, dict(TEAM, Gm='TANK:8', Tiszt='
     rec, errs = gm.g.Try(gm.ns.RaidRoster.Save, eid_, to_lua(gm.lua, members), None)
     check(rec is not None, f'the roster of 2 raids was not saved: {errs and dict(errs.items())}')
 net.run(10)
+# 0.14.2 (#61): rostered players who left after the save (signed up, then Visszavonta / Nem jön): the Lejelentkezett
+# block over the teams, on the Roster tab and the Roster main tab (the long "B raid · 2. csapat · Visszavonta" too)
+LEFT = {two.id: [('Windchaser Higgsbozon', 'Withdrawn'), ('Lazarus', 'Declined')],
+        two20.id: [('Windchaser Higgsbozon', 'Withdrawn'), ('Lazarus', 'Declined'), ('Burnout Lexo', 'Declined'),
+                   ('Ferimihaly Pecás', 'Withdrawn')]}
+for eid_, who_left in LEFT.items():
+    for name, _ in who_left:
+        role = TEAM[name].split(':')[0]
+        gm.g.Try(gm.ns.RaidSignups.SubmitFor, eid_, name, 'Attending', role, '', None)
+net.run(5)
+for eid_, who_left in LEFT.items():
+    for name, status in who_left:
+        rec, errs = gm.g.Try(gm.ns.RaidSignups.SubmitFor, eid_, name, status, None, None, None)
+        check(rec is not None, f'{name} could not leave: {errs and dict(errs.items())}')
+net.run(10)
+for c in (gm, tag):
+    for eid_, who_left in LEFT.items():
+        rec = c.ns.Raid.Get('roster', eid_)
+        check(sorted(m.name for m in c.ns.RaidRoster.Left(rec).values()) == sorted(n for n, _ in who_left),
+              f'{c.name}: Lejelentkezett lists {[m.name for m in c.ns.RaidRoster.Left(rec).values()]}')
 for c, who in ((gm, 'officer'), (tag, 'member')):
     for tab in ('overview', 'roster', 'buffs'):
         c.open_event(two.id, tab)
@@ -678,6 +701,16 @@ for c, who in ((gm, 'officer'), (tag, 'member')):
     c.sweep(f'{who}, 10 x 2, main tab roster')
     c.open_event(two20.id, 'roster')
     c.sweep(f'{who}, 20 x 2, roster tab')
+    left = c.window().eventPanels.roster.grid.left
+    check(shown(left) and len([r for r in left.rows.values() if shown(r)]) == 4,
+          f'{who}: the 20 x 2 Roster tab does not show the 4 who left under Lejelentkezett')
+    c.open_event(two.id)
+    c.click('KodoTimesRaidMainTab_roster')
+    left = c.window().mainPanels.roster.grid.left
+    rows_ = [(r.name.__text, r.info.__text) for r in left.rows.values() if shown(r)]
+    check(shown(left) and rows_ == [('Lazarus', 'B raid · 1. csapat · Nem jön'),
+                                    ('Windchaser Higgsbozon', 'B raid · 2. csapat · Visszavonta')],
+          f'{who}: the Roster main tab of 10 x 2 lists {rows_}')
 c = gm.open_event(two.id)
 check(f.header.size.__text == '10 fő × 2', f'the header says {f.header.size.__text!r}')
 box = f.eventPanels.overview.buffs
@@ -1009,6 +1042,17 @@ for c, who in ((gm, 'officer'), (tag, 'member')):
         c.sweep(f'{who}, 880 x 680, 10 x 2, {tab} tab')
     c.open_event(two20.id, 'roster')
     c.sweep(f'{who}, 880 x 680, 20 x 2, roster tab')
+    # 0.14.2: the Lejelentkezett block, swept on its own too: inside the grid, clear of the teams under it
+    grid_ = c.window().eventPanels.roster.grid
+    check(shown(grid_.left) and inside(c.box(grid_.left), c.box(grid_)) and c.box(grid_.left)[1] >= c.box(grid_.heads[1])[3],
+          f'{who}, 880 x 680: the Lejelentkezett block {c.box(grid_.left)} is not inside the grid {c.box(grid_)} over the A raid')
+    c.sweep(f'{who}, 880 x 680, 20 x 2, Lejelentkezett', grid_.left)
+    c.open_event(two20.id)
+    c.click('KodoTimesRaidMainTab_roster')
+    c.sweep(f'{who}, 880 x 680, 20 x 2, main tab roster')
+    mgrid = c.window().mainPanels.roster.grid
+    check(shown(mgrid.left) and inside(c.box(mgrid.left), c.box(mgrid)),
+          f'{who}, 880 x 680: the main tab\'s Lejelentkezett block {c.box(mgrid.left)} is not inside its grid {c.box(mgrid)}')
 
 # ---------------------------------------------------------------------------------------------------------------
 # 0.14.1 (#60): Közelgő raidek grouped by day. A heading ("Szerda, dec. 16.") before each day's first raid, the day's
@@ -1154,4 +1198,5 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       'on Infó / Taktika and the Taktikák tab, at both sizes; Onyxia\'s tactic without a boss row; 0.14.1: Közelgő raidek '
       'grouped by day ("Szerda, dec. 16." before each day, its raids by start, rows keeping their date, selection, '
       'Beosztva / Tartalék / +1), as many as fit above the sync line at 920 x 740, 880 x 680 and 1600 x 1100 with '
-      '"+ még N esemény" for the rest, no day heading under Korábbi raidek')
+      '"+ még N esemény" for the rest, no day heading under Korábbi raidek; 0.14.2: the Lejelentkezett block on the '
+      'Roster tab and the Roster main tab fits (no overlap, inside its grid) at 920 x 740 and 880 x 680')
