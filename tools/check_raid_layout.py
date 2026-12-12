@@ -36,7 +36,7 @@ corner, let go it saves the size and turns bronze again. The stub textures remem
 raid, the day's raids under it by start, keeping their date, selection, Beosztva / Tartalék and "+1"; headings and rows
 stacked without overlap, as many raids as fit above the sync line (at most 9) at 920 x 740, 880 x 680 and 1600 x 1100
 (letting go of the resize grip fills the list again), "+ még N esemény" counting the rest; none under Korábbi raidek.
-0.14.2 (#61): the 10 x 2 and 20 x 2 rosters have players who left after the save (2 and 4): the Lejelentkezett block
+0.15.1 (#61): the 10 x 2 and 20 x 2 rosters have players who left after the save (2 and 4): the Lejelentkezett block
 over the teams on the Roster tab and the Roster main tab, swept with the rest at 920 x 740 and 880 x 680 (officer and
 member), inside its grid and above the A raid's heading.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
@@ -673,7 +673,7 @@ for eid_, members in ((two.id, TEAM), (two20.id, dict(TEAM, Gm='TANK:8', Tiszt='
     rec, errs = gm.g.Try(gm.ns.RaidRoster.Save, eid_, to_lua(gm.lua, members), None)
     check(rec is not None, f'the roster of 2 raids was not saved: {errs and dict(errs.items())}')
 net.run(10)
-# 0.14.2 (#61): rostered players who left after the save (signed up, then Visszavonta / Nem jön): the Lejelentkezett
+# 0.15.1 (#61): rostered players who left after the save (signed up, then Visszavonta / Nem jön): the Lejelentkezett
 # block over the teams, on the Roster tab and the Roster main tab (the long "B raid · 2. csapat · Visszavonta" too)
 LEFT = {two.id: [('Windchaser Higgsbozon', 'Withdrawn'), ('Lazarus', 'Declined')],
         two20.id: [('Windchaser Higgsbozon', 'Withdrawn'), ('Lazarus', 'Declined'), ('Burnout Lexo', 'Declined'),
@@ -1013,6 +1013,49 @@ def form_and_buffs(c, narrow, rows):
 
 form_and_buffs(gm, False, 13)
 
+# 0.15.0: an Arathi Basin event (15 players, a battleground) with Gyógyító / DPS signups and a roster: Áttekintés
+# (no Tank cell, no Raid buff lefedettség: Raid infó as wide as Roster állapot), Jelentkezők (no Tank in the summary or
+# the add panel), Roster (3 teams, no Tank button); and the form with BG picked (no Raidek száma, no Tank box)
+# (first in Közelgő raidek: the smallest window lists fewer rows)
+ab_ev = gm.event(name='AB premade', raid='ab', size=15, targets={'tank': 0, 'healer': 4, 'melee': 6, 'ranged': 5},
+              start=START - 1200, invite=START - 1500)
+for name, role, note, spec in SIGNUPS:
+    if role != 'TANK':
+        rec, errs = gm.g.Try(gm.ns.RaidSignups.SubmitFor, ab_ev.id, name, 'Attending', role, note, spec)
+        check(rec is not None, f'the Arathi Basin signup of {name} was not saved: {errs and dict(errs.items())}')
+rec, errs = gm.g.Try(gm.ns.RaidRoster.Save, ab_ev.id, to_lua(gm.lua, {'Aravir Unkas': 'HEALER:1', 'Burnout Lexo': 'DPS:1',
+                                                                  'Lazarus': 'HEALER:2', 'Suku': 'HEALER:3',
+                                                                  'Dragu Zakhaar': 'DPS:3', 'Tag': 'DPS:0'}), None)
+check(rec is not None, f'the Arathi Basin roster was not saved: {errs and dict(errs.items())}')
+net.run(10)
+BG_TABS = ('overview', 'signups', 'roster')
+
+
+def sweep_bg(size):
+    for c, who in ((gm, 'officer'), (tag, 'member')):
+        for tab in BG_TABS:
+            c.open_event(ab_ev.id, tab)
+            c.sweep(f'{who}, {size}, Arathi Basin, {tab} tab')
+        ov = c.window().eventPanels.overview
+        check(not shown(c.g.KodoTimesRaidEventTab_buffs) and not shown(ov.buffs) and not shown(ov.roster.cells.tank)
+              and c.box(ov.info)[0] == c.box(ov.roster)[0] and c.box(ov.info)[2] == c.box(ov.roster)[2],
+              f'{who}, {size}: the Arathi Basin Áttekintés shows Buffok, the buff block or a Tank cell, or Raid infó is '
+              f'not as wide as Roster állapot ({c.box(ov.info)}, {c.box(ov.roster)})')
+        tabs = [c.box(c.g['KodoTimesRaidEventTab_' + t]) for t in ('overview', 'signups', 'roster', 'info')]
+        check(all(a[2] < b[0] for a, b in zip(tabs, tabs[1:])) and tabs[-1][2] <= c.box(c.window().eventTabBar)[2],
+              f'{who}, {size}: the Arathi Basin event tabs are not laid out in a row within their bar: {tabs}')
+    gm.click('KodoTimesRaidNew')
+    gm.click('KodoTimesRaidFormKind_bg')
+    gm.click('KodoTimesRaidFormRaid_ab')
+    check(not shown(gm.g.KodoTimesRaidFormRaids) and not shown(gm.g.KodoTimesRaidFormTarget_tank)
+          and [b for b in ('wsg', 'ab', 'darkspear', 'barrow', 'hyjal', 'onyxia') if shown(gm.g['KodoTimesRaidFormRaid_' + b])]
+          == ['wsg', 'ab', 'darkspear'], f'{size}: the form with BG shows Raidek száma, the Tank box or a raid')
+    gm.sweep(f'officer, {size}, the event form with BG (Arathi Basin)')
+    gm.click('KodoTimesRaidFormCancel')
+
+
+sweep_bg('920 x 740')
+
 # the smallest window, 880 x 680: as WoW does on a resize, every OnSizeChanged runs; then the same sweeps
 for c in (gm, tag):
     w = c.window()
@@ -1042,7 +1085,7 @@ for c, who in ((gm, 'officer'), (tag, 'member')):
         c.sweep(f'{who}, 880 x 680, 10 x 2, {tab} tab')
     c.open_event(two20.id, 'roster')
     c.sweep(f'{who}, 880 x 680, 20 x 2, roster tab')
-    # 0.14.2: the Lejelentkezett block, swept on its own too: inside the grid, clear of the teams under it
+    # 0.15.1: the Lejelentkezett block, swept on its own too: inside the grid, clear of the teams under it
     grid_ = c.window().eventPanels.roster.grid
     check(shown(grid_.left) and inside(c.box(grid_.left), c.box(grid_)) and c.box(grid_.left)[1] >= c.box(grid_.heads[1])[3],
           f'{who}, 880 x 680: the Lejelentkezett block {c.box(grid_.left)} is not inside the grid {c.box(grid_)} over the A raid')
@@ -1053,6 +1096,7 @@ for c, who in ((gm, 'officer'), (tag, 'member')):
     mgrid = c.window().mainPanels.roster.grid
     check(shown(mgrid.left) and inside(c.box(mgrid.left), c.box(mgrid)),
           f'{who}, 880 x 680: the main tab\'s Lejelentkezett block {c.box(mgrid.left)} is not inside its grid {c.box(mgrid)}')
+sweep_bg('880 x 680')
 
 # ---------------------------------------------------------------------------------------------------------------
 # 0.14.1 (#60): Közelgő raidek grouped by day. A heading ("Szerda, dec. 16.") before each day's first raid, the day's
@@ -1198,5 +1242,7 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       'on Infó / Taktika and the Taktikák tab, at both sizes; Onyxia\'s tactic without a boss row; 0.14.1: Közelgő raidek '
       'grouped by day ("Szerda, dec. 16." before each day, its raids by start, rows keeping their date, selection, '
       'Beosztva / Tartalék / +1), as many as fit above the sync line at 920 x 740, 880 x 680 and 1600 x 1100 with '
-      '"+ még N esemény" for the rest, no day heading under Korábbi raidek; 0.14.2: the Lejelentkezett block on the '
+      '"+ még N esemény" for the rest, no day heading under Korábbi raidek; '
+      '0.15.0: an Arathi Basin event\'s Áttekintés (no Tank cell, no buff block, Raid infó full width), Jelentkezők and '
+      'Roster (3 teams, no Tank) and the form with BG picked, at both sizes; 0.15.1: the Lejelentkezett block on the '
       'Roster tab and the Roster main tab fits (no overlap, inside its grid) at 920 x 740 and 880 x 680')

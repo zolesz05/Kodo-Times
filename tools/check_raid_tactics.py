@@ -421,6 +421,34 @@ none, image, texts, _ = view_state(mp.view)
 check(not none and image.endswith('onyxia_map') and all(p in texts for p in PHASES), 'Taktikák: Onyxia is not shown')
 check(not mp.view.bossRow.__shown and not tag.shown('KodoTimesRaidTacticsMainBoss1'), 'Taktikák: Onyxia shows the boss row')
 
+# 0.15.0: a battleground event (Warsong Gulch): Bossok greyed out, Infó / Taktika says "Még nincs taktika"; the
+# Taktikák main tab still lists only the three raids (Onyxia when the selected event is a battleground)
+wsg = gm.event(raid='wsg', size=10, name='WSG', start=START + 3 * 86400, deadline=START + 3 * 86400 - 3600,
+               targets={'tank': 0, 'healer': 3, 'melee': 4, 'ranged': 3})
+check(wsg is not None, 'the Warsong Gulch event was not saved')
+net.run(3)
+tag.open_event(wsg.id)
+b = tag.g.KodoTimesRaidBosses
+check(b.__enabled is False and b.__alpha < 1, f'Warsong Gulch: Bossok is {b.label.__text!r}, enabled {b.__enabled}')
+tag.click('KodoTimesRaidTacticsOpen')
+info = tag.window().eventPanels.info
+none, image, texts, needs = view_state(info.view)
+check(info.__shown and none and info.view.none.__text == 'Még nincs taktika' and image is None and texts == [],
+      f'Warsong Gulch: Infó / Taktika shows {none}, {image}, {texts}')
+check(info.head.__text == 'Warsong Gulch · The Barrens · 10 fő', f'the Warsong Gulch tab heads {info.head.__text!r}')
+fresh = Client('Tag', 4, 9, 'WARRIOR')
+fresh_net = Guild(gm, fresh)
+fresh.ns.RaidSync.Resync()
+fresh_net.run(20)
+fresh.open_event(wsg.id)
+fresh.click('KodoTimesRaidMainTab_tactics')
+fp = fresh.window().mainPanels.tactics
+buttons = sorted(k for k in fp.buttons.keys())
+check(buttons == ['barrow', 'hyjal', 'onyxia'] and fresh.g.KodoTimesRaidTacticsRaid_wsg is None
+      and fresh.g.KodoTimesRaidTacticsRaid_ab is None and fresh.g.KodoTimesRaidTacticsRaid_darkspear is None,
+      f'the Taktikák tab lists {buttons}')
+check(fp.raid == 'onyxia' and not fp.view.none.__shown, f'Taktikák on a selected battleground event shows {fp.raid!r}')
+
 # the files: Theme.lua pieces only; the sketch through ns.Img
 for name in ('RaidRoster.lua', 'RaidBuffs.lua', 'RaidTactics.lua'):
     code = '\n'.join(line.split('--')[0] for line in (ADDON / name).read_text(encoding='utf-8').splitlines())

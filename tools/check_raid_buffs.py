@@ -7,7 +7,7 @@ reserve; a member without a signup by the guild roster's class). A buff nobody g
 "Valószínű", and Leader of the Pack comes only from a druid with the DPS role. Paladin blessings are not listed for a
 Horde guild that has no paladin. 0.12.11: on an event of 2 raids with a roster the Buffok tab and the block show
 the A raid's and the B raid's coverage apart; without a roster they stay one list from the signups.
-0.14.2: a rostered player who withdraws or declines after the roster's save gives no buff (signed up again, unplaced,
+0.15.1: a rostered player who withdraws or declines after the roster's save gives no buff (signed up again, unplaced,
 neither); one on the roster without a signup still does.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_buffs.py
@@ -436,7 +436,7 @@ gm.open_event(eid, 'buffs')
 check(not [i for i in tab_items(gm) if i[1] == ''] and not gm.ns.RaidBuffs.Split(gm.ns.Raid.Get('event', eid)),
       'an event of 1 raid with a roster shows raid sections')
 
-# 0.14.2 (#61): a rostered player who withdraws or says Nem jön after the roster's save gives no buff any more, on
+# 0.15.1 (#61): a rostered player who withdraws or says Nem jön after the roster's save gives no buff any more, on
 # every client and without a new save; signed up again (unplaced) still none. One put on without a signup still counts.
 lev = gm.event(raid='onyxia', size=40, name='Lelépők', start=START + 2 * 86400, deadline=START + 2 * 86400 - 3600,
                targets={'tank': 4, 'healer': 8, 'melee': 14, 'ranged': 14})
@@ -472,6 +472,29 @@ code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidBuffs.lua').read_
 for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture('):
     check(banned not in code, f'RaidBuffs.lua uses {banned}')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.15.0: a battleground event (Arathi Basin) with signups: no Buffok tab and no Raid buff lefedettség block (Raid infó
+# takes the width); a raid event opened after it has both again
+ab = gm.event(raid='ab', size=15, name='AB', start=START + 86400, deadline=START + 86400 - 3600,
+              targets={'tank': 0, 'healer': 4, 'melee': 6, 'ranged': 5})
+check(ab is not None, 'the Arathi Basin event was not saved')
+net.run(3)
+mage.ns.RaidSignups.Submit(ab.id, 'Attending', 'DPS', '')
+shaman.ns.RaidSignups.Submit(ab.id, 'Attending', 'HEALER', '')
+net.run(5)
+for c in (gm, mage):
+    ov = c.open_event(ab.id)
+    check(not c.g.KodoTimesRaidEventTab_buffs.__shown and not ov.buffs.__shown and ov.info.__shown,
+          f'{c.name}: the Arathi Basin event shows the Buffok tab or the Raid buff lefedettség block')
+    c.click('KodoTimesRaidEventTab_buffs')   # the hidden tab cannot be reached: Áttekintés stays
+    f = c.window()
+    check(ov.__shown and (f.eventPanels.buffs is None or not f.eventPanels.buffs.__shown),
+          f'{c.name}: the Buffok panel opened on a battleground event')
+    ov = c.open_event(eid)
+    check(c.g.KodoTimesRaidEventTab_buffs.__shown and ov.buffs.__shown, f'{c.name}: the raid event lost Buffok')
+    c.open_event(eid, 'buffs')
+    check(c.window().eventPanels.buffs.__shown, f'{c.name}: Buffok does not open on the raid event')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -481,5 +504,5 @@ print('PASS: Buffok and Raid buff lefedettség from the Jön / Talán signups wi
       'roster\'s teams with one (the reserve left out, a member without a signup by the guild roster\'s class); missing '
       'buffs Hiányzik, talent buffs Valószínű, Leader of the Pack only from a DPS druid; no blessings for a Horde guild '
       'without a paladin; Hungarian; 0.12.11: an event of 2 raids with a roster shows the A and the B raid apart (a buff '
-      'given only in A is Megvan there, Hiányzik in B), without a roster one list from the signups; 0.14.2: a player who '
+      'given only in A is Megvan there, Hiányzik in B), without a roster one list from the signups; 0.15.1: a player who '
       'left after the roster\'s save (Withdrawn or Declined, signed up again too) gives no buff')

@@ -73,7 +73,7 @@ function B.Sources(ev, raid)
     local rec = RR and RR.Get(ev.id)
     if rec then
         local d = type(ev.data) == "table" and ev.data or {}
-        -- 0.14.2: not those who left after the roster's save (RaidRoster.lua's R.Current)
+        -- 0.15.1: not those who left after the roster's save (RaidRoster.lua's R.Current)
         for _, m in ipairs(RR.Members(RR.Current(rec))) do
             local inRaid = not raid or Raid.RaidCount(d) ~= 2 or RR.TeamPlace(m.team, d.size, d.raids) == raid
             if m.team > 0 and inRaid then
@@ -185,6 +185,8 @@ end
 
 local function ShowBlock(panel, ev)
     local box = panel.buffs
+    -- 0.15.0: a battleground event has no raid buffs: RaidUI hides the block, nothing to count
+    if Raid.IsBG(ev.data) then return end
     if B.Split(ev) then
         -- 0.12.11: the A raid's counts and icons, then the B raid's under them
         local a, b = B.Coverage(ev, "A"), B.Coverage(ev, "B")
@@ -328,5 +330,6 @@ local function ShowTab(panel, ev)
     list:Draw()
 end
 
+-- 0.15.0: not on a battleground event (no raid buffs there)
 UI.RegisterTab("event", { id = "buffs", label = L.tab, order = 40, icon = UI.ICONS.buffs, build = BuildTab,
-    show = ShowTab })
+    show = ShowTab, visible = function(ev) return not Raid.IsBG(ev.data) end })

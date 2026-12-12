@@ -1,4 +1,4 @@
-Kodo Times 0.14.2 - WoW Forever (Interface 16001)
+Kodo Times 0.15.1 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -96,6 +96,17 @@ RAID MANAGEMENT (0.11.0)
     Befejezés (befejezettnek jelölés). A lemondott és a befejezett esemény a Korábbi raidek közé kerül.
     Katalógus: Barrow Deeps (10), Hyjal Summit (20), Onyxia's Lair (40); a méret (10 / 20 / 40) kiválasztása betölti az
     alap role-célokat (tank / gyógyító / közelharci / távolsági: 10 fő 2/3/2/3, 20 fő 2/4/7/7, 40 fő 4/8/14/14).
+    Battleground (0.15.0): az űrlap bal oszlopában a Raid / BG kapcsoló. BG-n a három gomb Warsong Gulch (10),
+    Arathi Basin (15) és Darkspear Islands (15); Alterac Valley szándékosan nincs. A battleground kiválasztása beállítja
+    a méretet ("15 fő" felirat a méretgombok helyén) és a saját role-céljait (WSG 0/3/4/3, AB és Darkspear 0/4/6/5);
+    a Raidek száma és a Tank cél nem látszik (a Tank cél mindig 0, egy csapat). A jelentkezés, a beosztás és a
+    beosztás hír ugyanúgy megy, mint a raidnél, csak 60-as karakterrel, és csak Gyógyító vagy DPS szereppel: a
+    szerepválasztóban, az officer felvevő dobozában és a Roster fül szerepgombjai között nincs Tank, a guildtől érkező
+    Tank jelentkezést minden kliens eldobja, a Roster állapotban és a role-összesítőben nincs Tank cella. A
+    battleground eseménynél nincs Buffok fül és Raid buff lefedettség doboz (a Raid infó kitölti a szélességet), a
+    Bossok gomb szürke, az Infó / Taktika "Még nincs taktika"; a Taktikák fő fül továbbra is csak a három raidet
+    listázza. Ha egy jelentkezőkkel rendelkező raid eseményt battleground eseménnyé szerkesztenek, a meglévő Tank
+    jelentkezések szürkén maradnak, és nem számítanak bele semmibe. A régebbi verzió a battleground eseményt nem látja.
     Az űrlapon a Kezdés és a Határidő alatt a Várható vége és az Invite időpont (0.11.3, ÉÉÉÉ.HH.NN ÓÓ:PP); új
     eseménynél magától a kezdés + 3 óra és a kezdés - 15 perc (a kezdést átírva követi, amíg kézzel át nem írod),
     szerkesztéskor az esemény sajátja. A várható vége a kezdés után, az invite legkésőbb a kezdéskor lehet. Az
@@ -164,9 +175,9 @@ RAID MANAGEMENT (0.11.0)
     a Mentés gombbal megy el a guildnek (Elvetés: vissza a mentetthez). Másnak a fül csak olvasható. A tag szerzőjű
     rostert minden kliens eldobja, a vázlat rosterét csak az officerek látják. A roster csak tájékoztató: a játékbeli
     raidcsoportot nem állítja.
-    Lejelentkezés (0.14.2): ha egy beosztott (csapatban vagy tartalékban lévő) játékos a roster mentése után
+    Lejelentkezés (0.15.1): ha egy beosztott (csapatban vagy tartalékban lévő) játékos a roster mentése után
     Visszavonom-ot vagy Nem jövök-et nyom, vagy egy officer a Jelentkezők fülön "Nem jön"-re állítja, minden
-    0.14.2-es kliensen azonnal lekerül a csapatából, új roster-mentés nélkül. Nem számít bele a Roster állapotba, a
+    0.15.1-es kliensen azonnal lekerül a csapatából, új roster-mentés nélkül. Nem számít bele a Roster állapotba, a
     "Roster (x/méret)" címbe, a Roster fő fül létszámába és a buffokba; nála nincs "Beosztva" jelvény, felirat és
     "RAIDBEOSZTÁS" hír sem (a lejelentkezésről nincs új felugró hír vagy chatsor, az officer a megszokott "+1"-et
     látja). A Roster fülön és a Roster fő fülön, a csapatok fölött "Lejelentkezett" blokk listázza mindenkinek: név,
@@ -175,7 +186,7 @@ RAID MANAGEMENT (0.11.0)
     beoszthatja, és Mentés után újra beosztottként számít. Az officer következő Mentése (a Mentés ilyenkor
     változtatás nélkül is aktív) a lejelentkezetteket a mentett rosterből is kiveszi, és a blokk kiürül. Akit
     jelentkezés nélkül vettek fel a rosterre, arra ez nem vonatkozik. A régebbi verzió ezt nem tudja: ott a
-    lejelentkezett a csapatában látszik, amíg egy 0.14.2-es officer nem ment.
+    lejelentkezett a csapatában látszik, amíg egy 0.15.1-es officer nem ment.
   - Beosztás hír (0.12.0): ha egy közelgő, publikált raidnél bekerülsz egy csapatba, csapatot váltasz, tartalékba
     kerülsz vagy kikerülsz, "RAIDBEOSZTÁS" felugró hír jön (változatonként egyszer; múltbeli raidnél, vázlatnál, a
     Kodo Times kikapcsolva vagy a "Raid-beosztás" kapcsoló kikapcsolva nem). A Közelgő raidek során "Beosztva" (vagy
@@ -349,7 +360,7 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        fülön a Barrow Deeps gombbal ugyanez, Onyxiára váltva a bosssor eltűnik.
     6. Az ablakot a legkisebbre (0.12.1 óta 880x680) húzva az Áttekintés blokkjai nem lógnak egymásba vagy ki az
        ablakból (ami nem fér el, levágódik).
-  Lejelentkezés a rosterről (0.14.2; GM és két Member, mindhárom 0.14.2):
+  Lejelentkezés a rosterről (0.15.1; GM és két Member, mindhárom 0.15.1):
     1. GM: egy publikált eseményen mindkét Member jelentkezik (Jön), a GM a Roster fülön beosztja őket (pl. 1. csapat)
        és egy jelentkezés nélküli guildtagot is, Mentés. A fül címe "Roster (3/méret)".
     2. Az 1. Member Visszavonom-ot nyom: pár mp-en belül a GM-nél és a 2. Membernél is eltűnik az 1. csapatból (új
@@ -387,6 +398,21 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        raidben lévő mage Arcane Intellectje az A-ban Megvan, a B-ben Hiányzik.
     6. Egy 20 fős esemény 2 raiddel: a Roster fülön A1-A4 és B1-B4 gomb, a Tartalék és a Mentés is elfér, a fül címe
        "Roster (x/40)". Egy 10 fős, 1 raides eseményen minden a régi: 1, 2 gomb, nincs A / B fejléc.
+  Battleground esemény (0.15.0; GM és egy Member két gépen, mindkettőn 0.15.0, plusz egy 59-es karakter):
+    1. GM: Új raid esemény: a bal oszlopban Raid / BG kapcsoló, a Raid az aktív, a három raid gombja látszik. BG-re
+       kattintva Warsong Gulch, Arathi Basin és Darkspear Islands látszik, Alterac Valley nincs.
+    2. Arathi Basin: a méretgombok helyén "15 fő", a role-célok Gyógyító 4, Közelharci 6, Távolsági 5, Tank doboz és
+       Raidek száma nincs; az összesen sor "összesen: 15 / 15 fő". Warsong Gulch-ra váltva "10 fő" és 3 / 4 / 3.
+       A legkisebb (880 x 680) ablakban semmi nem lóg ki és nem takar mást.
+    3. Publikálás (Warsong Gulch): a fejlécben "10 fő", az Áttekintésen Gyógyító és DPS cella (Tank nincs), nincs
+       Raid buff lefedettség doboz, a Raid infó széles, a Bossok gomb szürke; a fülek között nincs Buffok.
+    4. Member: belépés után 15 mp-en belül a Közelgő raidek listájában ott a Warsong Gulch esemény. A Szerep listában
+       csak Gyógyító és DPS van; Jelentkezem: a GM-nél megjelenik. Az 59-es karakternél a sáv szürke, és kiírja: "Csak
+       60-as karakter jelentkezhet."
+    5. GM: Jelentkezők fül: a role-összesítőben és a Jelentkezés dobozban nincs Tank. Roster fül egy Arathi Basin
+       eseményen: 3 csapat és Tartalék, a szerepgombok Gyógyító és DPS, a fül címe "Roster (x/15)".
+    6. Szerkesztés: a BG kapcsoló aktív, a battleground kijelölve; Raid-re váltva a három raid látszik, kijelölés
+       nélkül. Egy raid esemény (10 / 20 / 40, 1 vagy 2 raid) ugyanúgy működik, mint eddig (Tank, Buffok, taktika).
   Ikonok (0.12.1; a látványterv mellé téve):
     1. /kodo raid: a fejléc bal szélén vörös zászló, mellette a kodo-portré bronz gyűrűben, a "Kodo Times" cím; jobbra a
        négy fő fül, mindegyiken ikon a felirat fölött, mellettük a második zászló. Sehol nincs zöld "hiányzó
@@ -682,12 +708,19 @@ TUDNIVALÓK
         ablak méretétől függően; eddig sok raidnél a lista a szinkron sorára lógott), a többit a "+ még N esemény" sor
         számolja; az ablak átméretezése után a lista újra kitöltődik. A Korábbi raidek lista napfejléc nélkül, ugyanígy
         fér el. Semmi nem szinkronizálódik másképp.
-0.14.2: Aki a roster mentése után visszavonja a jelentkezését vagy "Nem jön"-t mond (vagy az officer állítja "Nem
-        jön"-re), minden 0.14.2-es kliensen azonnal lekerül a csapatából, új roster-mentés nélkül: nem számít bele a
+0.15.0: Battleground események: az esemény űrlapján Raid / BG kapcsoló; BG-n Warsong Gulch (10), Arathi Basin (15)
+        és Darkspear Islands (15) hirdethető (Alterac Valley nem). A méret és a role-célok a battlegroundé (Tank 0,
+        Raidek száma nincs). Jelentkezni csak 60-as karakterrel, Gyógyító vagy DPS szereppel lehet (a guildtől jövő
+        Tank jelentkezést minden kliens eldobja); a Roster fülön 3 csapat (15 fő), Tank szerepgomb nincs. Battleground
+        eseménynél nincs Buffok fül és buff-lefedettség doboz, a Bossok gomb szürke; a Taktikák fül marad a három
+        raidé. A battleground események és a jelentkezések csak a 0.15.0-s és újabb verzión látszanak: a régebbi
+        verzió eldobja őket, ezért aki battleground eseményt akar látni vagy szerkeszteni, frissítsen.
+0.15.1: Aki a roster mentése után visszavonja a jelentkezését vagy "Nem jön"-t mond (vagy az officer állítja "Nem
+        jön"-re), minden 0.15.1-es kliensen azonnal lekerül a csapatából, új roster-mentés nélkül: nem számít bele a
         Roster állapotba, a "Roster (x/méret)" címbe, a Roster fő fül létszámába és a buffokba, nincs "Beosztva"
         jelvénye, felirata és "RAIDBEOSZTÁS" híre. A Roster fülön és a Roster fő fülön mindenkinek látható
         "Lejelentkezett" blokk listázza (név, korábbi hely, "Visszavonta" / "Nem jön"). Újrajelentkezve a be nem
         osztott jelentkezők közé kerül, nem a régi helyére; az officer következő Mentése a mentett rosterből is
         kiveszi. A jelentkezés új, nem kötelező mezőt kap (mikor jelentkezett le utoljára), a régebbi verzió is
-        elfogadja; a régebbi verzió viszont a lejelentkezettet a csapatában mutatja, amíg egy 0.14.2-es officer nem
+        elfogadja; a régebbi verzió viszont a lejelentkezettet a csapatában mutatja, amíg egy 0.15.1-es officer nem
         ment. Új felugró hír vagy chatsor nincs, a "+1" a régi.

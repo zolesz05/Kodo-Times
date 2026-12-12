@@ -19,7 +19,7 @@
 -- event's row, "Jelentkezők (N) · +2" on the tab): kept per character in KodoTimesChar.raidSignupsSeen, nothing synced.
 -- 0.12.8: the Jelentkezők tab as in the design: icons in the role summary (spread evenly, separators) and in the list
 -- (its header, the class before the name, the role, a check mark before "Jön", striped rows), the add panel titled.
--- 0.14.2: data.leftAt (optional, server time) is when the player last left: set when a save makes the status Withdrawn
+-- 0.15.1: data.leftAt (optional, server time) is when the player last left: set when a save makes the status Withdrawn
 -- or Declined from another one, then carried over on every later save (back to Attending too). RaidRoster.lua drops a
 -- roster member whose leftAt is later than the roster's save, so they come back unassigned if they sign up again.
 local ADDON_NAME, ns = ...
@@ -125,13 +125,14 @@ local L = {
     lowLevel = "Csak 60-as karakter jelentkezhet.",   -- 0.12.5
     noSpec = "Spec: –", badSpec = "Ez a spec nem ehhez a classhoz tartozik.",   -- 0.12.6
     unread = " · +%d",                                  -- 0.12.7: after the tab's title
+    noTank = "Battlegroundra csak Gyógyító vagy DPS jelentkezhet.",   -- 0.15.0
 }
 S.L = L
 
 local ROLE_SET, STATUS_SET, ROLE_ORDER, STATUS_ORDER = {}, {}, {}, {}
 for i, r in ipairs(S.ROLES) do ROLE_SET[r], ROLE_ORDER[r] = true, i end
 for i, s in ipairs(S.STATUSES) do STATUS_SET[s], STATUS_ORDER[s] = true, i end
--- 0.14.2: the statuses that take a player off the roster (RaidRoster.lua's R.LeftAfter)
+-- 0.15.1: the statuses that take a player off the roster (RaidRoster.lua's R.LeftAfter)
 S.LEAVING = { Withdrawn = true, Declined = true }
 -- the summary key of each role (RaidUI's Roster állapot cells)
 local SUMMARY_KEY = { TANK = "tank", HEALER = "healer", DPS = "dps" }
@@ -170,8 +171,28 @@ function S.LevelOf(rec)
     return level
 end
 
--- does this signup count (Jelentkezők (N), the role summaries, the buffs): its player is LEVEL_MIN now
-function S.Eligible(rec) return S.LevelReason(S.LevelOf(rec)) == nil end
+-- 0.15.0: may this role sign up to the event: on a battleground event only HEALER and DPS (no tank there)
+function S.RoleAllowed(ev, role)
+    if role == "TANK" and ev and type(ev.data) == "table" and Raid.IsBG(ev.data) then return false end
+    return true
+end
+-- the roles the event takes, in order (S.ROLES without TANK on a battleground event)
+function S.RolesFor(ev)
+    local list = {}
+    for _, r in ipairs(S.ROLES) do if S.RoleAllowed(ev, r) then list[#list + 1] = r end end
+    return list
+end
+
+-- does this signup count (Jelentkezők (N), the role summaries, the buffs): its player is LEVEL_MIN now. 0.15.0: a
+-- Tank signup to a battleground event (saved before the event became one) does not count either: listed grey.
+function S.Eligible(rec)
+    if S.LevelReason(S.LevelOf(rec)) ~= nil then return false end
+    local d = rec and type(rec.data) == "table" and rec.data or {}
+    if d.role == "TANK" and type(d.event) == "string" and not S.RoleAllowed(Raid.Get("event", d.event), d.role) then
+        return false
+    end
+    return true
+end
 
 -- nil when the signup is fine, else { field = message }
 function S.Validate(d)
@@ -185,7 +206,7 @@ function S.Validate(d)
     if not STATUS_SET[d.status or ""] then e.status = "Ismeretlen státusz." end
     -- 0.12.6: optional (older clients send none); else one of the specs of the signup's class
     if d.spec ~= nil and (type(d.spec) ~= "string" or not S.SpecOf(d.class, d.spec)) then e.spec = L.badSpec end
-    -- 0.14.2: optional (older clients send none); a server time
+    -- 0.15.1: optional (older clients send none); a server time
     if d.leftAt ~= nil and (type(d.leftAt) ~= "number" or d.leftAt <= 0) then e.leftAt = "Hibás időpont." end
     if d.note ~= nil and (type(d.note) ~= "string" or #d.note > S.NOTE_MAX) then
         e.note = format("A megjegyzés legfeljebb %d bájt lehet.", S.NOTE_MAX)
@@ -204,7 +225,8 @@ end
 
 -- who may write a signup (rec: the incoming record; nil for our own save, which is ours and dated now):
 -- a guild member for themself, or an officer for a guild member, under the id of that player and event, to a
--- SignupsOpen event by its deadline
+-- SignupsOpen event by its deadline. 0.15.0: never as Tank to a battleground event (S.Validate has no event, so
+-- that is checked here: a Tank signup from the guild to such an event is not stored).
 function S.CanWrite(rank, data, rec)
     -- a tombstone has no data: signups are never deleted (withdrawing is a status)
     if rank == nil or type(data) ~= "table" or (rec and rec.deleted) then return false end
@@ -212,7 +234,9 @@ function S.CanWrite(rank, data, rec)
     local author = rec and rec.author or Raid.Me()
     if not S.AuthorMayWrite(rank, data, author) then return false end
     if rec and rec.id ~= S.Id(data.event, data.player) then return false end
-    return S.ClosedReason(Raid.Get("event", data.event), rec and rec.ts or Raid.Now()) == nil
+    local ev = Raid.Get("event", data.event)
+    if not S.RoleAllowed(ev, data.role) then return false end
+    return S.ClosedReason(ev, rec and rec.ts or Raid.Now()) == nil
 end
 
 Raid.RegisterType("signup", { canWrite = S.CanWrite, validate = S.Validate })
@@ -270,7 +294,7 @@ function S.RoleSummary(ev)
     if not ev then return sum end
     for _, rec in ipairs(S.ForEvent(ev.id)) do
         local s, r = rec.data.status, sum[SUMMARY_KEY[rec.data.role] or ""]
-        if r and (s == "Attending" or s == "Tentative") and S.Eligible(rec) then
+        if r and (s == "Attending" or s == "Tentative") and S.Eligible(rec) then   -- 0.15.0: no Tank on a battleground
             r.have = r.have + 1
             sum.have = sum.have + 1
             if s == "Tentative" then sum.tentative = sum.tentative + 1 end
@@ -371,7 +395,7 @@ end)
 ---------------------------------------------------------------------------
 -- Writing
 ---------------------------------------------------------------------------
--- 0.14.2: the leftAt of a signup saved with status over old (the record before, or nil): now when it starts leaving
+-- 0.15.1: the leftAt of a signup saved with status over old (the record before, or nil): now when it starts leaving
 -- (Withdrawn or Declined from another status or from none), else the old one's. An old signup that left without one
 -- (an older client wrote it) left when it was saved.
 function S.LeftAt(old, status)
@@ -403,6 +427,7 @@ function S.Submit(eventId, status, role, note, spec)
         note = note ~= nil and Raid.Trim(note) or (old and old.data.note) or "",
         status = status, spec = spec, leftAt = S.LeftAt(old, status),
     }
+    if not S.RoleAllowed(Raid.Get("event", eventId), data.role) then return nil, { role = L.noTank } end
     return Raid.Save("signup", id, data, old and old.v)
 end
 
@@ -433,6 +458,7 @@ function S.SubmitFor(eventId, name, status, role, note, spec)
         note = note ~= nil and Raid.Trim(note) or (old and old.data.note) or "",
         status = status, spec = spec, leftAt = S.LeftAt(old, status),
     }
+    if not S.RoleAllowed(Raid.Get("event", eventId), data.role) then return nil, { role = L.noTank } end
     return Raid.Save("signup", id, data, old and old.v)
 end
 
@@ -473,6 +499,7 @@ local function BuildBar(bar)
     menu:SetFrameLevel((bar:GetFrameLevel() or 1) + 30)
     menu:EnableMouse(true)
     menu.glass = W.Glass(menu, { radius = 8, alpha = 0.96, shadow = false })
+    menu.buttons = {}
     for i, r in ipairs(S.ROLES) do
         local b = W.Button(menu, L.roles[r], 168, 26, "KodoTimesRaidSignupRole_" .. r, nil, ICONS[SUMMARY_KEY[r]])
         b:SetPoint("TOP", 0, -4 - (i - 1) * 28)
@@ -480,6 +507,19 @@ local function BuildBar(bar)
             menu:Hide()
             bar:SelectRole(r)
         end)
+        menu.buttons[r] = b
+    end
+    -- 0.15.0: the roles the event takes (no Tank on a battleground event), the menu as tall as they need
+    function menu:Place(ev)
+        local roles = S.RolesFor(ev)
+        for _, b in pairs(self.buttons) do b:Hide() end
+        for i, r in ipairs(roles) do
+            local b = self.buttons[r]
+            b:ClearAllPoints()
+            b:SetPoint("TOP", 0, -4 - (i - 1) * 28)
+            b:Show()
+        end
+        self:SetHeight(#roles * 28 + 8)
     end
     menu:Hide()
     bar.roleMenu = menu
@@ -600,6 +640,9 @@ local function ShowBar(bar, ev)
         bar.roleMenu:Hide()
         bar.specMenu:Hide()
     end
+    -- 0.15.0: Tank is not offered on a battleground event (picked on another event, or a signup from before)
+    bar.roleMenu:Place(ev)
+    if not S.RoleAllowed(ev, bar.role) then bar:SelectRole("DPS") end
     -- the event's reason first (closed, past the deadline), then ours (0.12.5: below level 60)
     local why = S.ClosedReason(ev) or S.LevelReason(UnitLevel and UnitLevel("player"))
     local open = why == nil
@@ -672,16 +715,27 @@ local function BuildTab(panel)
         top.cells[k[1]], top.icons[k[1]] = cell, icon
         if i > 1 then top.seps[i] = VLine(top, 22) end
     end
+    -- 0.15.0: self.noTank (a battleground event): the Tank cell is hidden, the other three spread over the width
     function top:Place()
         local w = tonumber(self:GetWidth()) or 0
-        local cw = w > 0 and (w - 28) / #keys or 130
+        local shown = {}
         for i, k in ipairs(keys) do
-            local x = 14 + (i - 1) * cw
+            local on = not (self.noTank and k[1] == "tank")
+            self.icons[k[1]]:SetShown(on)
+            self.cells[k[1]]:SetShown(on)
+            if self.seps[i] then self.seps[i]:Hide() end
+            if on then shown[#shown + 1] = i end
+        end
+        local cw = w > 0 and (w - 28) / #shown or 130
+        for n, i in ipairs(shown) do
+            local k = keys[i]
+            local x = 14 + (n - 1) * cw
             self.icons[k[1]]:ClearAllPoints()
             self.icons[k[1]]:SetPoint("LEFT", self, "TOPLEFT", x, -48)
-            if self.seps[i] then
+            if n > 1 and self.seps[i] then
                 self.seps[i]:ClearAllPoints()
                 self.seps[i]:SetPoint("CENTER", self, "TOPLEFT", x - 14, -48)
+                self.seps[i]:Show()
             end
         end
     end
@@ -741,6 +795,23 @@ local function BuildTab(panel)
     add.msg:SetWordWrap(true)
 
     -- the picked role and status are the active buttons
+    -- 0.15.0: the event's roles only (no Tank on a battleground event), the first one right of the name
+    function add:PlaceRoles(ev)
+        local prev = edit
+        for _, r in ipairs(S.ROLES) do
+            local b = self.roles[r]
+            local allowed = S.RoleAllowed(ev, r)
+            b:SetShown(allowed)
+            if allowed then
+                b:ClearAllPoints()
+                b:SetPoint("LEFT", prev, "RIGHT", prev == edit and 12 or 8, 0)
+                prev = b
+            end
+        end
+        self.specs[1]:ClearAllPoints()
+        self.specs[1]:SetPoint("LEFT", prev, "RIGHT", 8, 0)
+        if not S.RoleAllowed(ev, self.role) then self:Pick("DPS", self.status) end
+    end
     function add:Pick(r, st)
         self.role, self.status = r, st
         for k, b in pairs(self.roles) do b:SetActive(k == r) end
@@ -956,6 +1027,7 @@ local function ShowTab(panel, ev)
         cells[k]:SetTextColor(unpack(r.want > 0 and r.have >= r.want and C.green or C.text))
     end
     cells.total:SetText(format("%s  %d / %d", cells.total.label, sum.have, sum.size))
+    panel.summary.noTank = not S.RoleAllowed(ev, "TANK")
     panel.summary:Place()
     panel.summary.maybe:SetText(sum.tentative > 0 and format(L.maybe, sum.tentative) or "")
     local list, add = panel.list, panel.add
@@ -967,6 +1039,7 @@ local function ShowTab(panel, ev)
     -- the add panel: officers only, usable while the event takes signups
     local officer = Raid.CanOfficer()
     add:SetShown(officer)
+    add:PlaceRoles(ev)
     if not officer or S.ClosedReason(ev) then add.name.suggest:Close() end   -- 0.12.9: no suggestions then
     list:ClearAllPoints()
     list:SetPoint("TOPLEFT", officer and add or panel.summary, "BOTTOMLEFT", 0, -10)

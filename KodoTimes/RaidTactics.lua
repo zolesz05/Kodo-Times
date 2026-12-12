@@ -483,7 +483,8 @@ UI.RegisterTab("event", { id = "info", label = L.info, order = 50, icon = UI.ICO
 ---------------------------------------------------------------------------
 local function BuildMain(panel)
     panel.buttons = {}
-    for i, r in ipairs(ns.RaidCatalog.List()) do
+    -- 0.15.0: the raids only (the battlegrounds have no tactics, and six buttons would not fit)
+    for i, r in ipairs(ns.RaidCatalog.List("raid")) do
         local b = W.Button(panel, r.name, 170, 30, "KodoTimesRaidTacticsRaid_" .. r.id)
         b:SetPoint("TOPLEFT", (i - 1) * 178, 0)
         b.icon = W.Icon(b.face, 20, r.icon)
@@ -504,7 +505,7 @@ end
 local function ShowMain(panel)
     if not panel.raid then
         local ev = UI.SelectedEvent()
-        panel.raid = ev and ev.data.raid or "onyxia"
+        panel.raid = ev and panel.buttons[ev.data.raid] and ev.data.raid or "onyxia"
     end
     for id, b in pairs(panel.buttons) do b:SetActive(id == panel.raid) end
     panel.view:ShowTactic(panel.raid)

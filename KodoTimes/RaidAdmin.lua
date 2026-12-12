@@ -125,6 +125,8 @@ if signupType and RS then
             end
             local ev, at = Raid.Get("event", data.event), tonumber(rec.ts)
             if not ev or ev.deleted or type(ev.data) ~= "table" or not AFTER_OPEN[ev.data.status] then return false end
+            -- 0.15.0: never as Tank to a battleground event (RaidSignups' rule, also after the event closed)
+            if not RS.RoleAllowed(ev, data.role) then return false end
             if not at or at > (tonumber(ev.ts) or 0) then return false end
             return RS.ClosedReason({ data = { status = "SignupsOpen", deadline = ev.data.deadline } }, at) == nil
         end,

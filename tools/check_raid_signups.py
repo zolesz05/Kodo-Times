@@ -22,7 +22,10 @@ from their signup's spec). It is saved as given and synced; a spec of another cl
 without one (older clients) is valid. The Jelentkezők list shows the spec's icon before the name, greyed when withdrawn.
 0.12.11: a 10-player event of 2 raids (one signup for both) counts on Jelentkezők and in Roster állapot against 20,
 with the role targets (per raid) twice.
-0.14.2: data.leftAt (server time): Withdrawn and Declined set it when they start leaving, every later save keeps it
+0.15.0: a published Warsong Gulch event reaches a member (Közelgő raidek), who signs up as Gyógyító or DPS from a role
+list without Tank; a Tank signup is refused locally and dropped from the guild; level 59 is refused; no Tank in the
+role summaries or the officer's add panel; a Tank signup from before an event became a battleground does not count.
+0.15.1: data.leftAt (server time): Withdrawn and Declined set it when they start leaving, every later save keeps it
 (back to Attending too), an officer's Nem jön on Jelentkezők sets it; only a positive number validates, a signup without
 one (an older client) is valid and taken, and the next save of an updated client dates its leaving by its ts.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
@@ -992,7 +995,7 @@ check(not english, f'English words with the specs: {english}')
 gm.g.KodoTimesRaidSignupAddName.SetText(gm.g.KodoTimesRaidSignupAddName, '')
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.14.2 (#61): data.leftAt, when the player last left (server time). Withdrawn and Declined set it (from another
+# 0.15.1 (#61): data.leftAt, when the player last left (server time). Withdrawn and Declined set it (from another
 # status), a later save keeps it (back to Attending too), an officer's "Nem jön" sets it; a signup without one (an older
 # client) still validates and is taken, and a newer client's next save dates its leaving by that signup's ts
 lev = gm.event(name='Lejelentkezés', start=START + 86400, deadline=DEADLINE + 86400)
@@ -1144,6 +1147,160 @@ code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidSignups.lua').rea
 for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture('):
     check(banned not in code, f'RaidSignups.lua uses {banned}')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.15.0: battleground events. A published Warsong Gulch event reaches a member, who finds it in Közelgő raidek and
+# signs up as Gyógyító or DPS from a role list without Tank; a Tank signup (ours refused, one from the guild dropped)
+# is never stored; a level 59 character is refused with the level rule; the officer's add panel and both role
+# summaries have no Tank; a Tank signup from before the event became a battleground is listed grey and not counted
+b_gm, b_tag, b_uj, b_kicsi = Client('Gm', 0, 11), Client('Tag', 4, 12), Client('Uj', 4, 13), Client('Kicsi', 4, 14)
+b_kicsi.g.myLevel = 59
+bnet = Guild(b_gm, b_tag, b_uj, b_kicsi)
+WSG_TARGETS = {'tank': 0, 'healer': 3, 'melee': 4, 'ranged': 3}
+wsg = b_gm.event(name='WSG premade', raid='wsg', size=10, targets=WSG_TARGETS)
+check(wsg is not None, 'the officer could not publish a Warsong Gulch event')
+bnet.run(3)
+wid = wsg.id
+check(all(c.ns.Raid.Get('event', wid) is not None for c in (b_tag, b_uj, b_kicsi)),
+      'a member did not get the published Warsong Gulch event')
+b_tag.lua.execute('texts = {}')
+b_tag.g.SlashCmdList.KODOTIMES('raid')
+frame = b_tag.g.KodoTimesRaidFrame
+rows = [r for r in frame.rows.values() if r.key == 'event:' + wid and r.__shown]
+check(len(rows) == 1 and rows[0].name.__text == 'WSG premade', 'the Warsong Gulch event is not in the member\'s Közelgő raidek')
+ov = b_tag.open_event(wid)
+text, usable = bar_state(b_tag)
+check(text == 'Még nem jelentkeztél.' and usable['KodoTimesRaidSignup_attend'] and usable['KodoTimesRaidSignupRole'],
+      f'a member\'s bar on the Warsong Gulch event says {text!r}, usable {usable}')
+b_tag.click('KodoTimesRaidSignupRole')
+menu = b_tag.g.KodoTimesRaidSignupRoleMenu
+shown_roles = [r for r in ('TANK', 'HEALER', 'DPS') if b_tag.g['KodoTimesRaidSignupRole_' + r].__shown]
+check(menu.__shown and shown_roles == ['HEALER', 'DPS'] and menu.GetHeight(menu) == 2 * 28 + 8,
+      f'the role list of a battleground event offers {shown_roles} (height {menu.GetHeight(menu)})')
+b_tag.click('KodoTimesRaidSignupRole_HEALER')
+b_tag.click('KodoTimesRaidSignup_attend')
+b_uj.open_event(wid)
+b_uj.click('KodoTimesRaidSignupRole')
+b_uj.click('KodoTimesRaidSignupRole_DPS')
+b_uj.click('KodoTimesRaidSignup_tentative')
+bnet.run(3)
+t_rec, u_rec = b_gm.mine(wid, 'Tag'), b_gm.mine(wid, 'Uj')
+check(t_rec is not None and t_rec.data.role == 'HEALER' and t_rec.data.status == 'Attending',
+      f'the member\'s Gyógyító signup to Warsong Gulch arrived as {t_rec and dict(t_rec.data)}')
+check(u_rec is not None and u_rec.data.role == 'DPS' and u_rec.data.status == 'Tentative',
+      f'the member\'s DPS signup to Warsong Gulch arrived as {u_rec and dict(u_rec.data)}')
+text, _ = bar_state(b_tag)
+check(text == 'Jelentkezésed: Jön · Gyógyító', f'after signing up to Warsong Gulch the bar says {text!r}')
+# Tank: refused on our own client (with why), and a forged one from the guild is dropped everywhere
+NO_TANK = 'Battlegroundra csak Gyógyító vagy DPS jelentkezhet.'
+rec, errs = b_tag.submit(wid, 'Attending', 'TANK', '')
+check(rec is None and errs is not None and dict(errs.items()) == {'role': NO_TANK} and b_tag.mine(wid).data.role == 'HEALER',
+      f'a Tank signup to Warsong Gulch gave {rec is not None}, {errs and dict(errs.items())}')
+rec, errs = b_gm.g.Try(b_gm.S.SubmitFor, wid, 'Tiszt', 'Attending', 'TANK', '', None)
+check(rec is None and errs is not None and dict(errs.items()) == {'role': NO_TANK} and b_gm.mine(wid, 'Tiszt') is None,
+      f'an officer\'s Tank add to Warsong Gulch gave {rec is not None}, {errs and dict(errs.items())}')
+rec, errs = b_uj.g.Try(b_uj.ns.Raid.Save, 'signup', f'{wid}:Uj', to_lua(b_uj.lua, {
+    'event': wid, 'player': 'Uj', 'class': 'MAGE', 'level': 60, 'role': 'TANK', 'status': 'Attending', 'note': ''}), None)
+check(rec is None, 'a client saved a Tank signup to a battleground event')
+forge = b_uj.lua.eval('''function(id, player, ev, ts, v)
+    return { type = "signup", id = id, v = v, base = 0, ts = ts, author = player,
+             data = { event = ev, player = player, class = "MAGE", level = 60, role = "TANK", note = "tank",
+                      status = "Attending" } }
+end''')
+now = BASE + int(b_uj.g.now)
+for rid, player, v in ((f'{wid}:Uj', 'Uj', 9), (f'{wid}:Kicsi', 'Kicsi', 1)):
+    before = {c.name: (c.ns.Raid.Records()[f'signup:{rid}'], c.ns.RaidSync.stats.dropped) for c in (b_gm, b_tag)}
+    b_uj.ns.RaidSync.Broadcast(forge(rid, player, wid, now, v))
+    bnet.run(3)
+    for c in (b_gm, b_tag):
+        old, dropped = before[c.name]
+        cur = c.ns.Raid.Records()[f'signup:{rid}']
+        same = (old is None and cur is None) or (old is not None and cur is not None and c.ns.Raid.Digest(old) == c.ns.Raid.Digest(cur))
+        check(same and c.ns.RaidSync.stats.dropped == dropped + 1, f'{c.name} stored a Tank signup to Warsong Gulch from {player}')
+check(b_gm.mine(wid, 'Uj').data.role == 'DPS', 'the forged Tank signup replaced the DPS one')
+# the same signup as DPS from the guild is taken (the drop was about the Tank role)
+honest = b_uj.lua.eval('''function(id, ev, ts)
+    return { type = "signup", id = id, v = 1, base = 0, ts = ts, author = "Kicsi",
+             data = { event = ev, player = "Kicsi", class = "WARRIOR", level = 59, role = "DPS", note = "",
+                      status = "Attending" } }
+end''')(f'{wid}:Kicsi', wid, now)
+b_uj.ns.RaidSync.Broadcast(honest)
+bnet.run(3)
+check(b_gm.mine(wid, 'Kicsi') is not None and b_gm.mine(wid, 'Kicsi').data.role == 'DPS',
+      'a DPS signup to Warsong Gulch from the guild was dropped')
+# level 59: the bar says the level rule, Submit refuses it
+LOW = 'Csak 60-as karakter jelentkezhet.'
+b_kicsi.open_event(wid)
+text, usable = bar_state(b_kicsi)
+check(text == LOW and not any(usable.values()), f'at level 59 the Warsong Gulch bar says {text!r}, usable {usable}')
+for role in ('HEALER', 'DPS'):
+    rec, errs = b_kicsi.submit(wid, 'Attending', role, '')
+    check(rec is None and errs is not None and dict(errs.items()) == {'_': LOW},
+          f'at level 59 a {role} signup to Warsong Gulch gave {rec is not None}, {errs and dict(errs.items())}')
+# the role summaries: no Tank cell; Gyógyító 1 / 3, DPS 1 / 7 (Kicsi's level 59 one does not count)
+b_gm.lua.execute('texts = {}')
+ov = b_gm.open_event(wid)
+check(not ov.roster.cells.tank.__shown and ov.roster.cells.healer.count.__text == '1 / 3'
+      and ov.roster.cells.dps.count.__text == '1 / 7' and ov.roster.total.__text == '2 / 10',
+      f'Roster állapot of Warsong Gulch: tank shown {ov.roster.cells.tank.__shown}, healer '
+      f'{ov.roster.cells.healer.count.__text}, dps {ov.roster.cells.dps.count.__text}, total {ov.roster.total.__text}')
+b_gm.click('KodoTimesRaidEventTab_signups')
+tab = b_gm.g.KodoTimesRaidFrame.eventPanels.signups
+cells = tab.summary.cells
+check(not cells.tank.__shown and not tab.summary.icons.tank.__shown and cells.healer.__text == 'Gyógyító  1 / 3'
+      and cells.dps.__text == 'DPS  1 / 7' and cells.total.__text == 'Összesen  2 / 10',
+      f'the Warsong Gulch role summary: tank shown {cells.tank.__shown}, {cells.healer.__text!r}, {cells.dps.__text!r}, '
+      f'{cells.total.__text!r}')
+add_roles = [r for r in ('TANK', 'HEALER', 'DPS') if b_gm.g['KodoTimesRaidSignupAddRole_' + r].__shown]
+check(add_roles == ['HEALER', 'DPS'], f'the officer\'s add panel offers {add_roles} on Warsong Gulch')
+on_screen = [t for t in b_gm.g.texts.values() if isinstance(t, str)] + [t for t in b_tag.g.texts.values() if isinstance(t, str)]
+english = sorted({m.group(0) for t in on_screen for m in ENGLISH.finditer(t)})
+check(not english, f'English words on the battleground signup views: {english}')
+# a raid event keeps Tank everywhere
+hy = b_gm.event(name='Hyjal BG után')
+bnet.run(2)
+b_gm.open_event(hy.id)
+check(b_gm.g.KodoTimesRaidSignupAddRole_TANK.__shown and tab.summary.cells.tank.__shown, 'a raid event lost the Tank role on Jelentkezők')
+b_gm.click('KodoTimesRaidEventTab_overview')
+check(b_gm.g.KodoTimesRaidSignupRole_TANK.__shown, 'a raid event\'s role list lost Tank')
+# a Tank signup from before the event became a battleground: kept, listed grey, not counted
+conv = b_gm.event(name='Átalakuló', raid='barrow', size=10, targets={'tank': 2, 'healer': 3, 'melee': 2, 'ranged': 3})
+rec, errs = b_gm.submit(conv.id, 'Attending', 'TANK', '')
+check(rec is not None and b_gm.S.Count(conv.id) == 1, 'a Tank signup to a raid event was not taken')
+data = {k: v for k, v in b_gm.ns.Raid.Get('event', conv.id).data.items()}
+data.update({'raid': 'wsg', 'targets': b_gm.lua.table_from(WSG_TARGETS)})
+saved, errs = b_gm.g.Try(b_gm.ns.Raid.Save, 'event', conv.id, b_gm.lua.table_from(data), None)
+check(saved is not None, f'the event could not become a Warsong Gulch event: {errs and dict(errs.items())}')
+summary = b_gm.S.RoleSummary(b_gm.ns.Raid.Get('event', conv.id))
+check(b_gm.mine(conv.id) is not None and b_gm.S.Count(conv.id) == 0 and summary.have == 0 and summary.tank.have == 0
+      and not b_gm.S.Eligible(b_gm.mine(conv.id)), 'a Tank signup to an event that became a battleground still counts')
+# a closed battleground event: RaidAdmin's after-open path (a signup dated before Lezárás) still refuses Tank; the
+# same signup as DPS is taken through that path, so the drop is about the role
+shut = b_gm.event(name='WSG lezárt', raid='wsg', size=10, targets=WSG_TARGETS)
+bnet.run(3)
+check(b_gm.ns.RaidAdmin.SetStatus(shut.id, 'SignupsClosed') is not None, 'Lezárás of a Warsong Gulch event failed')
+bnet.run(3)
+closed = b_gm.ns.Raid.Get('event', shut.id)
+check(closed.data.status == 'SignupsClosed' and b_tag.ns.Raid.Get('event', shut.id).data.status == 'SignupsClosed',
+      'the closed Warsong Gulch event did not reach the member')
+before_close = int(closed.ts) - 1
+rid = f'{shut.id}:Uj'
+dropped = {c.name: c.ns.RaidSync.stats.dropped for c in (b_gm, b_tag)}
+b_uj.ns.RaidSync.Broadcast(forge(rid, 'Uj', shut.id, before_close, 1))
+bnet.run(3)
+for c in (b_gm, b_tag):
+    check(c.ns.Raid.Records()[f'signup:{rid}'] is None and c.ns.RaidSync.stats.dropped == dropped[c.name] + 1,
+          f'{c.name} stored a pre-close Tank signup to a closed Warsong Gulch event')
+late_dps = b_uj.lua.eval('''function(id, ev, ts)
+    return { type = "signup", id = id, v = 2, base = 0, ts = ts, author = "Uj",
+             data = { event = ev, player = "Uj", class = "MAGE", level = 60, role = "DPS", note = "",
+                      status = "Attending" } }
+end''')(rid, shut.id, before_close)
+b_uj.ns.RaidSync.Broadcast(late_dps)
+bnet.run(3)
+for c in (b_gm, b_tag):
+    got = c.ns.Raid.Records()[f'signup:{rid}']
+    check(got is not None and got.data.role == 'DPS', f'{c.name} dropped a pre-close DPS signup to a closed Warsong Gulch event')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -1164,5 +1321,7 @@ print('PASS: a member signs up Attending / Tentative / Declined with role and no
       'sources until the guild roster says 60; 0.12.6: the spec is picked on the bar (our class\'s specs) and on the '
       'officer\'s add (the member\'s class), saved as given and synced, another class\'s spec refused and dropped, '
       'its icon before the name in the list (none without a spec, greyed when withdrawn); 0.12.11: a 10-player event '
-      'of 2 raids counts its signups against 20 (targets twice); 0.14.2: Withdrawn / Declined set leftAt, later saves '
-      'keep it, the officer\'s Nem jön sets it, a signup without it (older client) is valid; TOC, version, README')
+      'of 2 raids counts its signups against 20 (targets twice); 0.15.0: a Warsong Gulch event reaches the member, '
+      'Gyógyító / DPS only (no Tank in the role list, the add panel or the summaries), a Tank signup refused and dropped '
+      'from the guild, level 59 refused, an old Tank signup not counted; 0.15.1: Withdrawn / Declined set leftAt, later '
+      'saves keep it, the officer\'s Nem jön sets it, a signup without it (older client) is valid; TOC, version, README')
