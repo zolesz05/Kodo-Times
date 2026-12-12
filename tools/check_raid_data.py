@@ -966,11 +966,14 @@ check(not bad, f'RaidUI.ICONS entries not a game client texture (Interface\\...)
 # onyxia_map: the Onyxia sketch of Infó / Taktika (0.12.0, tools/make_onyxia_map.py)
 # raid_*: the raid window's material (0.13.0, tools/make_raid_textures.py): no client texture gives a 9-slice body
 # with its own light in the Horde palette, an ornate frame or the header's mountains; still no icon among them
+# barrow_*: the per-boss Barrow Deeps sketches of Infó / Taktika (0.14.0, tools/make_barrow_maps.py): positions drawn
+# from our tactic text, which no client texture shows
 SHIPPED = {'circle', 'circlering', 'glow', 'pin_fill', 'pin_frame', 'pin_gloss', 'pin_rim', 'pin_shadow', 'round',
            'roundline', 'shadow', 'onyxia_map'} | {f'toast_{k}{a}' for k in ('craftblue', 'craftepic', 'death', 'epicloot',
                                                                             'level60', 'levelround', 'levelup', 'skill')
                                                    for a in ('', '_alliance')} \
-    | {f'raid_{k}' for k in ('panel', 'button', 'inset', 'frame', 'header')}
+    | {f'raid_{k}' for k in ('panel', 'button', 'inset', 'frame', 'header')} \
+    | {f'barrow_{k}' for k in ('chillhowl', 'tangleclaw', 'khalith', 'wellofsorrow', 'amethrax')}
 textures = {t.stem for t in (ADDON / 'Textures').iterdir() if t.suffix.lower() == '.tga'}
 check(textures == SHIPPED, f'KodoTimes/Textures/ changed: new {sorted(textures - SHIPPED)}, gone {sorted(SHIPPED - textures)}')
 check(not [t for t in (ADDON / 'Textures').iterdir() if t.suffix.lower() != '.tga'], 'KodoTimes/Textures/ has a non-TGA file')

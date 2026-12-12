@@ -1,9 +1,10 @@
 -- Kodo Times - the raids an event can be made for (Raid Management, 0.11.0)
 -- Each raid: its in-game icon (a game texture path, nothing bundled), where it is, its boss count and its usual size.
+-- 0.14.0: Barrow Deeps at the Winterspring entrance the guild uses, with its 8 bosses (5 open, 3 behind a locked door)
 local ADDON_NAME, ns = ...
 
 local RAIDS = {
-    { id = "barrow", name = "Barrow Deeps", size = 10, zone = "Teldrassil", bosses = 6,
+    { id = "barrow", name = "Barrow Deeps", size = 10, zone = "Winterspring", bosses = 8,
       icon = "Interface\\Icons\\Spell_Arcane_PortalDarnassus" },
     { id = "hyjal", name = "Hyjal Summit", size = 20, zone = "Mount Hyjal", bosses = 13,
       icon = "Interface\\Icons\\Spell_Nature_Tranquility" },
