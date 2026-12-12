@@ -1,4 +1,4 @@
-Kodo Times 0.13.1 - WoW Forever (Interface 16001)
+Kodo Times 0.14.0 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -183,7 +183,12 @@ RAID MANAGEMENT (0.11.0)
     játékossal) eldobja, így nála a roster és a beosztás hír nem jelenik meg, egy régebbi officer pedig nem tudja menteni.
   - Taktika (0.12.0): az Infó / Taktika fül és a Taktikák fő fül. Onyxia's Lair: a három fázis szerepenkénti
     teendőkkel, a Szükséges lista és saját rajzolású vázlat a teremről ("Classic alapján, WoW Forever-ben eltérhet").
-    A Barrow Deeps és a Hyjal Summit taktikája és bossnevei még üresek: "Még nincs taktika".
+    Barrow Deeps (0.14.0, Winterspring, 8 boss): a vázlat és a szöveg fölött bossonként egy gomb (Chillhowl, Elder
+    Tangleclaw, Khalith the Dreadspinner, Well of Sorrow, Amethrax, Del'lynar Songwood, Ravus and Darlissa, Sonya
+    Darkhallow). Az öt nyitott boss saját vázlattal, Szükséges listával, leírással és Tank / Gyógyító / DPS
+    teendőkkel; a zárt börtönajtó mögötti utolsó három szürke: "Zárt ajtó mögött – még nincs taktika". A szöveg a
+    guild jegyzetei és nyilvános leírások alapján a december 10-i nerf utáni WoW Forevert írja le.
+    A Hyjal Summit taktikája és bossnevei még üresek: "Még nincs taktika".
   - Az adatok guildenként és realmenként külön mentődnek (KodoTimesDB.raid).
 
 KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
@@ -321,8 +326,13 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        jelentkezők) classai szerint Megvan / Valószínű / Hiányzik.
     4. Onyxia's Lair esemény: Bossok (1) és Taktika megnyitása az Infó / Taktika fülre visz: a vázlatkép betöltődik
        (nem zöld vagy üres négyzet), alatta a Szükséges lista, jobbra a három fázis (egérgörgővel görgethető).
-       Barrow Deeps és Hyjal Summit: "Még nincs taktika".
-    5. Az ablakot a legkisebbre (0.12.1 óta 880x680) húzva az Áttekintés blokkjai nem lógnak egymásba vagy ki az
+       Hyjal Summit: "Még nincs taktika", a Bossok (13) szürke.
+    5. Barrow Deeps esemény (0.14.0, a kliens teljes újraindítása után): a Raid infóban "Winterspring", "10 fő",
+       "8 boss"; a Bossok (8) aktív, és a Taktika megnyitásával együtt az Infó / Taktika fülre visz. A nyolc
+       bossgomb közül az öt nyitottnál saját vázlatkép (nem zöld vagy fekete négyzet), Szükséges lista és szöveg; az
+       utolsó három szürke, rájuk kattintva "Zárt ajtó mögött – még nincs taktika", vázlat nélkül. A Taktikák fő
+       fülön a Barrow Deeps gombbal ugyanez, Onyxiára váltva a bosssor eltűnik.
+    6. Az ablakot a legkisebbre (0.12.1 óta 880x680) húzva az Áttekintés blokkjai nem lógnak egymásba vagy ki az
        ablakból (ami nem fér el, levágódik).
   Két raid egy eseményen (0.12.11; GM és egy Member két gépen, mindkettőn 0.12.11):
     1. GM: Új raid esemény, Barrow Deeps (10 fő): a méret mellett "Raidek száma" 1 kijelölve; 2-t választva az összesen
@@ -618,3 +628,12 @@ TUDNIVALÓK
 0.13.1: A Raid Management ablak jobb alsó sarkában az átméretező fogantyú lapos, halvány bronz négyzet helyett
         jobbra lefelé mutató bronz nyíl (a lista-fejlécek nyila, a kliens saját textúrája elforgatva), rámutatva arany.
         A húzás és a méret mentése nem változott.
+0.14.0: Barrow Deeps taktika bossonként az Infó / Taktika fülön és a Taktikák fő fülön: a vázlat és a szöveg fölött
+        nyolc bossgomb. Chillhowl, Elder Tangleclaw, Khalith the Dreadspinner, Well of Sorrow és Amethrax saját
+        vázlattal, Szükséges listával, leírással és Tank / Gyógyító / DPS teendőkkel (a guild jegyzetei és nyilvános
+        leírások alapján, a december 10-i nerf utáni állapot); Del'lynar Songwood, Ravus and Darlissa és Sonya
+        Darkhallow a zárt ajtó mögött szürke gomb: "Zárt ajtó mögött – még nincs taktika". A Barrow Deeps helyszíne
+        Winterspring (a guild által használt bejárat), bossszáma 8, így a Bossok (8) gomb aktív. Az Onyxia-taktika és a
+        Hyjal Summit ("Még nincs taktika") nem változott; semmi nem szinkronizálódik, a régebbi verzió továbbra is "Még
+        nincs taktika"-t mutat. Öt új textúrafájl (Textures\barrow_*): a klienst teljesen újra kell indítani (a
+        /reload nem elég), különben a vázlatok helyén fekete vagy zöld négyzet látszik.
