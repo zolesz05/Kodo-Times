@@ -1196,6 +1196,33 @@ check(saved is not None, f'the event could not become a Warsong Gulch event: {er
 summary = b_gm.S.RoleSummary(b_gm.ns.Raid.Get('event', conv.id))
 check(b_gm.mine(conv.id) is not None and b_gm.S.Count(conv.id) == 0 and summary.have == 0 and summary.tank.have == 0
       and not b_gm.S.Eligible(b_gm.mine(conv.id)), 'a Tank signup to an event that became a battleground still counts')
+# a closed battleground event: RaidAdmin's after-open path (a signup dated before Lezárás) still refuses Tank; the
+# same signup as DPS is taken through that path, so the drop is about the role
+shut = b_gm.event(name='WSG lezárt', raid='wsg', size=10, targets=WSG_TARGETS)
+bnet.run(3)
+check(b_gm.ns.RaidAdmin.SetStatus(shut.id, 'SignupsClosed') is not None, 'Lezárás of a Warsong Gulch event failed')
+bnet.run(3)
+closed = b_gm.ns.Raid.Get('event', shut.id)
+check(closed.data.status == 'SignupsClosed' and b_tag.ns.Raid.Get('event', shut.id).data.status == 'SignupsClosed',
+      'the closed Warsong Gulch event did not reach the member')
+before_close = int(closed.ts) - 1
+rid = f'{shut.id}:Uj'
+dropped = {c.name: c.ns.RaidSync.stats.dropped for c in (b_gm, b_tag)}
+b_uj.ns.RaidSync.Broadcast(forge(rid, 'Uj', shut.id, before_close, 1))
+bnet.run(3)
+for c in (b_gm, b_tag):
+    check(c.ns.Raid.Records()[f'signup:{rid}'] is None and c.ns.RaidSync.stats.dropped == dropped[c.name] + 1,
+          f'{c.name} stored a pre-close Tank signup to a closed Warsong Gulch event')
+late_dps = b_uj.lua.eval('''function(id, ev, ts)
+    return { type = "signup", id = id, v = 2, base = 0, ts = ts, author = "Uj",
+             data = { event = ev, player = "Uj", class = "MAGE", level = 60, role = "DPS", note = "",
+                      status = "Attending" } }
+end''')(rid, shut.id, before_close)
+b_uj.ns.RaidSync.Broadcast(late_dps)
+bnet.run(3)
+for c in (b_gm, b_tag):
+    got = c.ns.Raid.Records()[f'signup:{rid}']
+    check(got is not None and got.data.role == 'DPS', f'{c.name} dropped a pre-close DPS signup to a closed Warsong Gulch event')
 
 if failures:
     print('FAIL:')
