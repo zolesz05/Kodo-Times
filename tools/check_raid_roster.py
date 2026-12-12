@@ -152,6 +152,10 @@ class Client:
         """The window open on this event's page; tab: an event tab to click. Returns that tab's panel."""
         f = self.window()
         self.click('KodoTimesRaidMainTab_raids')
+        if self.row(event_id) is None:
+            # 0.14.1: day headings take room in the sidebar list, so a later raid may not fit it; a taller window lists it
+            f.SetSize(f, 1600, 1100)
+            self.click('KodoTimesRaidMainTab_raids')
         self.g.Click(self.row(event_id))
         self.click('KodoTimesRaidEventTab_' + (tab or 'overview'))
         return f.eventPanels[tab or 'overview']
