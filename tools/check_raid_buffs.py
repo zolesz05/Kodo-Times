@@ -438,6 +438,29 @@ code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidBuffs.lua').read_
 for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture('):
     check(banned not in code, f'RaidBuffs.lua uses {banned}')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.14.0: a battleground event (Arathi Basin) with signups: no Buffok tab and no Raid buff lefedettség block (Raid infó
+# takes the width); a raid event opened after it has both again
+ab = gm.event(raid='ab', size=15, name='AB', start=START + 86400, deadline=START + 86400 - 3600,
+              targets={'tank': 0, 'healer': 4, 'melee': 6, 'ranged': 5})
+check(ab is not None, 'the Arathi Basin event was not saved')
+net.run(3)
+mage.ns.RaidSignups.Submit(ab.id, 'Attending', 'DPS', '')
+shaman.ns.RaidSignups.Submit(ab.id, 'Attending', 'HEALER', '')
+net.run(5)
+for c in (gm, mage):
+    ov = c.open_event(ab.id)
+    check(not c.g.KodoTimesRaidEventTab_buffs.__shown and not ov.buffs.__shown and ov.info.__shown,
+          f'{c.name}: the Arathi Basin event shows the Buffok tab or the Raid buff lefedettség block')
+    c.click('KodoTimesRaidEventTab_buffs')   # the hidden tab cannot be reached: Áttekintés stays
+    f = c.window()
+    check(ov.__shown and (f.eventPanels.buffs is None or not f.eventPanels.buffs.__shown),
+          f'{c.name}: the Buffok panel opened on a battleground event')
+    ov = c.open_event(eid)
+    check(c.g.KodoTimesRaidEventTab_buffs.__shown and ov.buffs.__shown, f'{c.name}: the raid event lost Buffok')
+    c.open_event(eid, 'buffs')
+    check(c.window().eventPanels.buffs.__shown, f'{c.name}: Buffok does not open on the raid event')
+
 if failures:
     print('FAIL:')
     for failure in failures:

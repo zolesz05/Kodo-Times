@@ -57,7 +57,7 @@ local L = {
     conflictKept = "Megtartott változat: %s (%s)", conflictLost = "Elvetett változat: %s (%s)",
     conflictDeleted = "törlés", conflictHint = "Ellenőrizd, és ha kell, szerkeszd újra.",
     formNew = "Új raid esemény", formEdit = "Esemény szerkesztése",
-    fName = "Név", fRaid = "Raid", fSize = "Méret", fRaids = "Raidek száma", fStart = "Kezdés", fDeadline = "Határidő",
+    fName = "Név", fRaid = "Raid", fSize = "Méret", kinds = { raid = "Raid", bg = "BG" }, fRaids = "Raidek száma", fStart = "Kezdés", fDeadline = "Határidő",
     fEnd = "Várható vége", fInvite = "Invite időpont", needDate = "Add meg ÉÉÉÉ.HH.NN ÓÓ:PP formában.",
     infoInvite = "Invite: %s", infoEnd = "Várható vége: %s",
     fTargets = "Role-célok", fDesc = "Rövid leírás", dateHint = "ÉÉÉÉ.HH.NN ÓÓ:PP", total = "összesen: %d / %d fő",
@@ -507,7 +507,8 @@ UI.Widgets = { Glass = Glass, Button = Button, Soon = Soon, SetSoon = SetSoon, P
 -- spec = { id, label, order, soon = true (greyed out), build(panel), show(panel, rec),
 --          title(rec) (an event tab's label for that event, as "Jelentkezők (14)"), icon (a UI.ICONS path),
 --          width (an event tab's, default 116; 0.12.8: the event tabs share the bar's width, each as wide as its
---          label and icon at least) }
+--          label and icon at least), visible(rec) (0.14.0, an event tab: false hides it on that event, as Buffok on
+--          a battleground event) }
 local tabs = { main = {}, event = {} }
 -- actions: buttons in an event's header. spec = { id, label, order, officer = true, onClick(rec), shown(rec),
 --   row = 1 (next to the title, default) or 2 (the line below), width (default 120), tip = { lines }, icon,
@@ -872,7 +873,7 @@ local function BuildForm(f)
     p.fields = fields
 
     local function Row(key, label, y, holder)
-        Label(p, label, p, LX, y - 6)
+        if label then Label(p, label, p, LX, y - 6) end
         holder:SetPoint("TOPLEFT", p, "TOPLEFT", FX, y)
         holder.err = ErrText(p, holder)
         holder.key = key
@@ -882,23 +883,37 @@ local function BuildForm(f)
 
     Row("name", L.fName, -50, Edit(p, "KodoTimesRaidFormName", 300, 26)):SetMaxLetters(60)
 
-    -- raid: one button per catalogue raid, in a marked group
+    -- raid: one button per catalogue raid, in a marked group. 0.14.0: the Raid / BG switch in the label column (where
+    -- the Raid label was) decides which kind's three buttons show: the raids or the battlegrounds, in the same places
     local raidBox = CreateFrame("Frame", "KodoTimesRaidFormRaid", p)
     raidBox:SetSize(3 * 150 + 8, 34)
     raidBox.glass = Glass(raidBox, { radius = 8, alpha = 0.2, shadow = false })
     raidBox.buttons = {}
-    for i, r in ipairs(ns.RaidCatalog.List()) do
-        local b = Button(raidBox, r.name, 146, 28, "KodoTimesRaidFormRaid_" .. r.id)
-        b:SetPoint("LEFT", 4 + (i - 1) * 150, 0)
-        b.icon = Icon(b.face, 20, r.icon)
-        b.icon:SetPoint("LEFT", 6, 0)
-        b.label:ClearAllPoints()
-        b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
-        b.raid = r
-        b:SetScript("OnClick", function(self) p:SelectRaid(self.raid.id, true) end)
-        raidBox.buttons[r.id] = b
+    local kindBox = CreateFrame("Frame", "KodoTimesRaidFormKind", p)
+    kindBox:SetSize(2 * 60 + 8, 34)
+    kindBox.glass = Glass(kindBox, { radius = 8, alpha = 0.2, shadow = false })
+    kindBox:SetPoint("TOPLEFT", p, "TOPLEFT", LX - 4, -96)
+    kindBox.buttons = {}
+    for i, kind in ipairs(ns.RaidCatalog.KINDS) do
+        local b = Button(kindBox, L.kinds[kind], 56, 28, "KodoTimesRaidFormKind_" .. kind)
+        b:SetPoint("LEFT", 4 + (i - 1) * 60, 0)
+        b:SetScript("OnClick", function() p:PickKind(kind) end)
+        kindBox.buttons[kind] = b
     end
-    Row("raid", L.fRaid, -96, raidBox)
+    for _, kind in ipairs(ns.RaidCatalog.KINDS) do
+        for i, r in ipairs(ns.RaidCatalog.List(kind)) do
+            local b = Button(raidBox, r.name, 146, 28, "KodoTimesRaidFormRaid_" .. r.id)
+            b:SetPoint("LEFT", 4 + (i - 1) * 150, 0)
+            b.icon = Icon(b.face, 20, r.icon)
+            b.icon:SetPoint("LEFT", 6, 0)
+            b.label:ClearAllPoints()
+            b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+            b.raid = r
+            b:SetScript("OnClick", function(self) p:SelectRaid(self.raid.id, true) end)
+            raidBox.buttons[r.id] = b
+        end
+    end
+    Row("raid", nil, -96, raidBox)
 
     local sizeBox = CreateFrame("Frame", "KodoTimesRaidFormSize", p)
     sizeBox:SetSize(3 * 84 + 8, 34)
@@ -911,6 +926,11 @@ local function BuildForm(f)
         sizeBox.buttons[size] = b
     end
     Row("size", L.fSize, -146, sizeBox)
+    -- 0.14.0: a battleground's size is its own: the size buttons give way to it as text ("15 fő")
+    local sizeFixed = ns.Font(p, "bold", 14, C.text)
+    sizeFixed:SetPoint("LEFT", sizeBox, "LEFT", 8, 0)
+    sizeFixed:Hide()
+    p.sizeFixed = sizeFixed
     -- 0.12.11: Raidek száma (1 or 2) right of the size; a 40-player event is always 1 raid, so it is hidden there
     local raidsBox = CreateFrame("Frame", "KodoTimesRaidFormRaids", p)
     raidsBox:SetSize(2 * 44 + 8, 34)
@@ -955,11 +975,12 @@ local function BuildForm(f)
     local tb = CreateFrame("Frame", "KodoTimesRaidFormTargets", p)
     tb:SetSize(4 * 112, 30)
     tb.glass = Glass(tb, { radius = 8, alpha = 0.2, shadow = false })
-    tb.boxes = {}
+    tb.boxes, tb.labels = {}, {}
     for i, role in ipairs(ns.RaidCatalog.ROLES) do
         local lab = ns.Font(tb, "body", 12, C.sub)
         lab:SetPoint("LEFT", 6 + (i - 1) * 112, 0)
         lab:SetText(L.roles[role])
+        tb.labels[role] = lab
         local e = Edit(tb, "KodoTimesRaidFormTarget_" .. role, 38, 24)
         e:SetPoint("LEFT", lab, "RIGHT", 4, 0)
         e:SetMaxLetters(2)
@@ -967,6 +988,21 @@ local function BuildForm(f)
         tb.boxes[role] = e
     end
     Row("targets", L.fTargets, -288, tb)
+    -- 0.14.0: a battleground has no tank: its Tank box is hidden (and 0), the other three move left into its place
+    function tb:Place(bg)
+        local i = 0
+        for _, role in ipairs(ns.RaidCatalog.ROLES) do
+            local shown = not (bg and role == "tank")
+            self.labels[role]:SetShown(shown)
+            self.boxes[role]:SetShown(shown)
+            if shown then
+                self.labels[role]:ClearAllPoints()
+                self.labels[role]:SetPoint("LEFT", 6 + i * 112, 0)
+                i = i + 1
+            end
+        end
+        self:SetWidth(i * 112)
+    end
     -- 0.12.8: under the Role-célok label (right of the boxes it ran past the default window's edge)
     tb.total = ns.Font(p, "body", 12, C.muted)
     tb.total:SetPoint("TOPLEFT", p, "TOPLEFT", LX, -288 - 26)
@@ -1020,9 +1056,33 @@ local function BuildForm(f)
         for key in pairs(fields) do self:Mark(key, nil) end
         self.general:SetText("")
     end
-    -- 0.12.11: 1 or 2 raids; only a 10- or 20-player event may be 2 (the selector is hidden for the others)
+    -- 0.14.0: which kind's buttons the form shows ("raid" or "bg"). A battleground hides the size buttons (its size is
+    -- shown as text), Raidek száma and the Tank target (0).
+    function p:SelectKind(kind)
+        self.kind = kind == "bg" and "bg" or "raid"
+        local bg = self.kind == "bg"
+        for k, b in pairs(kindBox.buttons) do b:SetActive(k == self.kind) end
+        for _, b in pairs(raidBox.buttons) do b:SetShown(b.raid.kind == self.kind) end
+        sizeBox:SetShown(not bg)
+        sizeFixed:SetShown(bg)
+        tb:Place(bg)
+        if bg then tb.boxes.tank:SetText("0") end
+    end
+    -- the switch clicked: the other kind starts with nothing picked
+    function p:PickKind(kind)
+        if kind == self.kind then return end
+        self:SelectKind(kind)
+        self.raid, self.size = nil, nil
+        for _, b in pairs(raidBox.buttons) do b:SetActive(false) end
+        for _, b in pairs(sizeBox.buttons) do b:SetActive(false) end
+        sizeFixed:SetText("")
+        for role, e in pairs(tb.boxes) do e:SetText(self.kind == "bg" and role == "tank" and "0" or "") end
+        self:SelectRaids(1)
+    end
+    -- 0.12.11: 1 or 2 raids; only a 10- or 20-player event may be 2 (the selector is hidden for the others).
+    -- 0.14.0: a battleground event is always 1 (hidden there too)
     function p:SelectRaids(n)
-        local split = tonumber(self.size) == 10 or tonumber(self.size) == 20
+        local split = (tonumber(self.size) == 10 or tonumber(self.size) == 20) and self.kind ~= "bg"
         self.raids = (split and n == 2) and 2 or 1
         for k, b in pairs(raidsBox.buttons) do b:SetActive(k == self.raids) end
         raidsBox:SetShown(split)
@@ -1032,8 +1092,10 @@ local function BuildForm(f)
     function p:SelectSize(size, keepTargets)
         self.size = size
         for s, b in pairs(sizeBox.buttons) do b:SetActive(s == size) end
+        sizeFixed:SetText(size and format(L.players, size) or "")
         self:SelectRaids(self.raids)
-        if not keepTargets then
+        -- 0.14.0: a battleground's targets are its own (SelectRaid fills them), never the raid defaults of its size
+        if not keepTargets and self.kind ~= "bg" then
             local t = ns.RaidCatalog.DefaultTargets(size) or {}
             for role, e in pairs(tb.boxes) do e:SetText(tostring(t[role] or 0)) end
         end
@@ -1043,7 +1105,13 @@ local function BuildForm(f)
         self.raid = id
         for rid, b in pairs(raidBox.buttons) do b:SetActive(rid == id) end
         local r = ns.RaidCatalog.Get(id)
-        if withSize and r then self:SelectSize(r.size) end
+        -- 0.14.0: a battleground takes its size and its own role targets (Tank 0)
+        if withSize and r and r.kind == "bg" then
+            self:SelectSize(r.size, true)
+            local t = ns.RaidCatalog.Targets(id) or {}
+            for role, e in pairs(tb.boxes) do e:SetText(tostring(t[role] or 0)) end
+            self:UpdateTotal()
+        elseif withSize and r then self:SelectSize(r.size) end
     end
     -- the default expected end and invite time of an event starting at start
     local function DefaultTimes(start) return start + 3 * 3600, start - 15 * 60 end
@@ -1128,6 +1196,8 @@ local function BuildForm(f)
         fields.invite:SetText(UI.FormatInput(tonumber(d.invite) or invite))
         self.follow = d["end"] == nil and d.invite == nil
         desc:SetText(d.desc or "")
+        -- 0.14.0: editing a battleground event shows the battlegrounds; a new event starts with the raids
+        self:SelectKind(ns.RaidCatalog.IsBG(d.raid) and "bg" or "raid")
         self.raid = nil
         for _, b in pairs(raidBox.buttons) do b:SetActive(false) end
         if d.raid then self:SelectRaid(d.raid, false) end
@@ -1139,6 +1209,7 @@ local function BuildForm(f)
             for role, e in pairs(tb.boxes) do e:SetText(tostring((d.targets or {})[role] or 0)) end
         else
             self:SelectRaids(1)
+            sizeFixed:SetText("")
             for _, e in pairs(tb.boxes) do e:SetText("") end
         end
         self:UpdateTotal()
@@ -1271,6 +1342,18 @@ local function ShowOverview(panel, rec)
     if not sum then sum = ns.RaidSignups and ns.RaidSignups.RoleSummary(rec) or {} end
     -- 0.12.11: an event of 2 raids counts both: size x raids (the role targets are per raid, the summaries double them)
     local have, size = tonumber(sum.have) or 0, ns.Raid.TotalSize(d)
+    -- 0.14.0: a battleground event has no tank: its cell is hidden, Gyógyító and DPS move left
+    local bg = ns.Raid.IsBG(d)
+    panel.roster.cells.tank:SetShown(not bg)
+    local i = 0
+    for _, role in ipairs(SUMMARY_ROLES) do
+        local cell = panel.roster.cells[role]
+        if cell:IsShown() then
+            cell:ClearAllPoints()
+            cell:SetPoint("TOPLEFT", 12 + i * 130, -40)
+            i = i + 1
+        end
+    end
     for _, role in ipairs(SUMMARY_ROLES) do
         local r = sum[role] or {}
         local n, want = tonumber(r.have) or 0, tonumber(r.want) or 0
@@ -1288,6 +1371,15 @@ local function ShowOverview(panel, rec)
     panel.info.zone:SetText(r.zone or "?")
     panel.info.size:SetText(UI.SizeText(d))
     panel.info.bosses:SetText(format(L.bosses, r.bosses or 0))
+    -- 0.14.0: a battleground has no bosses (the fact is hidden) and no raid buffs: Raid buff lefedettség is hidden,
+    -- Raid infó and the Rövid leírás take the whole width under Roster állapot
+    panel.info.bosses:SetShown(not bg)
+    panel.info.bossesIcon:SetShown(not bg)
+    panel.buffs:SetShown(not bg)
+    panel.info:ClearAllPoints()
+    if bg then panel.info:SetPoint("TOPLEFT", panel.roster, "BOTTOMLEFT", 0, -10)
+    else panel.info:SetPoint("TOPLEFT", panel.roster, "BOTTOM", 6, -10) end
+    panel.info:SetPoint("TOPRIGHT", panel.roster, "BOTTOMRIGHT", 0, -10)
     local invite, finish = tonumber(d.invite), tonumber(d["end"])
     panel.info.invite:SetText(invite and format(L.infoInvite, UI.FormatTime(invite, d.start)) or "")
     panel.info.ends:SetText(finish and format(L.infoEnd, UI.FormatTime(finish, d.start)) or "")
@@ -1313,10 +1405,23 @@ end
 -- labels are too long for the bar (a narrow window, "Jelentkezők (14) · +3"), the icons go first. Before the window is
 -- laid out (no width yet) each tab is its registered width (default 116).
 local TAB_GAP, TAB_PAD = 6, 10
+-- 0.14.0: is an event tab shown on this event (rec nil: no event yet, every tab)
+local function TabVisible(spec, rec)
+    if not spec.visible or not rec then return true end
+    return spec.visible(rec) and true or false
+end
 function PlaceEventTabs()
     local f = frame
     local list = {}
-    for _, spec in ipairs(tabs.event) do list[#list + 1] = f.eventTabButtons[spec.id] end
+    local rec = f.header and f.header.rec
+    for _, spec in ipairs(tabs.event) do
+        local b = f.eventTabButtons[spec.id]
+        if b then
+            local vis = TabVisible(spec, rec)
+            b:SetShown(vis)
+            if vis then list[#list + 1] = b end
+        end
+    end
     if #list == 0 then return end
     local width = tonumber(f.eventTabBar:GetWidth()) or 0
     local function Natural(icons)
@@ -1384,7 +1489,8 @@ local function ShowEventTab(rec)
     local f = frame
     local active = view.eventTab
     local spec
-    for _, s in ipairs(tabs.event) do if s.id == active and not s.soon then spec = s end end
+    -- 0.14.0: a tab hidden on this event (Buffok on a battleground event) shows Áttekintés instead
+    for _, s in ipairs(tabs.event) do if s.id == active and not s.soon and TabVisible(s, rec) then spec = s end end
     if not spec then active, spec = "overview", nil
         for _, s in ipairs(tabs.event) do if s.id == "overview" then spec = s end end
     end

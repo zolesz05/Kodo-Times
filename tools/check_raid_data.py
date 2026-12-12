@@ -21,6 +21,11 @@ száma 1 / 2 (hidden for 40 players, back to 1 there) is saved and shown again w
 row say "10 fő × 2", Roster állapot counts against size x raids.
 0.13.0: KodoTimes/Textures/ also ships the raid window's material (raid_panel, raid_button, raid_inset, raid_frame,
 raid_header; SHIPPED below); the drawing of those is tools/check_raid_textures.py.
+0.14.0: battleground events: List("raid") the three raids, List("bg") Warsong Gulch (10), Arathi Basin (15) and Darkspear
+Islands (15) with their own targets (no Alterac Valley); ValidateEvent takes a battleground event at its size with tank 0
+and 1 raid and says why otherwise; the form's Raid / BG switch, a battleground's size and targets, no Raidek száma or
+Tank box; Áttekintés without Tank cell, buff block, boss count and Buffok tab; no English word in those views; the
+README.txt changelog says battleground events show only on the new version.
 The sync itself (chunks, rate limit, HELLO, conflicts) is tools/check_raid_sync.py; it reuses RAID_STUBS from here.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_data.py
 """
@@ -235,12 +240,35 @@ def frame(g, name):
 # ---------------------------------------------------------------------------------------------------------------
 # catalogue: three raids with their sizes, default role targets per size
 lua, g, ns = client()
-cat = [(r.id, r.name, r.size) for r in ns.RaidCatalog.List().values()]
+# 0.14.0: List("raid") is the three raids as before, List("bg") the three battlegrounds (no Alterac Valley), List()
+# all six, the raids first
+cat = [(r.id, r.name, r.size) for r in ns.RaidCatalog.List('raid').values()]
 check(cat == [('barrow', 'Barrow Deeps', 10), ('hyjal', 'Hyjal Summit', 20), ('onyxia', "Onyxia's Lair", 40)],
       f'the catalogue lists {cat}')
-for r in ns.RaidCatalog.List().values():
+for r in ns.RaidCatalog.List('raid').values():
     check(str(r.icon).startswith('Interface\\Icons\\') and r.zone and r.bosses >= 1,
           f'{r.id}: icon {r.icon!r}, zone {r.zone!r}, bosses {r.bosses!r}')
+bgs = [(r.id, r.name, r.size, r.kind) for r in ns.RaidCatalog.List('bg').values()]
+check(bgs == [('wsg', 'Warsong Gulch', 10, 'bg'), ('ab', 'Arathi Basin', 15, 'bg'), ('darkspear', 'Darkspear Islands', 15, 'bg')],
+      f'the battlegrounds are {bgs}')
+BG_TARGETS = {'wsg': (0, 3, 4, 3), 'ab': (0, 4, 6, 5), 'darkspear': (0, 4, 6, 5)}
+for r in ns.RaidCatalog.List('bg').values():
+    t = ns.RaidCatalog.Targets(r.id)
+    check(str(r.icon).startswith('Interface\\Icons\\') and r.zone and ns.RaidCatalog.IsBG(r.id)
+          and (t.tank, t.healer, t.melee, t.ranged) == BG_TARGETS[r.id] and sum(BG_TARGETS[r.id]) == r.size,
+          f'{r.id}: icon {r.icon!r}, zone {r.zone!r}, targets {to_py(t)}')
+everything = [r.id for r in ns.RaidCatalog.List().values()]
+check(everything == ['barrow', 'hyjal', 'onyxia', 'wsg', 'ab', 'darkspear'], f'List() lists {everything}')
+check(not any('alterac' in (str(r.id) + str(r.name)).lower() for r in ns.RaidCatalog.List().values()),
+      'the catalogue has Alterac Valley')
+check(all(r.kind == 'raid' and not ns.RaidCatalog.IsBG(r.id) for r in ns.RaidCatalog.List('raid').values())
+      and not ns.RaidCatalog.IsBG('nope') and not ns.RaidCatalog.IsBG(None), 'IsBG says a raid is a battleground')
+check(to_py(ns.RaidCatalog.Targets('hyjal')) == {'tank': 2, 'healer': 4, 'melee': 7, 'ranged': 7}
+      and ns.RaidCatalog.Targets('nope') is None, 'Targets of a raid are not its size\'s defaults')
+ns.RaidCatalog.Get('ab').targets.healer = 9
+ns.RaidCatalog.List('bg')[2].targets.healer = 9
+ns.RaidCatalog.Targets('ab').healer = 9
+check(ns.RaidCatalog.Targets('ab').healer == 4, 'changing a battleground\'s targets changed the catalogue')
 check(ns.RaidCatalog.Get('hyjal').zone == 'Mount Hyjal' and ns.RaidCatalog.Get('nope') is None, 'RaidCatalog.Get')
 for size, want in [(10, (2, 3, 2, 3)), (20, (2, 4, 7, 7)), (40, (4, 8, 14, 14))]:
     t = ns.RaidCatalog.DefaultTargets(size)
@@ -1110,6 +1138,148 @@ check(g.KodoTimesRaidMainTab_roster.icon.__texture == ICONS['roster'] and not g.
       and g.KodoTimesRaidMainTab_tactics.icon.__texture == ICONS['tactics'] and not g.KodoTimesRaidMainTab_tactics.soon,
       'the Roster / Taktikák main tabs lost their icons')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.14.0: battleground events. ValidateEvent takes a Warsong Gulch event of 10 with tank 0 and refuses a battleground
+# event with another size, a tank target or raids = 2, each with its Hungarian message; RaidCount is 1 for them
+lua, g, ns = client()
+WSG = {'name': 'WSG premade', 'raid': 'wsg', 'size': 10, 'targets': {'tank': 0, 'healer': 3, 'melee': 4, 'ranged': 3}}
+AB = {'name': 'AB premade', 'raid': 'ab', 'size': 15, 'targets': {'tank': 0, 'healer': 4, 'melee': 6, 'ranged': 5}}
+for kw in (WSG, dict(WSG, raids=1), AB, dict(AB, raid='darkspear'), dict(WSG, targets={'tank': 0, 'healer': 2, 'melee': 2, 'ranged': 2})):
+    errs = ns.Raid.ValidateEvent(event(lua, **kw))
+    check(errs is None, f'a battleground event {kw} fails: {to_py(errs)}')
+    check(ns.Raid.RaidCount(event(lua, **kw)) == 1 and ns.Raid.IsBG(event(lua, **kw)), f'{kw} is not a battleground of 1 raid')
+BG_BAD = [
+    (dict(WSG, size=15), 'size', 'A(z) Warsong Gulch csak 10 fős lehet.'),
+    (dict(AB, size=10, targets={'tank': 0, 'healer': 3, 'melee': 4, 'ranged': 3}), 'size', 'A(z) Arathi Basin csak 15 fős lehet.'),
+    (dict(AB, size=40, targets={'tank': 0, 'healer': 8, 'melee': 14, 'ranged': 14}), 'size', 'A(z) Arathi Basin csak 15 fős lehet.'),
+    (dict(WSG, targets={'tank': 1, 'healer': 3, 'melee': 3, 'ranged': 3}), 'targets', 'Battlegroundon nincs tank: a Tank cél 0 legyen.'),
+    (dict(AB, targets={'tank': 2, 'healer': 4, 'melee': 4, 'ranged': 5}), 'targets', 'Battlegroundon nincs tank: a Tank cél 0 legyen.'),
+    (dict(WSG, raids=2), 'raids', 'Battlegroundra csak egy csapat mehet: a raidek száma 1.'),
+]
+for kw, field, msg in BG_BAD:
+    errs = to_py(ns.Raid.ValidateEvent(event(lua, **kw)))
+    check(errs is not None and set(errs) == {field} and errs[field] == msg, f'a battleground event {kw} is marked as {errs}')
+    r, errs = g.Try(ns.Raid.Save, 'event', None, event(lua, **kw), None)
+    check(r is None and errs is not None and errs[field], f'a bad battleground event {kw} was saved')
+check(ns.Raid.RaidCount(event(lua, **dict(WSG, raids=2))) == 1, 'a Warsong Gulch event with raids = 2 counts as 2 raids')
+# raid events as before: 15 players is no raid size, a tank target is fine, 10 and 20 may be 2 raids
+RAID15 = {'raid': 'barrow', 'size': 15, 'targets': {'tank': 2, 'healer': 3, 'melee': 5, 'ranged': 5}}
+check(set(to_py(ns.Raid.ValidateEvent(event(lua, **RAID15)))) == {'size'}
+      and to_py(ns.Raid.ValidateEvent(event(lua, **RAID15)))['size'] == 'A méret 10, 20 vagy 40 fő lehet.',
+      'a 15-player raid event is not refused as before')
+check(records(lua) == 0, f'bad battleground events were stored: {records(lua)}')
+
+# the form: the Raid / BG switch shows the raids (new event) or exactly the three battlegrounds; Arathi Basin takes 15
+# and 0 / 4 / 6 / 5, hides the size buttons ("15 fő" instead), Raidek száma and the Tank box; published it is saved as
+# such; editing shows BG again; switching back to Raid shows the raids with nothing picked
+lua.execute('texts = {}')
+g.SlashCmdList.KODOTIMES('raid')
+g.Click(g.KodoTimesRaidNew)
+form = g.KodoTimesRaidFrame.form
+RAID_IDS, BG_IDS = ('barrow', 'hyjal', 'onyxia'), ('wsg', 'ab', 'darkspear')
+
+
+def raid_buttons():
+    return [i for i in RAID_IDS + BG_IDS if g['KodoTimesRaidFormRaid_' + i].__shown]
+
+
+def targets():
+    return [text(g['KodoTimesRaidFormTarget_' + r]) for r in ('tank', 'healer', 'melee', 'ranged')]
+
+
+check(g.KodoTimesRaidFormKind_raid.label.__text == 'Raid' and g.KodoTimesRaidFormKind_bg.label.__text == 'BG'
+      and g.KodoTimesRaidFormKind_raid.active and not g.KodoTimesRaidFormKind_bg.active and form.kind == 'raid',
+      'a new event\'s form does not start on Raid')
+check(raid_buttons() == list(RAID_IDS), f'the Raid switch shows {raid_buttons()}')
+g.Click(g.KodoTimesRaidFormKind_bg)
+check(g.KodoTimesRaidFormKind_bg.active and not g.KodoTimesRaidFormKind_raid.active and form.kind == 'bg',
+      'BG is not the active switch')
+check(raid_buttons() == list(BG_IDS), f'the BG switch shows {raid_buttons()}')
+check([g['KodoTimesRaidFormRaid_' + i].label.__text for i in BG_IDS] == ['Warsong Gulch', 'Arathi Basin', 'Darkspear Islands']
+      and all(g['KodoTimesRaidFormRaid_' + i].icon.__texture.startswith('Interface\\Icons\\') for i in BG_IDS),
+      'the battleground buttons are not named Warsong Gulch / Arathi Basin / Darkspear Islands with their icons')
+check(not g.KodoTimesRaidFormRaids.__shown and not g.KodoTimesRaidFormTarget_tank.__shown
+      and not g.KodoTimesRaidFormSize.__shown, 'BG before a pick: Raidek száma, the Tank box or the size buttons shown')
+g.Click(g.KodoTimesRaidFormRaid_ab)
+check(form.raid == 'ab' and form.size == 15 and targets() == ['0', '4', '6', '5'] and g.KodoTimesRaidFormRaid_ab.active,
+      f'Arathi Basin picked: raid {form.raid}, size {form.size}, targets {targets()}')
+check(not g.KodoTimesRaidFormRaids.__shown and not g.KodoTimesRaidFormTarget_tank.__shown
+      and g.KodoTimesRaidFormTarget_healer.__shown and form.sizeFixed.__shown and form.sizeFixed.__text == '15 fő'
+      and not g.KodoTimesRaidFormSize.__shown,
+      'with Arathi Basin Raidek száma, the Tank box or the size buttons are shown, or the size does not say 15 fő')
+tank_label = g.KodoTimesRaidFormTargets.labels.tank
+check(not tank_label.__shown, 'the Tank target label is shown with BG')
+g.Click(g.KodoTimesRaidFormRaid_wsg)
+check(form.size == 10 and targets() == ['0', '3', '4', '3'] and not g.KodoTimesRaidFormRaids.__shown
+      and form.sizeFixed.__text == '10 fő', f'Warsong Gulch picked: size {form.size}, targets {targets()}, '
+      f'Raidek száma shown {g.KodoTimesRaidFormRaids.__shown}')
+g.Click(g.KodoTimesRaidFormRaid_ab)
+g.KodoTimesRaidFormName.SetText(g.KodoTimesRaidFormName, 'AB csütörtök')
+g.Click(g.KodoTimesRaidFormPublish)
+lst = ns.Raid.List('event')
+d = lst[1].data if len(lst) == 1 else None
+check(d is not None and d.raid == 'ab' and d.size == 15 and d.raids is None
+      and to_py(d.targets) == {'tank': 0, 'healer': 4, 'melee': 6, 'ranged': 5} and d.status == 'SignupsOpen',
+      f'the published Arathi Basin event is {to_py(d) if d else None}')
+f = g.KodoTimesRaidFrame
+ov = f.eventPanels.overview
+check(f.header.size.__text == '15 fő' and f.header.icon.__texture == ns.RaidCatalog.Get('ab').icon,
+      f'the header of the Arathi Basin event says {f.header.size.__text!r}')
+check(not ov.roster.cells.tank.__shown and ov.roster.cells.healer.__shown and ov.roster.cells.dps.__shown
+      and ov.roster.cells.healer.count.__text == '0 / 4' and ov.roster.cells.dps.count.__text == '0 / 11'
+      and ov.roster.total.__text == '0 / 15', 'Roster állapot of a battleground event shows a Tank cell or wrong counts')
+check(not ov.buffs.__shown and ov.info.__shown and not ov.info.bosses.__shown and ov.info.zone.__text == 'Arathi Highlands',
+      'a battleground event shows Raid buff lefedettség or a boss count')
+check(not g.KodoTimesRaidEventTab_buffs.__shown and all(g['KodoTimesRaidEventTab_' + t].__shown
+                                                        for t in ('overview', 'signups', 'roster', 'info')),
+      'a battleground event shows the Buffok tab or lost another tab')
+bosses = g.KodoTimesRaidBosses
+check(bosses.__enabled is False and bosses.__alpha == 0.45, 'Bossok is not greyed out on a battleground event')
+g.Click(g.KodoTimesRaidEventTab_signups)
+g.Click(g.KodoTimesRaidEventTab_roster)
+g.Click(g.KodoTimesRaidEventTab_info)
+# editing: BG is the switch, Arathi Basin picked, the Tank box hidden; Raid shows the raids again, nothing picked
+g.Click(g.KodoTimesRaidAction_edit)
+check(form.kind == 'bg' and g.KodoTimesRaidFormKind_bg.active and raid_buttons() == list(BG_IDS)
+      and g.KodoTimesRaidFormRaid_ab.active and form.size == 15 and targets() == ['0', '4', '6', '5']
+      and not g.KodoTimesRaidFormTarget_tank.__shown and not g.KodoTimesRaidFormRaids.__shown,
+      f'editing the Arathi Basin event: kind {form.kind}, buttons {raid_buttons()}, targets {targets()}')
+g.Click(g.KodoTimesRaidFormKind_raid)
+check(form.kind == 'raid' and raid_buttons() == list(RAID_IDS) and form.raid is None and form.size is None
+      and g.KodoTimesRaidFormTarget_tank.__shown and g.KodoTimesRaidFormSize.__shown and not form.sizeFixed.__shown,
+      f'back to Raid: kind {form.kind}, buttons {raid_buttons()}, raid {form.raid}, size {form.size}')
+g.Click(g.KodoTimesRaidFormRaid_barrow)
+check(targets() == ['2', '3', '2', '3'] and g.KodoTimesRaidFormRaids.__shown, 'Barrow Deeps after BG does not fill 2/3/2/3')
+g.Click(g.KodoTimesRaidFormCancel)
+# Hungarian only in the battleground views (the form with BG, Áttekintés, Jelentkezők, Roster, Infó / Taktika)
+on_screen = [t for t in g.texts.values() if isinstance(t, str)]
+english = sorted({m.group(0) for t in on_screen for m in ENGLISH.finditer(without_names(t))})
+check(not english, f'English words in the battleground views: {english}')
+# a Buffok tab left open goes to Áttekintés on a battleground event, and is back on a raid event
+hy = ns.Raid.Save('event', None, event(lua, start=start + 86400, deadline=start, end=start + 86400 + 3 * 3600,
+                                       invite=start + 86400 - 900), None)
+ns.RaidUI.Refresh()
+row_of = {r.key: r for r in f.rows.values() if r.key}
+g.Click(row_of['event:' + hy.id])
+g.Click(g.KodoTimesRaidEventTab_buffs)
+check(f.eventPanels.buffs.__shown and g.KodoTimesRaidEventTab_buffs.__shown,
+      'Buffok does not open on a raid event')
+g.Click(row_of['event:' + lst[1].id])
+check(not f.eventPanels.buffs.__shown and ov.__shown and not g.KodoTimesRaidEventTab_buffs.__shown,
+      'Buffok stays open on a battleground event')
+g.Click(row_of['event:' + hy.id])
+check(f.eventPanels.buffs.__shown and g.KodoTimesRaidEventTab_buffs.__shown and not bool(f.eventPanels.overview.__shown),
+      'Buffok is not back on the raid event')
+g.Click(g.KodoTimesRaidEventTab_overview)
+check(ov.buffs.__shown and ov.roster.cells.tank.__shown and ov.info.bosses.__shown, 'a raid event after a battleground lost its Tank cell, buffs or bosses')
+# the release: TOC 0.14.0 or later, its README.txt changelog entry says battleground events show only on the new version
+readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
+entry = re.search(r'^0\.14\.0: .*?(?=^\S)', readme, re.S | re.M)
+check(entry is not None and 'Battleground' in entry.group(0) and 'csak a 0.14.0-s és újabb verzión látszanak' in entry.group(0)
+      and 'Alterac Valley' in entry.group(0), 'README.txt has no 0.14.0 changelog entry saying battleground events show only on the new version')
+check('Battleground esemény (0.14.0' in readme.split('KÉZI TESZTEK')[1] if 'KÉZI TESZTEK' in readme else False,
+      'README.txt has no manual test of battleground events')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -1129,4 +1299,8 @@ print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); K
       'banners, main tab / Szerkesztés / Törlés / date / size / role / Raid infó icons, check mark only on a met target, '
       'Bossok (13), Taktika megnyitása Hamarosan or opening Infó / Taktika; at least 880 x 680; 0.12.11: raids '
       'missing / 1 / 2 (10 and 20 players) valid, 2 at 40, 3, 0, 1.5, "x" refused; Raidek száma 1 / 2 on the form '
-      '(hidden at 40), saved, shown again when editing; "10 fő × 2" in the header and the list row')
+      '(hidden at 40), saved, shown again when editing; "10 fő × 2" in the header and the list row; 0.14.0: '
+      'List("raid") / List("bg") (Warsong Gulch 10, Arathi Basin 15, Darkspear Islands 15, no Alterac Valley), battleground '
+      'events valid at their size with tank 0 and 1 raid, refused with a Hungarian message otherwise; the form\'s Raid / BG '
+      'switch (Arathi Basin: 15, 0/4/6/5, no Raidek száma or Tank box), edited as BG; no Tank cell, buff block, boss count '
+      'or Buffok tab on a battleground event (Buffok back on a raid event); Hungarian; README.txt changelog')

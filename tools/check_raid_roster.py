@@ -915,6 +915,52 @@ check('A1, A2, B1, B2' in manual and 'Roster (x/20)' in manual, 'README.txt has 
 md = (root / 'README.md').read_text(encoding='utf-8')
 check('Két raid egy eseményen' in md and '0.12.11-re frissített' in md, 'README.md does not describe 2 raids')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.14.0: an Arathi Basin event (15 players, a battleground): 3 teams and Tartalék, "Roster (x/15)", no Tank role
+# button in the editor (Gyógyító and DPS, Eltávolítás right after them); the member sees the same 3 teams and title
+b_gm, b_tag = Client('Gm', 0, 21), Client('Tag', 4, 22, 'WARRIOR')
+bnet = Guild(b_gm, b_tag)
+ab = b_gm.event(name='AB premade', raid='ab', size=15, targets={'tank': 0, 'healer': 4, 'melee': 6, 'ranged': 5})
+check(ab is not None, 'the officer could not publish an Arathi Basin event')
+bnet.run(3)
+check(b_gm.R.Teams(15) == 3 and b_gm.R.Teams(15, 2) == 3, f'a 15-player event has {b_gm.R.Teams(15)} teams')
+p = b_gm.open_event(ab.id, 'roster')
+check(b_gm.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (0/15)',
+      f'the Arathi Basin Roster tab is titled {b_gm.g.KodoTimesRaidEventTab_roster.label.__text!r}')
+check(all(b_gm.shown(f'KodoTimesRaidRosterTeam_{t}') for t in (0, 1, 2, 3)) and not b_gm.shown('KodoTimesRaidRosterTeam_4')
+      and sorted(grid(p)) == [0, 1, 2, 3], f'the Arathi Basin roster offers the teams {sorted(grid(p))}')
+check(not b_gm.shown('KodoTimesRaidRosterRole_TANK') and b_gm.shown('KodoTimesRaidRosterRole_HEALER')
+      and b_gm.shown('KodoTimesRaidRosterRole_DPS'), 'the Arathi Basin roster editor shows a Tank role button')
+after_dps = b_gm.lua.eval('''function()
+    local rm, dps, heal = KodoTimesRaidRosterRemove, KodoTimesRaidRosterRole_DPS, KodoTimesRaidRosterRole_HEALER
+    local p, h = rm.__points[1], heal.__points[1]
+    return p[2] == dps and h[1] == "TOPLEFT" and h[2] == 160
+end''')
+check(after_dps(), 'Gyógyító does not take the Tank button\'s place, or Eltávolítás is not right of DPS')
+b_gm.g.KodoTimesRaidRosterName.SetText(b_gm.g.KodoTimesRaidRosterName, 'Tag')
+b_gm.click('KodoTimesRaidRosterAdd')
+b_gm.click('KodoTimesRaidRosterRole_HEALER')
+b_gm.click('KodoTimesRaidRosterTeam_3')
+b_gm.click('KodoTimesRaidRosterSave')
+bnet.run(5)
+check(b_gm.roster(ab.id) == {'Tag': 'HEALER:3'} and b_tag.roster(ab.id) == {'Tag': 'HEALER:3'},
+      f'the Arathi Basin roster is {b_gm.roster(ab.id)} / {b_tag.roster(ab.id)}')
+check(b_gm.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (1/15)',
+      f'after saving the tab is titled {b_gm.g.KodoTimesRaidEventTab_roster.label.__text!r}')
+tp = b_tag.open_event(ab.id, 'roster')
+check(b_tag.g.KodoTimesRaidEventTab_roster.label.__text == 'Roster (1/15)' and sorted(grid(tp)) == [0, 1, 2, 3]
+      and grid(tp)[3] == [('Tag', 'Gyógy.')], f'the member sees {b_tag.g.KodoTimesRaidEventTab_roster.label.__text!r}, '
+      f'{grid(tp)}')
+# a raid event keeps its Tank button
+hy = b_gm.event(name='Hyjal AB után')
+bnet.run(2)
+b_gm.open_event(hy.id, 'roster')
+first_tank = b_gm.lua.eval('''function()
+    local t = KodoTimesRaidRosterRole_TANK.__points[1]
+    return KodoTimesRaidRosterRemove.__points[1][2] == KodoTimesRaidRosterRole_DPS and t[1] == "TOPLEFT" and t[2] == 160
+end''')
+check(b_gm.shown('KodoTimesRaidRosterRole_TANK') and first_tank(), 'a raid event lost the Tank role button')
+
 if failures:
     print('FAIL:')
     for failure in failures:
