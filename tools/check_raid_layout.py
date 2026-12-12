@@ -980,6 +980,49 @@ def form_and_buffs(c, narrow, rows):
 
 form_and_buffs(gm, False, 13)
 
+# 0.15.0: an Arathi Basin event (15 players, a battleground) with Gyógyító / DPS signups and a roster: Áttekintés
+# (no Tank cell, no Raid buff lefedettség: Raid infó as wide as Roster állapot), Jelentkezők (no Tank in the summary or
+# the add panel), Roster (3 teams, no Tank button); and the form with BG picked (no Raidek száma, no Tank box)
+# (first in Közelgő raidek: the smallest window lists fewer rows)
+ab_ev = gm.event(name='AB premade', raid='ab', size=15, targets={'tank': 0, 'healer': 4, 'melee': 6, 'ranged': 5},
+              start=START - 1200, invite=START - 1500)
+for name, role, note, spec in SIGNUPS:
+    if role != 'TANK':
+        rec, errs = gm.g.Try(gm.ns.RaidSignups.SubmitFor, ab_ev.id, name, 'Attending', role, note, spec)
+        check(rec is not None, f'the Arathi Basin signup of {name} was not saved: {errs and dict(errs.items())}')
+rec, errs = gm.g.Try(gm.ns.RaidRoster.Save, ab_ev.id, to_lua(gm.lua, {'Aravir Unkas': 'HEALER:1', 'Burnout Lexo': 'DPS:1',
+                                                                  'Lazarus': 'HEALER:2', 'Suku': 'HEALER:3',
+                                                                  'Dragu Zakhaar': 'DPS:3', 'Tag': 'DPS:0'}), None)
+check(rec is not None, f'the Arathi Basin roster was not saved: {errs and dict(errs.items())}')
+net.run(10)
+BG_TABS = ('overview', 'signups', 'roster')
+
+
+def sweep_bg(size):
+    for c, who in ((gm, 'officer'), (tag, 'member')):
+        for tab in BG_TABS:
+            c.open_event(ab_ev.id, tab)
+            c.sweep(f'{who}, {size}, Arathi Basin, {tab} tab')
+        ov = c.window().eventPanels.overview
+        check(not shown(c.g.KodoTimesRaidEventTab_buffs) and not shown(ov.buffs) and not shown(ov.roster.cells.tank)
+              and c.box(ov.info)[0] == c.box(ov.roster)[0] and c.box(ov.info)[2] == c.box(ov.roster)[2],
+              f'{who}, {size}: the Arathi Basin Áttekintés shows Buffok, the buff block or a Tank cell, or Raid infó is '
+              f'not as wide as Roster állapot ({c.box(ov.info)}, {c.box(ov.roster)})')
+        tabs = [c.box(c.g['KodoTimesRaidEventTab_' + t]) for t in ('overview', 'signups', 'roster', 'info')]
+        check(all(a[2] < b[0] for a, b in zip(tabs, tabs[1:])) and tabs[-1][2] <= c.box(c.window().eventTabBar)[2],
+              f'{who}, {size}: the Arathi Basin event tabs are not laid out in a row within their bar: {tabs}')
+    gm.click('KodoTimesRaidNew')
+    gm.click('KodoTimesRaidFormKind_bg')
+    gm.click('KodoTimesRaidFormRaid_ab')
+    check(not shown(gm.g.KodoTimesRaidFormRaids) and not shown(gm.g.KodoTimesRaidFormTarget_tank)
+          and [b for b in ('wsg', 'ab', 'darkspear', 'barrow', 'hyjal', 'onyxia') if shown(gm.g['KodoTimesRaidFormRaid_' + b])]
+          == ['wsg', 'ab', 'darkspear'], f'{size}: the form with BG shows Raidek száma, the Tank box or a raid')
+    gm.sweep(f'officer, {size}, the event form with BG (Arathi Basin)')
+    gm.click('KodoTimesRaidFormCancel')
+
+
+sweep_bg('920 x 740')
+
 # the smallest window, 880 x 680: as WoW does on a resize, every OnSizeChanged runs; then the same sweeps
 for c in (gm, tag):
     w = c.window()
@@ -1009,6 +1052,7 @@ for c, who in ((gm, 'officer'), (tag, 'member')):
         c.sweep(f'{who}, 880 x 680, 10 x 2, {tab} tab')
     c.open_event(two20.id, 'roster')
     c.sweep(f'{who}, 880 x 680, 20 x 2, roster tab')
+sweep_bg('880 x 680')
 
 # ---------------------------------------------------------------------------------------------------------------
 # 0.14.1 (#60): Közelgő raidek grouped by day. A heading ("Szerda, dec. 16.") before each day's first raid, the day's
@@ -1154,4 +1198,6 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       'on Infó / Taktika and the Taktikák tab, at both sizes; Onyxia\'s tactic without a boss row; 0.14.1: Közelgő raidek '
       'grouped by day ("Szerda, dec. 16." before each day, its raids by start, rows keeping their date, selection, '
       'Beosztva / Tartalék / +1), as many as fit above the sync line at 920 x 740, 880 x 680 and 1600 x 1100 with '
-      '"+ még N esemény" for the rest, no day heading under Korábbi raidek')
+      '"+ még N esemény" for the rest, no day heading under Korábbi raidek; '
+      '0.15.0: an Arathi Basin event\'s Áttekintés (no Tank cell, no buff block, Raid infó full width), Jelentkezők and '
+      'Roster (3 teams, no Tank) and the form with BG picked, at both sizes')

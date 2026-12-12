@@ -401,9 +401,12 @@ Raid.Trim = Trim
 -- 0.12.11: data.raids, how many raids the event is (optional: missing is 1). A 10- or 20-player event may be 2 raids
 -- (A and B, each of that size, the role targets per raid): one signup, the Roster splits them. 2 only for 10 or 20.
 local function SplitSize(size) return size == 10 or size == 20 end
--- 1 or 2 (2 only when data.raids is 2 and the size 10 or 20)
+-- 0.15.0: an event for a battleground of the catalogue (data.raid is "wsg", "ab", "darkspear")
+local function IsBG(d) return type(d) == "table" and ns.RaidCatalog ~= nil and ns.RaidCatalog.IsBG(d.raid) end
+Raid.IsBG = IsBG
+-- 1 or 2 (2 only when data.raids is 2 and the size 10 or 20; 0.15.0: a battleground event is always 1)
 function Raid.RaidCount(d)
-    if type(d) == "table" and tonumber(d.raids) == 2 and SplitSize(tonumber(d.size)) then return 2 end
+    if type(d) == "table" and tonumber(d.raids) == 2 and SplitSize(tonumber(d.size)) and not IsBG(d) then return 2 end
     return 1
 end
 -- every raid's players together: size x raids (0 when the size is missing)
@@ -422,11 +425,16 @@ function Raid.ValidateEvent(d)
     elseif #name > NAME_MAX then e.name = format("A név legfeljebb %d karakter lehet.", NAME_MAX) end
     local raid = ns.RaidCatalog and ns.RaidCatalog.Get(d.raid)
     if not raid then e.raid = "Válassz raidet." end
+    -- 0.15.0: a battleground event is its battleground's size, 1 raid and has no tank target; a raid's as before
+    local bg = raid ~= nil and raid.kind == "bg"
     local size = tonumber(d.size)
-    if not ns.RaidCatalog.DefaultTargets(size) then e.size = "A méret 10, 20 vagy 40 fő lehet." end
+    if bg then
+        if size ~= raid.size then e.size = format("A(z) %s csak %d fős lehet.", raid.name, raid.size) end
+    elseif not ns.RaidCatalog.DefaultTargets(size) then e.size = "A méret 10, 20 vagy 40 fő lehet." end
     if d.raids ~= nil then
         local raids = d.raids
         if raids ~= 1 and raids ~= 2 then e.raids = "A raidek száma 1 vagy 2 lehet."
+        elseif raids == 2 and bg then e.raids = "Battlegroundra csak egy csapat mehet: a raidek száma 1."
         elseif raids == 2 and not SplitSize(size) then e.raids = "Két raid csak 10 vagy 20 fős eseménynél lehet." end
     end
     local start, deadline = tonumber(d.start), tonumber(d.deadline)
@@ -456,6 +464,9 @@ function Raid.ValidateEvent(d)
         end
         if not e.targets and size and sum > size then
             e.targets = format("A role-célok összege (%d) több, mint a méret (%d).", sum, size)
+        end
+        if not e.targets and bg and tonumber(t.tank) ~= 0 then
+            e.targets = "Battlegroundon nincs tank: a Tank cél 0 legyen."
         end
     end
     if d.desc ~= nil and (type(d.desc) ~= "string" or #d.desc > DESC_MAX) then
