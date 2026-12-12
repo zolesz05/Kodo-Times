@@ -57,7 +57,8 @@ local L = {
     conflictKept = "Megtartott változat: %s (%s)", conflictLost = "Elvetett változat: %s (%s)",
     conflictDeleted = "törlés", conflictHint = "Ellenőrizd, és ha kell, szerkeszd újra.",
     formNew = "Új raid esemény", formEdit = "Esemény szerkesztése",
-    fName = "Név", fRaid = "Raid", fSize = "Méret", kinds = { raid = "Raid", bg = "BG" }, fRaids = "Raidek száma", fStart = "Kezdés", fDeadline = "Határidő",
+    fName = "Név", fSize = "Méret", fRaids = "Raidek száma", fStart = "Kezdés", fDeadline = "Határidő",
+    kinds = { raid = "Raid", bg = "BG" },   -- 0.15.0: the form's Raid / BG switch
     fEnd = "Várható vége", fInvite = "Invite időpont", needDate = "Add meg ÉÉÉÉ.HH.NN ÓÓ:PP formában.",
     infoInvite = "Invite: %s", infoEnd = "Várható vége: %s",
     fTargets = "Role-célok", fDesc = "Rövid leírás", dateHint = "ÉÉÉÉ.HH.NN ÓÓ:PP", total = "összesen: %d / %d fő",
