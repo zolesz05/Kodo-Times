@@ -82,7 +82,9 @@ RAID MANAGEMENT (0.11.0)
   erősebb vörös fény. Az elrendezés nem változott.
   - Raidek: bal oldalt a Közelgő raidek és a Korábbi raidek lenyitható listája (egyszerre az egyik van nyitva; a
     korábbiak a lemondott, a befejezett és a kezdésük után 6 órával még meg nem jelölt események), alatta a szinkron állapota, az utolsó sikeres szinkron ideje és
-    az Újraszinkronizálás gomb. Jobb oldalt a kiválasztott esemény: státusz (Vázlat / Jelentkezés nyitva / Jelentkezés
+    az Újraszinkronizálás gomb. A Közelgő raidek napok szerint tagolva (0.14.1): minden nap előtt napfejléc
+    ("Szerda, dec. 16."), alatta az aznapi raidek kezdés szerint; annyi raid látszik, amennyi a szinkron sora fölé fér
+    (legfeljebb 9, magasabb ablakban több), a többit a "+ még N esemény" sor számolja. Jobb oldalt a kiválasztott esemény: státusz (Vázlat / Jelentkezés nyitva / Jelentkezés
     lezárva / Lemondva / Befejezve), határidő, Áttekintés (Roster állapot: a roster csapatai, roster nélkül a
     jelentkezők a role-célokhoz képest, létszám; Raid buff lefedettség, raid infó a Taktika megnyitása és Bossok (N)
     gombbal, rövid leírás, alul a jelentkezősáv), Jelentkezők (N), Roster (x/méret), Buffok és Infó / Taktika.
@@ -345,6 +347,14 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        fülön a Barrow Deeps gombbal ugyanez, Onyxiára váltva a bosssor eltűnik.
     6. Az ablakot a legkisebbre (0.12.1 óta 880x680) húzva az Áttekintés blokkjai nem lógnak egymásba vagy ki az
        ablakból (ami nem fér el, levágódik).
+  Napfejlécek a Közelgő raidek listában (0.14.1; egy guildtag, legalább 3 közelgő raid két napon, pl. kettő szerdán,
+  egy csütörtökön):
+    1. Raidek fül, Közelgő raidek lenyitva: "Szerda, dec. 16." fejléc, alatta a két szerdai raid kezdés szerint (a
+       korábbi felül), majd "Csütörtök, dec. 17." és alatta a csütörtöki. A sorok dátuma, jelvényei ("Beosztva",
+       "Tartalék", officernél "+K") és a kijelölés (arany él) ugyanúgy, mint eddig; semmi nem takar mást.
+    2. A Korábbi raidek fejlécre kattintva ott nincs napfejléc; vissza a Közelgő raidekre: újra napok szerint.
+    3. Sok (10+) közelgő raidnél az utolsó sor, a "+ még N esemény" és a Korábbi raidek fejléc a szinkron sora fölött
+       marad; az ablakot magasabbra húzva elengedéskor több raid látszik, N ennyivel kisebb.
   Két raid egy eseményen (0.12.11; GM és egy Member két gépen, mindkettőn 0.12.11):
     1. GM: Új raid esemény, Barrow Deeps (10 fő): a méret mellett "Raidek száma" 1 kijelölve; 2-t választva az összesen
        sor "raidenként: 10 / 10 fő". 40 fő gombra kattintva a választó eltűnik, 10 főre vissza: újra 1. 2-vel
@@ -663,6 +673,12 @@ TUDNIVALÓK
         Hyjal Summit ("Még nincs taktika") nem változott; semmi nem szinkronizálódik, a régebbi verzió továbbra is "Még
         nincs taktika"-t mutat. Öt új textúrafájl (Textures\barrow_*): a klienst teljesen újra kell indítani (a
         /reload nem elég), különben a vázlatok helyén fekete vagy zöld négyzet látszik.
+0.14.1: A Raidek fül Közelgő raidek listája napok szerint tagolva: minden nap előtt napfejléc (pl. "Szerda, dec.
+        16."), alatta az aznapi raidek kezdés szerint. A lenyitás, a kijelölés, a jelvények (Beosztva, Tartalék, +K)
+        és az üres lista szövege nem változott. Annyi raid látszik, amennyi a szinkron sora fölé fér (legfeljebb 9, az
+        ablak méretétől függően; eddig sok raidnél a lista a szinkron sorára lógott), a többit a "+ még N esemény" sor
+        számolja; az ablak átméretezése után a lista újra kitöltődik. A Korábbi raidek lista napfejléc nélkül, ugyanígy
+        fér el. Semmi nem szinkronizálódik másképp.
 0.15.0: Battleground események: az esemény űrlapján Raid / BG kapcsoló; BG-n Warsong Gulch (10), Arathi Basin (15)
         és Darkspear Islands (15) hirdethető (Alterac Valley nem). A méret és a role-célok a battlegroundé (Tank 0,
         Raidek száma nincs). Jelentkezni csak 60-as karakterrel, Gyógyító vagy DPS szereppel lehet (a guildtől jövő

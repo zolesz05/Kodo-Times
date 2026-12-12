@@ -32,6 +32,10 @@ as before (13). A frame that clips its children (SetClipsChildren: the Áttekint
 0.13.1: the resize grip (KodoTimesRaidResize, 18 x 18 at the bottom right) shows ICONS.resize, the list headers' down
 arrow turned 45 degrees to point down-right, bronze at 0.7, gold at 1 on hover; pressed it sizes the window from the
 corner, let go it saves the size and turns bronze again. The stub textures remember their alpha and rotation.
+0.14.1 (#60): Közelgő raidek grouped by day: a heading (UI.FormatDay, "Szerda, dec. 16.") before each day's first
+raid, the day's raids under it by start, keeping their date, selection, Beosztva / Tartalék and "+1"; headings and rows
+stacked without overlap, as many raids as fit above the sync line (at most 9) at 920 x 740, 880 x 680 and 1600 x 1100
+(letting go of the resize grip fills the list again), "+ még N esemény" counting the rest; none under Korábbi raidek.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
 """
 from pathlib import Path
@@ -1050,6 +1054,129 @@ for c, who in ((gm, 'officer'), (tag, 'member')):
     c.sweep(f'{who}, 880 x 680, 20 x 2, roster tab')
 sweep_bg('880 x 680')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.14.1 (#60): Közelgő raidek grouped by day. A heading ("Szerda, dec. 16.") before each day's first raid, the day's
+# raids under it by start; the rows keep their selection, badge and count; the headings and rows stack without
+# overlapping, "+ még N esemény" counts the raids left out, and the list, that line and the folded Korábbi raidek
+# header stay above the sync line at 920 x 740, 880 x 680 and 1600 x 1100; Korábbi raidek shows no heading
+lua_time = 'time({year=%d, month=%d, day=%d, hour=%d, min=0, sec=0})'
+check(gm.ns.RaidUI.FormatDay(gm.lua.eval(lua_time % (2026, 12, 16, 20))) == 'Szerda, dec. 16.'
+      and gm.ns.RaidUI.FormatDay(gm.lua.eval(lua_time % (2026, 12, 20, 0))) == 'Vasárnap, dec. 20.'
+      and gm.ns.RaidUI.FormatDay(gm.lua.eval(lua_time % (2027, 3, 1, 23))) == 'Hétfő, márc. 1.',
+      'UI.FormatDay does not say "Szerda, dec. 16." (the full day name, the month short, the day)')
+dg, dt = Client('Gm', 0), Client('Tag', 4)
+dg.name, dt.name = 'Gm', 'Tag'
+dnet = Guild(dg, dt)
+
+
+def day_at(c, days, hour):
+    """START's day plus days, at hour:00 (local time, as the addon's date() reads it)."""
+    return c.lua.eval(f'(function() local t = date("*t", {START}); t.day = t.day + {days}; '
+                      f't.hour, t.min, t.sec = {hour}, 0, 0; return time(t) end)()')
+
+
+def sidebar(c):
+    """What the open list shows, top to bottom: ('day', text, box) and ('event', key, box)."""
+    f = c.window()
+    items = [('day', h.text.__text, c.box(h)) for h in f.dayHeads.values() if shown(h)]
+    items += [('event', r.key, c.box(r)) for r in f.rows.values() if shown(r)]
+    return sorted(items, key=lambda it: -it[2][3])
+
+
+def stacked(c, who):
+    """Nothing in the list overlaps the next; the more line, the folded header and the list stay above the sync line."""
+    f = c.window()
+    items = sidebar(c)
+    for a, b in zip(items, items[1:]):
+        check(a[2][1] >= b[2][3], f'{who}: {a[:2]} {a[2]} overlaps {b[:2]} {b[2]}')
+    sync_top = c.box(f.syncText)[3]
+    lowest = [it[2][1] for it in items]
+    if f.moreText.__text:
+        lowest.append(c.box(f.moreText)[1])
+    if f.upcomingHeader.open and shown(f.pastHeader) and items:
+        past = c.box(f.pastHeader)
+        check(past[3] <= items[-1][2][1], f'{who}: Korábbi raidek {past} is not under the list (last {items[-1][2]})')
+        lowest.append(past[1])
+    check(not lowest or min(lowest) >= sync_top, f'{who}: the list reaches down to {min(lowest)}, under the sync line\'s top {sync_top}')
+    c.sweep(f'{who}, the sidebar list', f.side)
+    return items
+
+
+f2 = dg.window()
+dg.click('KodoTimesRaidMainTab_raids')
+check(f2.emptyText.__text.startswith('Nincs közelgő raid.') and not any(shown(h) for h in f2.dayHeads.values()),
+      f'an empty Közelgő raidek says {f2.emptyText.__text!r} with day headings {[h.text.__text for h in f2.dayHeads.values() if shown(h)]}')
+# three raids on two days, saved out of order: Wednesday 20:00, Thursday 19:00, Wednesday 18:00
+e20 = dg.event(name='Esti raid', start=day_at(dg, 0, 20), deadline=day_at(dg, 0, 17), end=day_at(dg, 0, 23), invite=day_at(dg, 0, 19))
+e2 = dg.event(name='Másnapi raid', start=day_at(dg, 1, 19), deadline=day_at(dg, 1, 17), end=day_at(dg, 1, 22), invite=day_at(dg, 1, 18))
+e18 = dg.event(name='Korai raid', start=day_at(dg, 0, 18), deadline=day_at(dg, 0, 16), end=day_at(dg, 0, 21), invite=day_at(dg, 0, 17))
+rec, errs = dg.g.Try(dg.ns.RaidRoster.Save, e2.id, to_lua(dg.lua, {'Gm': 'TANK:1'}), None)
+check(rec is not None, f'the roster of the second day was not saved: {errs and dict(errs.items())}')
+rec, errs = dg.g.Try(dg.ns.RaidRoster.Save, e20.id, to_lua(dg.lua, {'Gm': 'TANK:0'}), None)
+check(rec is not None, f'the roster of the evening raid was not saved: {errs and dict(errs.items())}')
+dnet.run(10)
+for c in (dg, dt):   # after the first sync a member's signup is unread for the officer
+    c.ns.RaidSync.Resync()
+    dnet.run(15)
+check(all(c.ns.RaidSync.Status().lastSync for c in (dg, dt)), 'the day-heading guild did not sync')
+rec, errs = dt.g.Try(dt.ns.RaidSignups.Submit, e18.id, 'Attending', 'DPS', '', 'FROST')
+check(rec is not None, f'the member\'s signup was not saved: {errs and dict(errs.items())}')
+dnet.run(5)
+dg.click('KodoTimesRaidMainTab_raids')
+want = [('day', dg.ns.RaidUI.FormatDay(e18.data.start)), ('event', 'event:' + e18.id), ('event', 'event:' + e20.id),
+        ('day', dg.ns.RaidUI.FormatDay(e2.data.start)), ('event', 'event:' + e2.id)]
+got = [it[:2] for it in stacked(dg, '#60, 3 raids on 2 days')]
+check(got == want, f'3 raids on 2 days are listed as {got}, expected {want}')
+check(want[0][1] != want[3][1] and want[0][1].endswith('.') and ', ' in want[0][1], f'the day headings say {want[0][1]!r} / {want[3][1]!r}')
+rows = {r.key: r for r in f2.rows.values() if shown(r)}
+check(rows['event:' + e18.id].when.__text == dg.ns.RaidUI.FormatWhen(e18.data.start)
+      and rows['event:' + e18.id].countText == '+1' and rows['event:' + e18.id].badgeText is None
+      and rows['event:' + e20.id].badgeText == 'Tartalék' and rows['event:' + e2.id].badgeText == 'Beosztva',
+      'the rows under the day headings lost their own date, "+1", "Tartalék" or "Beosztva": '
+      f'{[(r.name.__text, r.when.__text, r.badgeText, r.countText) for r in rows.values()]}')
+check(f2.moreText.__text == '' and list(f2.listed.values())[0].id == e18.id and len(list(f2.listed.values())) == 3,
+      f'with 3 raids "{f2.moreText.__text}" is shown, or f.listed is not the 3 raids')
+# selection: the row of the second day lights up and opens its page, the heading does not move it
+dg.g.Click(rows['event:' + e2.id])
+check(rows['event:' + e2.id].selected and shown(rows['event:' + e2.id].glow[1]) and dg.ns.RaidUI.SelectedEvent() is not None
+      and dg.ns.RaidUI.SelectedEvent().id == e2.id, 'clicking the second day\'s raid did not select it')
+check([it[:2] for it in sidebar(dg)] == want, 'selecting a raid changed the grouping')
+# Korábbi raidek: no day heading; folding back brings them again
+dg.click('KodoTimesRaidPastHeader')
+check(not any(shown(h) for h in f2.dayHeads.values()) and f2.emptyText.__text == 'Nincs korábbi raid.',
+      'Korábbi raidek shows day headings')
+dg.click('KodoTimesRaidUpcomingHeader')
+check([it[:2] for it in sidebar(dg)] == want, 'Közelgő raidek opened again is not grouped by day')
+# a member sees the same grouping
+dt.window()
+dt.click('KodoTimesRaidMainTab_raids')
+got = [it[:2] for it in stacked(dt, '#60, member, 3 raids on 2 days')]
+check(got == want, f'the member\'s list is {got}, expected {want}')
+
+# twelve more raids on twelve days: as many as fit (at most 9), "+ még N esemény" for the rest, nothing under the sync line
+for i in range(12):
+    dg.event(name=f'Napi raid {i + 1}', start=day_at(dg, 2 + i, 20), deadline=day_at(dg, 2 + i, 17),
+             end=day_at(dg, 2 + i, 23), invite=day_at(dg, 2 + i, 19))
+counts = {}
+for size in ((920, 740), (880, 680), (1600, 1100)):
+    f2.SetSize(f2, *size)
+    dg.g.Run(dg.g.KodoTimesRaidResize, 'OnMouseUp', 'LeftButton')   # let go of the grip: the list fits the new height
+    items = stacked(dg, f'#60, 15 raids at {size[0]} x {size[1]}')
+    events = [it for it in items if it[0] == 'event']
+    days = [it for it in items if it[0] == 'day']
+    counts[size] = len(events)
+    check(items and items[0][0] == 'day' and 1 <= len(events) <= 9 and len(days) == len(events) - 1,
+          f'at {size}: {len(events)} raids and {len(days)} day headings shown')
+    check(f2.moreText.__text == f'+ még {15 - len(events)} esemény',
+          f'at {size} with {len(events)} of 15 raids shown the more line says {f2.moreText.__text!r}')
+check(counts[(880, 680)] <= counts[(920, 740)] < counts[(1600, 1100)],
+      f'a taller window does not list more raids: {counts}')
+f2.SetSize(f2, 920, 740)
+dg.g.Run(dg.g.KodoTimesRaidResize, 'OnMouseUp', 'LeftButton')
+dg.click('KodoTimesRaidPastHeader')
+check(not any(shown(h) for h in f2.dayHeads.values()), 'Korábbi raidek shows day headings with 15 raids')
+dg.click('KodoTimesRaidUpcomingHeader')
+
 if failures:
     print('FAIL:')
     for f_ in failures:
@@ -1068,6 +1195,9 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       'red, the active event tab gold; 0.13.1: the resize grip a bronze arrow turned to down-right, gold on hover, '
       'sizing from the corner and saving on release; the same sweeps at 880 x 680 pass (the form narrower, 12 Buffok rows); '
       '0.14.0: Barrow Deeps\' eight boss buttons in one row above the panels and every boss\'s sketch, Szükséges and text, '
-      'on Infó / Taktika and the Taktikák tab, at both sizes; Onyxia\'s tactic without a boss row; '
+      'on Infó / Taktika and the Taktikák tab, at both sizes; Onyxia\'s tactic without a boss row; 0.14.1: Közelgő raidek '
+      'grouped by day ("Szerda, dec. 16." before each day, its raids by start, rows keeping their date, selection, '
+      'Beosztva / Tartalék / +1), as many as fit above the sync line at 920 x 740, 880 x 680 and 1600 x 1100 with '
+      '"+ még N esemény" for the rest, no day heading under Korábbi raidek; '
       '0.15.0: an Arathi Basin event\'s Áttekintés (no Tank cell, no buff block, Raid infó full width), Jelentkezők and '
       'Roster (3 teams, no Tank) and the form with BG picked, at both sizes')
