@@ -122,7 +122,7 @@ local L = {
     lowLevel = "Csak 60-as karakter jelentkezhet.",   -- 0.12.5
     noSpec = "Spec: –", badSpec = "Ez a spec nem ehhez a classhoz tartozik.",   -- 0.12.6
     unread = " · +%d",                                  -- 0.12.7: after the tab's title
-    noTank = "Battlegroundra csak Gyógyító vagy DPS jelentkezhet.",   -- 0.14.0
+    noTank = "Battlegroundra csak Gyógyító vagy DPS jelentkezhet.",   -- 0.15.0
 }
 S.L = L
 
@@ -166,7 +166,7 @@ function S.LevelOf(rec)
     return level
 end
 
--- 0.14.0: may this role sign up to the event: on a battleground event only HEALER and DPS (no tank there)
+-- 0.15.0: may this role sign up to the event: on a battleground event only HEALER and DPS (no tank there)
 function S.RoleAllowed(ev, role)
     if role == "TANK" and ev and type(ev.data) == "table" and Raid.IsBG(ev.data) then return false end
     return true
@@ -178,7 +178,7 @@ function S.RolesFor(ev)
     return list
 end
 
--- does this signup count (Jelentkezők (N), the role summaries, the buffs): its player is LEVEL_MIN now. 0.14.0: a
+-- does this signup count (Jelentkezők (N), the role summaries, the buffs): its player is LEVEL_MIN now. 0.15.0: a
 -- Tank signup to a battleground event (saved before the event became one) does not count either: listed grey.
 function S.Eligible(rec)
     if S.LevelReason(S.LevelOf(rec)) ~= nil then return false end
@@ -218,7 +218,7 @@ end
 
 -- who may write a signup (rec: the incoming record; nil for our own save, which is ours and dated now):
 -- a guild member for themself, or an officer for a guild member, under the id of that player and event, to a
--- SignupsOpen event by its deadline. 0.14.0: never as Tank to a battleground event (S.Validate has no event, so
+-- SignupsOpen event by its deadline. 0.15.0: never as Tank to a battleground event (S.Validate has no event, so
 -- that is checked here: a Tank signup from the guild to such an event is not stored).
 function S.CanWrite(rank, data, rec)
     -- a tombstone has no data: signups are never deleted (withdrawing is a status)
@@ -287,7 +287,7 @@ function S.RoleSummary(ev)
     if not ev then return sum end
     for _, rec in ipairs(S.ForEvent(ev.id)) do
         local s, r = rec.data.status, sum[SUMMARY_KEY[rec.data.role] or ""]
-        if r and (s == "Attending" or s == "Tentative") and S.Eligible(rec) then   -- 0.14.0: no Tank on a battleground
+        if r and (s == "Attending" or s == "Tentative") and S.Eligible(rec) then   -- 0.15.0: no Tank on a battleground
             r.have = r.have + 1
             sum.have = sum.have + 1
             if s == "Tentative" then sum.tentative = sum.tentative + 1 end
@@ -490,7 +490,7 @@ local function BuildBar(bar)
         end)
         menu.buttons[r] = b
     end
-    -- 0.14.0: the roles the event takes (no Tank on a battleground event), the menu as tall as they need
+    -- 0.15.0: the roles the event takes (no Tank on a battleground event), the menu as tall as they need
     function menu:Place(ev)
         local roles = S.RolesFor(ev)
         for _, b in pairs(self.buttons) do b:Hide() end
@@ -621,7 +621,7 @@ local function ShowBar(bar, ev)
         bar.roleMenu:Hide()
         bar.specMenu:Hide()
     end
-    -- 0.14.0: Tank is not offered on a battleground event (picked on another event, or a signup from before)
+    -- 0.15.0: Tank is not offered on a battleground event (picked on another event, or a signup from before)
     bar.roleMenu:Place(ev)
     if not S.RoleAllowed(ev, bar.role) then bar:SelectRole("DPS") end
     -- the event's reason first (closed, past the deadline), then ours (0.12.5: below level 60)
@@ -696,7 +696,7 @@ local function BuildTab(panel)
         top.cells[k[1]], top.icons[k[1]] = cell, icon
         if i > 1 then top.seps[i] = VLine(top, 22) end
     end
-    -- 0.14.0: self.noTank (a battleground event): the Tank cell is hidden, the other three spread over the width
+    -- 0.15.0: self.noTank (a battleground event): the Tank cell is hidden, the other three spread over the width
     function top:Place()
         local w = tonumber(self:GetWidth()) or 0
         local shown = {}
@@ -776,7 +776,7 @@ local function BuildTab(panel)
     add.msg:SetWordWrap(true)
 
     -- the picked role and status are the active buttons
-    -- 0.14.0: the event's roles only (no Tank on a battleground event), the first one right of the name
+    -- 0.15.0: the event's roles only (no Tank on a battleground event), the first one right of the name
     function add:PlaceRoles(ev)
         local prev = edit
         for _, r in ipairs(S.ROLES) do

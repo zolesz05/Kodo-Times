@@ -439,7 +439,7 @@ for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateF
     check(banned not in code, f'RaidBuffs.lua uses {banned}')
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.14.0: a battleground event (Arathi Basin) with signups: no Buffok tab and no Raid buff lefedettség block (Raid infó
+# 0.15.0: a battleground event (Arathi Basin) with signups: no Buffok tab and no Raid buff lefedettség block (Raid infó
 # takes the width); a raid event opened after it has both again
 ab = gm.event(raid='ab', size=15, name='AB', start=START + 86400, deadline=START + 86400 - 3600,
               targets={'tank': 0, 'healer': 4, 'melee': 6, 'ranged': 5})

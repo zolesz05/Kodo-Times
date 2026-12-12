@@ -916,7 +916,7 @@ md = (root / 'README.md').read_text(encoding='utf-8')
 check('Két raid egy eseményen' in md and '0.12.11-re frissített' in md, 'README.md does not describe 2 raids')
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.14.0: an Arathi Basin event (15 players, a battleground): 3 teams and Tartalék, "Roster (x/15)", no Tank role
+# 0.15.0: an Arathi Basin event (15 players, a battleground): 3 teams and Tartalék, "Roster (x/15)", no Tank role
 # button in the editor (Gyógyító and DPS, Eltávolítás right after them); the member sees the same 3 teams and title
 b_gm, b_tag = Client('Gm', 0, 21), Client('Tag', 4, 22, 'WARRIOR')
 bnet = Guild(b_gm, b_tag)

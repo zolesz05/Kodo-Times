@@ -184,7 +184,7 @@ end
 
 local function ShowBlock(panel, ev)
     local box = panel.buffs
-    -- 0.14.0: a battleground event has no raid buffs: RaidUI hides the block, nothing to count
+    -- 0.15.0: a battleground event has no raid buffs: RaidUI hides the block, nothing to count
     if Raid.IsBG(ev.data) then return end
     if B.Split(ev) then
         -- 0.12.11: the A raid's counts and icons, then the B raid's under them
@@ -329,6 +329,6 @@ local function ShowTab(panel, ev)
     list:Draw()
 end
 
--- 0.14.0: not on a battleground event (no raid buffs there)
+-- 0.15.0: not on a battleground event (no raid buffs there)
 UI.RegisterTab("event", { id = "buffs", label = L.tab, order = 40, icon = UI.ICONS.buffs, build = BuildTab,
     show = ShowTab, visible = function(ev) return not Raid.IsBG(ev.data) end })

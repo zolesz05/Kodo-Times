@@ -722,7 +722,7 @@ local function BuildTab(panel)
     end
     local remove = W.Button(tools, L.remove, 100, 26, "KodoTimesRaidRosterRemove", C.hordeDeep)
     remove:SetPoint("LEFT", prev, "RIGHT", 10, 0)
-    -- 0.14.0: the event's roles only (no Tank on a battleground event), Eltávolítás right after the last
+    -- 0.15.0: the event's roles only (no Tank on a battleground event), Eltávolítás right after the last
     function tools:PlaceRoles(bg)
         local last
         for _, r in ipairs(R.ROLES) do
@@ -778,7 +778,7 @@ local function BuildTab(panel)
         local key = R.Find(ed.members, name)
         local placedRole = key and R.Parse(ed.members[key])
         ed.role = placedRole or role or ed.role or "DPS"
-        -- 0.14.0: no Tank on a battleground event (a signup or roster from before it became one)
+        -- 0.15.0: no Tank on a battleground event (a signup or roster from before it became one)
         if ed.role == "TANK" and ed.ev and Raid.IsBG(ed.ev.data) and not placedRole then ed.role = "DPS" end
         ed.msg = nil
         self:Draw()
@@ -839,7 +839,7 @@ local function BuildTab(panel)
         if count >= R.MEMBERS_MAX then self:Message(format(L.tooMany, R.MEMBERS_MAX), C.kill); return self:Draw() end
         local sg = S and Raid.Get("signup", S.Id(ed.eventId, name))
         local role = (sg and sg.data.role) or "DPS"
-        if role == "TANK" and ed.ev and Raid.IsBG(ed.ev.data) then role = "DPS" end   -- 0.14.0
+        if role == "TANK" and ed.ev and Raid.IsBG(ed.ev.data) then role = "DPS" end   -- 0.15.0
         ed.members[name] = R.Value(role, 0)
         ed.sel, ed.dirty = name, true
         self.nameEdit:SetText("")

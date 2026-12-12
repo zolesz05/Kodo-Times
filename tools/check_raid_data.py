@@ -21,7 +21,7 @@ száma 1 / 2 (hidden for 40 players, back to 1 there) is saved and shown again w
 row say "10 fő × 2", Roster állapot counts against size x raids.
 0.13.0: KodoTimes/Textures/ also ships the raid window's material (raid_panel, raid_button, raid_inset, raid_frame,
 raid_header; SHIPPED below); the drawing of those is tools/check_raid_textures.py.
-0.14.0: battleground events: List("raid") the three raids, List("bg") Warsong Gulch (10), Arathi Basin (15) and Darkspear
+0.15.0: battleground events: List("raid") the three raids, List("bg") Warsong Gulch (10), Arathi Basin (15) and Darkspear
 Islands (15) with their own targets (no Alterac Valley); ValidateEvent takes a battleground event at its size with tank 0
 and 1 raid and says why otherwise; the form's Raid / BG switch, a battleground's size and targets, no Raidek száma or
 Tank box; Áttekintés without Tank cell, buff block, boss count and Buffok tab; no English word in those views; the
@@ -240,7 +240,7 @@ def frame(g, name):
 # ---------------------------------------------------------------------------------------------------------------
 # catalogue: three raids with their sizes, default role targets per size
 lua, g, ns = client()
-# 0.14.0: List("raid") is the three raids as before, List("bg") the three battlegrounds (no Alterac Valley), List()
+# 0.15.0: List("raid") is the three raids as before, List("bg") the three battlegrounds (no Alterac Valley), List()
 # all six, the raids first
 cat = [(r.id, r.name, r.size) for r in ns.RaidCatalog.List('raid').values()]
 check(cat == [('barrow', 'Barrow Deeps', 10), ('hyjal', 'Hyjal Summit', 20), ('onyxia', "Onyxia's Lair", 40)],
@@ -994,11 +994,14 @@ check(not bad, f'RaidUI.ICONS entries not a game client texture (Interface\\...)
 # onyxia_map: the Onyxia sketch of Infó / Taktika (0.12.0, tools/make_onyxia_map.py)
 # raid_*: the raid window's material (0.13.0, tools/make_raid_textures.py): no client texture gives a 9-slice body
 # with its own light in the Horde palette, an ornate frame or the header's mountains; still no icon among them
+# barrow_*: the per-boss Barrow Deeps sketches of Infó / Taktika (0.14.0, tools/make_barrow_maps.py): positions drawn
+# from our tactic text, which no client texture shows
 SHIPPED = {'circle', 'circlering', 'glow', 'pin_fill', 'pin_frame', 'pin_gloss', 'pin_rim', 'pin_shadow', 'round',
            'roundline', 'shadow', 'onyxia_map'} | {f'toast_{k}{a}' for k in ('craftblue', 'craftepic', 'death', 'epicloot',
                                                                             'level60', 'levelround', 'levelup', 'skill')
                                                    for a in ('', '_alliance')} \
-    | {f'raid_{k}' for k in ('panel', 'button', 'inset', 'frame', 'header')}
+    | {f'raid_{k}' for k in ('panel', 'button', 'inset', 'frame', 'header')} \
+    | {f'barrow_{k}' for k in ('chillhowl', 'tangleclaw', 'khalith', 'wellofsorrow', 'amethrax')}
 textures = {t.stem for t in (ADDON / 'Textures').iterdir() if t.suffix.lower() == '.tga'}
 check(textures == SHIPPED, f'KodoTimes/Textures/ changed: new {sorted(textures - SHIPPED)}, gone {sorted(SHIPPED - textures)}')
 check(not [t for t in (ADDON / 'Textures').iterdir() if t.suffix.lower() != '.tga'], 'KodoTimes/Textures/ has a non-TGA file')
@@ -1139,7 +1142,7 @@ check(g.KodoTimesRaidMainTab_roster.icon.__texture == ICONS['roster'] and not g.
       'the Roster / Taktikák main tabs lost their icons')
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.14.0: battleground events. ValidateEvent takes a Warsong Gulch event of 10 with tank 0 and refuses a battleground
+# 0.15.0: battleground events. ValidateEvent takes a Warsong Gulch event of 10 with tank 0 and refuses a battleground
 # event with another size, a tank target or raids = 2, each with its Hungarian message; RaidCount is 1 for them
 lua, g, ns = client()
 WSG = {'name': 'WSG premade', 'raid': 'wsg', 'size': 10, 'targets': {'tank': 0, 'healer': 3, 'melee': 4, 'ranged': 3}}
@@ -1272,12 +1275,12 @@ check(f.eventPanels.buffs.__shown and g.KodoTimesRaidEventTab_buffs.__shown and 
       'Buffok is not back on the raid event')
 g.Click(g.KodoTimesRaidEventTab_overview)
 check(ov.buffs.__shown and ov.roster.cells.tank.__shown and ov.info.bosses.__shown, 'a raid event after a battleground lost its Tank cell, buffs or bosses')
-# the release: TOC 0.14.0 or later, its README.txt changelog entry says battleground events show only on the new version
+# the release: TOC 0.15.0 or later, its README.txt changelog entry says battleground events show only on the new version
 readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
-entry = re.search(r'^0\.14\.0: .*?(?=^\S)', readme, re.S | re.M)
-check(entry is not None and 'Battleground' in entry.group(0) and 'csak a 0.14.0-s és újabb verzión látszanak' in entry.group(0)
-      and 'Alterac Valley' in entry.group(0), 'README.txt has no 0.14.0 changelog entry saying battleground events show only on the new version')
-check('Battleground esemény (0.14.0' in readme.split('KÉZI TESZTEK')[1] if 'KÉZI TESZTEK' in readme else False,
+entry = re.search(r'^0\.15\.0: .*?(?=^\S|\Z)', readme, re.S | re.M)
+check(entry is not None and 'Battleground' in entry.group(0) and 'csak a 0.15.0-s és újabb verzión látszanak' in entry.group(0)
+      and 'Alterac Valley' in entry.group(0), 'README.txt has no 0.15.0 changelog entry saying battleground events show only on the new version')
+check('Battleground esemény (0.15.0' in readme.split('KÉZI TESZTEK')[1] if 'KÉZI TESZTEK' in readme else False,
       'README.txt has no manual test of battleground events')
 
 if failures:
@@ -1299,7 +1302,7 @@ print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); K
       'banners, main tab / Szerkesztés / Törlés / date / size / role / Raid infó icons, check mark only on a met target, '
       'Bossok (13), Taktika megnyitása Hamarosan or opening Infó / Taktika; at least 880 x 680; 0.12.11: raids '
       'missing / 1 / 2 (10 and 20 players) valid, 2 at 40, 3, 0, 1.5, "x" refused; Raidek száma 1 / 2 on the form '
-      '(hidden at 40), saved, shown again when editing; "10 fő × 2" in the header and the list row; 0.14.0: '
+      '(hidden at 40), saved, shown again when editing; "10 fő × 2" in the header and the list row; 0.15.0: '
       'List("raid") / List("bg") (Warsong Gulch 10, Arathi Basin 15, Darkspear Islands 15, no Alterac Valley), battleground '
       'events valid at their size with tank 0 and 1 raid, refused with a Hungarian message otherwise; the form\'s Raid / BG '
       'switch (Arathi Basin: 15, 0/4/6/5, no Raidek száma or Tank box), edited as BG; no Tank cell, buff block, boss count '

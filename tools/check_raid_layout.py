@@ -148,6 +148,12 @@ local function Patch(r, layer)
     r.SetWordWrap = function(self, on) self.__wrap = on and true or false end
     r.SetClipsChildren = function(self, on) self.__clips = on and true or false end
     r.GetStringWidth = function(self) return Measure(self.__font, self.__size, self.__text) end
+    -- 0.14.0: as WoW, the height of the text wrapped into its width (the tactic text stacks its lines by it)
+    r.GetStringHeight = function(self)
+        local tw, w, lines = self:GetStringWidth(), self:GetWidth(), 1
+        if self.__wrap and w and w > 0 and tw > w then lines = math.ceil(tw / w) end
+        return (self.__size or 12) * lines
+    end
     r.GetObjectType = function(self) return self.__kind end
     -- as WoW: an anchored region's size is where its points put it
     r.GetWidth = function(self)
@@ -504,6 +510,49 @@ def sweep_all(c, eid, who):
     c.click('KodoTimesRaidMainTab_raids')
 
 
+def inside(inner, outer):
+    return inner[0] >= outer[0] - 0.5 and inner[1] >= outer[1] - 0.5 and inner[2] <= outer[2] + 0.5 and inner[3] <= outer[3] + 0.5
+
+
+def barrow_bosses(c, eid, who):
+    """0.14.0: Barrow Deeps' tactic boss by boss, on Infó / Taktika and on the Taktikák main tab: the row of eight boss
+    buttons in one line above the panels, inside the window; each boss's sketch, Szükséges and text swept. Then Onyxia's
+    tactic on the main tab (no boss row)."""
+    for where, prefix in (('info tab', 'KodoTimesRaidInfoTactics'), ('main tab tactics', 'KodoTimesRaidTacticsMain')):
+        if where == 'info tab':
+            f = c.open_event(eid, 'info')
+            view = f.eventPanels.info.view
+        else:
+            c.click('KodoTimesRaidMainTab_tactics')
+            c.click('KodoTimesRaidTacticsRaid_barrow')
+            view = c.window().mainPanels.tactics.view
+        win, vbox = c.box(c.window()), c.box(view)
+        names = [f'{prefix}Boss{i}' for i in range(1, 9)]
+        boxes = [c.box(c.g[n]) if c.g[n] is not None else None for n in names]
+        if not all(boxes):
+            failures.append(f'{who}, {where}: not all eight Barrow boss buttons are placed: {boxes}')
+            continue
+        for n, b in zip(names, boxes):
+            check(inside(b, win) and inside(b, vbox), f'{who}, {where}: {n} {b} sticks out of the window {win} or the view {vbox}')
+        for (n1, a), (n2, b) in zip(zip(names, boxes), zip(names[1:], boxes[1:])):
+            check(a[2] <= b[0] and (a[1], a[3]) == (b[1], b[3]), f'{who}, {where}: {n1} {a} and {n2} {b} are not side by side in one row')
+        left, right = c.box(view.left), c.box(view.right)
+        check(all(b[1] >= left[3] and b[1] >= right[3] for b in boxes),
+              f'{who}, {where}: the boss row reaches into the panels {left} / {right}')
+        for i, n in enumerate(names, 1):
+            c.click(n)
+            c.sweep(f'{who}, {where}, Barrow boss {i} ({c.g[n].boss})')
+            if view.image['__shown']:
+                img, title = c.box(view.image), c.box(view.needsTitle)
+                check(inside(img, left) and img[1] >= title[3],
+                      f'{who}, {where}, Barrow boss {i}: the sketch {img} is not in the panel {left} above Szükséges {title}')
+    c.click('KodoTimesRaidTacticsRaid_onyxia')
+    view = c.window().mainPanels.tactics.view
+    check(not view.bossRow['__shown'], f'{who}: Onyxia\'s tactic shows a boss row')
+    c.sweep(f'{who}, main tab tactics, Onyxia')
+    c.click('KodoTimesRaidMainTab_raids')
+
+
 class Guild:
     """The GUILD addon channel: every message reaches every client, its sender too (as WoW echoes it)."""
 
@@ -580,6 +629,7 @@ check(not hd.wrapped and gm.g.Box(hd)[3] - gm.g.Box(hd)[1] == 96, 'the header do
 
 sweep_all(gm, ev.id, 'officer')
 sweep_all(tag, ev.id, 'member')
+barrow_bosses(gm, ev.id, 'officer')
 
 # a closed event: Újranyitás instead of Lezárás
 closed = gm.event(name='Lezárt raid', status='SignupsClosed')
@@ -926,7 +976,7 @@ def form_and_buffs(c, narrow, rows):
 
 form_and_buffs(gm, False, 13)
 
-# 0.14.0: an Arathi Basin event (15 players, a battleground) with Gyógyító / DPS signups and a roster: Áttekintés
+# 0.15.0: an Arathi Basin event (15 players, a battleground) with Gyógyító / DPS signups and a roster: Áttekintés
 # (no Tank cell, no Raid buff lefedettség: Raid infó as wide as Roster állapot), Jelentkezők (no Tank in the summary or
 # the add panel), Roster (3 teams, no Tank button); and the form with BG picked (no Raidek száma, no Tank box)
 # (first in Közelgő raidek: the smallest window lists fewer rows)
@@ -980,6 +1030,8 @@ for c in (gm, tag):
 form_and_buffs(gm, True, 12)
 sweep_all(gm, ev.id, 'officer, 880 x 680')
 sweep_all(tag, ev.id, 'member, 880 x 680')
+barrow_bosses(gm, ev.id, 'officer, 880 x 680')
+barrow_bosses(tag, ev.id, 'member, 880 x 680')
 gm.open_event(closed.id)
 gm.sweep('officer, 880 x 680, a closed event')
 gm.open_event(long.id)
@@ -1015,5 +1067,7 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       'hover lights a button gold, pressed its label goes 1 px down and back, Hamarosan stays dark; the active main tab '
       'red, the active event tab gold; 0.13.1: the resize grip a bronze arrow turned to down-right, gold on hover, '
       'sizing from the corner and saving on release; the same sweeps at 880 x 680 pass (the form narrower, 12 Buffok rows); '
-      '0.14.0: an Arathi Basin event\'s Áttekintés (no Tank cell, no buff block, Raid infó full width), Jelentkezők and '
+      '0.14.0: Barrow Deeps\' eight boss buttons in one row above the panels and every boss\'s sketch, Szükséges and text, '
+      'on Infó / Taktika and the Taktikák tab, at both sizes; Onyxia\'s tactic without a boss row; '
+      '0.15.0: an Arathi Basin event\'s Áttekintés (no Tank cell, no buff block, Raid infó full width), Jelentkezők and '
       'Roster (3 teams, no Tank) and the form with BG picked, at both sizes')

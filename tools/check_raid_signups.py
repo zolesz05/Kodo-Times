@@ -22,7 +22,7 @@ from their signup's spec). It is saved as given and synced; a spec of another cl
 without one (older clients) is valid. The Jelentkezők list shows the spec's icon before the name, greyed when withdrawn.
 0.12.11: a 10-player event of 2 raids (one signup for both) counts on Jelentkezők and in Roster állapot against 20,
 with the role targets (per raid) twice.
-0.14.0: a published Warsong Gulch event reaches a member (Közelgő raidek), who signs up as Gyógyító or DPS from a role
+0.15.0: a published Warsong Gulch event reaches a member (Közelgő raidek), who signs up as Gyógyító or DPS from a role
 list without Tank; a Tank signup is refused locally and dropped from the guild; level 59 is refused; no Tank in the
 role summaries or the officer's add panel; a Tank signup from before an event became a battleground does not count.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
@@ -1071,7 +1071,7 @@ for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateF
     check(banned not in code, f'RaidSignups.lua uses {banned}')
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.14.0: battleground events. A published Warsong Gulch event reaches a member, who finds it in Közelgő raidek and
+# 0.15.0: battleground events. A published Warsong Gulch event reaches a member, who finds it in Közelgő raidek and
 # signs up as Gyógyító or DPS from a role list without Tank; a Tank signup (ours refused, one from the guild dropped)
 # is never stored; a level 59 character is refused with the level rule; the officer's add panel and both role
 # summaries have no Tank; a Tank signup from before the event became a battleground is listed grey and not counted
@@ -1217,6 +1217,6 @@ print('PASS: a member signs up Attending / Tentative / Declined with role and no
       'sources until the guild roster says 60; 0.12.6: the spec is picked on the bar (our class\'s specs) and on the '
       'officer\'s add (the member\'s class), saved as given and synced, another class\'s spec refused and dropped, '
       'its icon before the name in the list (none without a spec, greyed when withdrawn); 0.12.11: a 10-player event '
-      'of 2 raids counts its signups against 20 (targets twice); 0.14.0: a Warsong Gulch event reaches the member, '
+      'of 2 raids counts its signups against 20 (targets twice); 0.15.0: a Warsong Gulch event reaches the member, '
       'Gyógyító / DPS only (no Tank in the role list, the add panel or the summaries), a Tank signup refused and dropped '
       'from the guild, level 59 refused, an old Tank signup not counted; TOC, version, README')

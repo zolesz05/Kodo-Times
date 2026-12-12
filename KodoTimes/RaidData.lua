@@ -401,10 +401,10 @@ Raid.Trim = Trim
 -- 0.12.11: data.raids, how many raids the event is (optional: missing is 1). A 10- or 20-player event may be 2 raids
 -- (A and B, each of that size, the role targets per raid): one signup, the Roster splits them. 2 only for 10 or 20.
 local function SplitSize(size) return size == 10 or size == 20 end
--- 0.14.0: an event for a battleground of the catalogue (data.raid is "wsg", "ab", "darkspear")
+-- 0.15.0: an event for a battleground of the catalogue (data.raid is "wsg", "ab", "darkspear")
 local function IsBG(d) return type(d) == "table" and ns.RaidCatalog ~= nil and ns.RaidCatalog.IsBG(d.raid) end
 Raid.IsBG = IsBG
--- 1 or 2 (2 only when data.raids is 2 and the size 10 or 20; 0.14.0: a battleground event is always 1)
+-- 1 or 2 (2 only when data.raids is 2 and the size 10 or 20; 0.15.0: a battleground event is always 1)
 function Raid.RaidCount(d)
     if type(d) == "table" and tonumber(d.raids) == 2 and SplitSize(tonumber(d.size)) and not IsBG(d) then return 2 end
     return 1
@@ -425,7 +425,7 @@ function Raid.ValidateEvent(d)
     elseif #name > NAME_MAX then e.name = format("A név legfeljebb %d karakter lehet.", NAME_MAX) end
     local raid = ns.RaidCatalog and ns.RaidCatalog.Get(d.raid)
     if not raid then e.raid = "Válassz raidet." end
-    -- 0.14.0: a battleground event is its battleground's size, 1 raid and has no tank target; a raid's as before
+    -- 0.15.0: a battleground event is its battleground's size, 1 raid and has no tank target; a raid's as before
     local bg = raid ~= nil and raid.kind == "bg"
     local size = tonumber(d.size)
     if bg then
