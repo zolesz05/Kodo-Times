@@ -39,6 +39,10 @@ stacked without overlap, as many raids as fit above the sync line (at most 9) at
 0.15.1 (#61): the 10 x 2 and 20 x 2 rosters have players who left after the save (2 and 4): the Lejelentkezett block
 over the teams on the Roster tab and the Roster main tab, swept with the rest at 920 x 740 and 880 x 680 (officer and
 member), inside its grid and above the A raid's heading.
+0.16.0 (#66): the invite buttons in their row over the Roster tab's tools (Invite and Mass invite; A raid invite and
+B raid invite on an event of 2 raids) and the team slots' invite states (Bent, Invite elküldve, Offline, a refusal;
+short in a narrow box), with and without Elvetés, swept at 880 x 680 and 920 x 740 on 10 x 1, 20 x 1, 10 x 2 and
+20 x 2 events: none of them overlaps the team buttons, Tartalék, Eltávolítás, Elvetés, Mentés or the resize grip.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
 """
 from pathlib import Path
@@ -1221,6 +1225,125 @@ dg.click('KodoTimesRaidPastHeader')
 check(not any(shown(h) for h in f2.dayHeads.values()), 'Korábbi raidek shows day headings with 15 raids')
 dg.click('KodoTimesRaidUpcomingHeader')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.16.0 (#66): the invite buttons in their row over the Roster tab's tools (Invite and Mass invite; Invite, A raid
+# invite and B raid invite on an event of 2 raids) and the team slots' invite states (Bent, Invite elküldve, Offline,
+# a refusal; the short form in a narrow box), at 880 x 680 and 920 x 740, on events of 1 raid (10 and 20 players) and
+# of 2 raids (10 x 2, 20 x 2), with and without Elvetés: no overlap with the team buttons, Tartalék, Eltávolítás,
+# Elvetés, Mentés or the resize grip, everything inside the window
+INVITE_STUBS = r"""
+group = { members = {}, raid = false }
+invites, offline = {}, {}
+C_PartyInfo = { InviteUnit = function(n) invites[#invites + 1] = n end, ConvertToRaid = function() end }
+ERR_DECLINE_GROUP_S = "%s declines your group invitation."
+function GetNumGroupMembers() if #group.members == 0 then return 0 end return #group.members + 1 end
+function IsInRaid() return group.raid end
+function UnitIsGroupLeader() return true end
+function UnitName(unit)
+    if type(unit) == "string" then
+        local i = unit:match("^raid(%d+)$")
+        if i then i = tonumber(i); if i == 1 then return myName end return group.members[i - 1] end
+        i = unit:match("^party(%d+)$")
+        if i then return group.members[tonumber(i)] end
+    end
+    return myName
+end
+local guildInfo = GetGuildRosterInfo
+function GetGuildRosterInfo(i)
+    local a, b, c, d, e, f, g, h, online, j, k = guildInfo(i)
+    if a and offline[a] then online = false end
+    return a, b, c, d, e, f, g, h, online, j, k
+end
+function SetGroup(list) group.members, group.raid = list, #list > 0; FireEvent("GROUP_ROSTER_UPDATE") end
+"""
+gm.lua.execute(INVITE_STUBS)
+INV10 = {'Gm': 'TANK:1', 'Mcimbty Kodorider': 'TANK:1', 'Aravir Unkas': 'HEALER:1', 'Burnout Lexo': 'DPS:1',
+         'Windchaser Higgsbozon': 'DPS:1', 'Lazarus': 'HEALER:2', 'Suku': 'HEALER:2', 'Ferimihaly Pecás': 'DPS:2',
+         'Dragu Zakhaar': 'DPS:2', 'Tag': 'DPS:2', 'Tiszt': 'DPS:0'}
+INV20 = dict(INV10, **{'Burnout Lexo': 'DPS:2', 'Windchaser Higgsbozon': 'DPS:3', 'Lazarus': 'HEALER:3',
+                       'Suku': 'HEALER:4', 'Ferimihaly Pecás': 'DPS:4', 'Dragu Zakhaar': 'DPS:4', 'Tag': 'DPS:4'})
+inv10 = gm.event(name='Invite próba', start=START - 2400, invite=START - 2700)
+inv20 = gm.event(name='Invite Hyjal', raid='hyjal', size=20, start=START - 1800, invite=START - 2100,
+                 targets={'tank': 2, 'healer': 4, 'melee': 7, 'ranged': 7})
+for eid_, members in ((inv10.id, INV10), (inv20.id, INV20)):
+    rec, errs = gm.g.Try(gm.ns.RaidRoster.Save, eid_, to_lua(gm.lua, members), None)
+    check(rec is not None, f'the invite roster was not saved: {errs and dict(errs.items())}')
+INVITE_EVENTS = ((inv10, '10 x 1', (None,)), (inv20, '20 x 1', (None,)), (two, '10 x 2', ('A', 'B')),
+                 (two20, '20 x 2', ('A', 'B')))
+
+
+def resize(c, size):
+    w = c.window()
+    w.SetSize(w, *size)
+    c.lua.execute('for _, r in ipairs(frames) do local s = rawget(r, "__scripts") and r.__scripts.OnSizeChanged; '
+                  'if s then s(r, r:GetWidth(), r:GetHeight()) end end')
+
+
+def invite_roster(c, eid_, size):
+    """The Roster tab of an event at size (a tall window first: a later event may not fit the sidebar's list)."""
+    resize(c, (1600, 1100))
+    c.open_event(eid_, 'roster')
+    resize(c, size)
+    c.ns.RaidUI.Refresh()   # the sidebar's list fits the window again (as when the resize grip is let go)
+    p_ = c.window().eventPanels.roster
+    p_.Draw(p_)
+    return p_
+
+
+def overlap(a, b):
+    return min(a[2], b[2]) - max(a[0], b[0]) > 1 and min(a[3], b[3]) - max(a[1], b[1]) > 1
+
+
+gm.g.SetGroup(gm.lua.table_from([]))
+for size in ((880, 680), (920, 740)):
+    label = f'{size[0]} x {size[1]}'
+    for ev_, what, raids in INVITE_EVENTS:
+        p_ = invite_roster(gm, ev_.id, size)
+        for raid in raids:
+            gm.ns.RaidInvite.Mass(ev_.id, raid)
+        gm.g.Advance(3)
+        gm.g.SetGroup(to_lua(gm.lua, ['Mcimbty Kodorider', 'Aravir Unkas']))
+        gm.g.Advance(3)
+        gm.g.offline['Suku-Forever'] = True
+        gm.g.FireEvent('GUILD_ROSTER_UPDATE')
+        gm.g.FireEvent('CHAT_MSG_SYSTEM', 'Ferimihaly Pecás declines your group invitation.')
+        p_ = invite_roster(gm, ev_.id, size)
+        states = {s.member: s.status['__text'] for b in p_.grid.teams.values() for s in b.slots.values()
+                  if s.member and s.status['__text']}
+        check({'Bent', 'Invite elküldve', 'Inv.'} & set(states.values()) and 'Bent' in states.values(),
+              f'officer, {label}, {what}: the team slots show no invite state: {states}')
+        buttons = ['KodoTimesRaidRosterInvite'] + (['KodoTimesRaidRosterInviteAll'] if raids == (None,) else
+                                                   ['KodoTimesRaidRosterInviteA', 'KodoTimesRaidRosterInviteB'])
+        check(all(shown(gm.g[b]) for b in buttons), f'officer, {label}, {what}: not all of {buttons} are shown')
+        gm.select = None
+        slot = next(s for b in p_.grid.teams.values() for s in b.slots.values() if s.member == 'Mcimbty Kodorider')
+        gm.g.Click(slot)
+        gm.sweep(f'officer, {label}, {what}, the invite buttons and states')
+        # Elvetés shows with a change: still clear of the invite row
+        gm.click('KodoTimesRaidRosterTeam_0')
+        check(shown(gm.g.KodoTimesRaidRosterRevert), f'officer, {label}, {what}: no Elvetés after a change')
+        gm.sweep(f'officer, {label}, {what}, the invite buttons with Elvetés')
+        teams = [n for n in (f'KodoTimesRaidRosterTeam_{t}' for t in range(0, 9)) if shown(gm.g[n])]
+        others = teams + ['KodoTimesRaidRosterRemove', 'KodoTimesRaidRosterRevert', 'KodoTimesRaidRosterSave',
+                          'KodoTimesRaidResize'] + [f'KodoTimesRaidRosterRole_{r}' for r in ('TANK', 'HEALER', 'DPS')]
+        win, grid_box = gm.box(gm.window()), gm.box(p_.grid)
+        for b in buttons:
+            bb = gm.box(gm.g[b])
+            check(inside(bb, win) and bb[1] >= grid_box[1] - 30 and bb[3] <= grid_box[1],
+                  f'officer, {label}, {what}: {b} {bb} is not in its row under the grid {grid_box}, in the window {win}')
+            for o in others:
+                check(not overlap(bb, gm.box(gm.g[o])), f'officer, {label}, {what}: {b} {bb} overlaps {o} {gm.box(gm.g[o])}')
+        gm.click('KodoTimesRaidRosterRevert')
+        gm.g.offline['Suku-Forever'] = None
+        gm.g.SetGroup(gm.lua.table_from([]))
+    # a narrow team box (20 players: 4 in a row) shows the short form
+    p_ = invite_roster(gm, inv20.id, size)
+    narrow = [s.status['__text'] for b in p_.grid.teams.values() for s in b.slots.values() if s.member and s.status['__text']]
+    check(narrow and all(t in ('Bent', 'Inv.', 'Off', 'Nem') for t in narrow),
+          f'officer, {label}, 20 x 1: the narrow team boxes show {narrow}')
+check(gm.g.chatSent is None or len(list(gm.g.chatSent.values())) == 0, 'the invites wrote to chat')
+
+
 if failures:
     print('FAIL:')
     for f_ in failures:
@@ -1245,4 +1368,7 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       '"+ még N esemény" for the rest, no day heading under Korábbi raidek; '
       '0.15.0: an Arathi Basin event\'s Áttekintés (no Tank cell, no buff block, Raid infó full width), Jelentkezők and '
       'Roster (3 teams, no Tank) and the form with BG picked, at both sizes; 0.15.1: the Lejelentkezett block on the '
-      'Roster tab and the Roster main tab fits (no overlap, inside its grid) at 920 x 740 and 880 x 680')
+      'Roster tab and the Roster main tab fits (no overlap, inside its grid) at 920 x 740 and 880 x 680; 0.16.0: the '
+      'invite buttons (Invite, Mass invite / A raid invite, B raid invite) and the team slots\' invite states fit '
+      '(no overlap with the team buttons, Tartalék, Eltávolítás, Elvetés, Mentés or the resize grip; short states in '
+      'narrow boxes) on 10 x 1, 20 x 1, 10 x 2 and 20 x 2 events at 880 x 680 and 920 x 740')
