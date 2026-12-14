@@ -12,7 +12,9 @@
 -- Officers write it (Raid.CanOfficer, as events); every client checks that on a roster from the guild, and that its
 -- data is well formed. Its event does not have to be here (the sync may bring the roster first); a roster whose event is
 -- a draft, or is not here yet, is seen only by officers. An officer may put any guild member on it, signed up or not.
--- The roster only tells who goes where: nobody is put in a raid group in the game, and signups do not change.
+-- The roster only tells who goes where: nobody is put in a raid group by it, and signups do not change. 0.16.0: an
+-- officer may invite the saved roster's teams into the game's group from the Roster tab (RaidInvite.lua, which adds its
+-- buttons with R.AddToolsHook and the slots' invite state with R.SetSlotStatus); the record does not change by it.
 -- 0.15.1: but a member who leaves (their signup turns Withdrawn or Declined, RaidSignups' leftAt) after the roster's
 -- save is off it on every updated client at once, without a new save (only officers write the record): R.LeftAfter
 -- decides it from the roster's ts and the signup. They are not counted, have no Beosztva, are listed under
@@ -294,7 +296,8 @@ function R.Summary(ev)
     return sum
 end
 
--- the guild roster by name (a few seconds cached: the window asks for many names at once)
+-- the guild roster by name (a few seconds cached: the window asks for many names at once). 0.16.0: with online (the
+-- 9th value of GetGuildRosterInfo)
 local guildCache, guildAt
 local function Guild()
     local t = GetTime and GetTime() or 0
@@ -302,9 +305,10 @@ local function Guild()
     guildCache, guildAt = { byName = {}, byFirst = {} }, t
     if GetNumGuildMembers and GetGuildRosterInfo then
         for i = 1, tonumber((GetNumGuildMembers())) or 0 do
-            local n, _, _, level, _, _, _, _, _, _, class = GetGuildRosterInfo(i)
+            local n, _, _, level, _, _, _, _, online, _, class = GetGuildRosterInfo(i)
             if type(n) == "string" and n ~= "" then
-                local entry = { name = Bare(n), level = tonumber(level), class = type(class) == "string" and class or nil }
+                local entry = { name = Bare(n), level = tonumber(level), class = type(class) == "string" and class or nil,
+                                online = online and true or false }
                 guildCache.byName[Norm(n)] = entry
                 local first = Norm(n):match("^(%S+)")
                 if first then
@@ -316,6 +320,14 @@ local function Guild()
     return guildCache
 end
 function R.ForgetGuild() guildCache = nil end
+
+-- 0.16.0: is a guild member online now (we are); nil when the guild roster does not know the name
+function R.MemberOnline(name)
+    if Raid.IsMe(name) then return true end
+    local hit = Guild().byName[Norm(name)]
+    if hit then return hit.online end
+    return nil
+end
 
 -- 0.12.5: RaidSignups' level rule asks for a guild member's level now (nil when the guild roster does not know it)
 if S then
@@ -520,6 +532,12 @@ end
 local W = UI.Widgets
 local SLOT_H, BOX_H, RES_COLS, RES_ROWS, HEAD_H = 17, 24 + 5 * 17 + 6, 5, 2, 24
 local LEFT_W = 300   -- 0.15.1: the width of a Lejelentkezett column (name, former place, status)
+local STATUS_WIDE = 150   -- 0.16.0: a team box at least this wide shows a slot's status whole, a narrower one its short form
+
+-- 0.16.0: fn(name, eventId) -> nil or { text, short, color }: a team slot's state on the event's Roster tab (RaidInvite.lua:
+-- Bent, Invite elküldve, Offline ...), shown instead of the role
+local slotStatus
+function R.SetSlotStatus(fn) slotStatus = fn end
 
 local function SlotButton(parent, name, onClick)
     local s = CreateFrame("Button", name, parent)
@@ -532,26 +550,50 @@ local function SlotButton(parent, name, onClick)
     s.name:SetPoint("RIGHT", -44, 0)
     s.role = ns.Font(s, "body", 11, C.sub, "RIGHT")
     s.role:SetPoint("RIGHT", -4, 0)
+    s.status = ns.Font(s, "body", 11, C.sub, "RIGHT")
+    s.status:SetPoint("RIGHT", -4, 0)
     s:SetScript("OnClick", function(self) if self.member and onClick then onClick(self.member) end end)
-    function s:Set(m, eventId, selected)
+    -- 0.16.0: the whole status on hover (a narrow box shows its short form)
+    s:SetScript("OnEnter", function(self) if self.st and self.member then W.Tip(self, { W.Plain(self.member), self.st.text }) end end)
+    s:SetScript("OnLeave", function(self) if self.st then W.HideTip() end end)
+    -- 0.16.0: the status (self.st) right of the name, instead of the role; whole, or short in a narrow team box
+    function s:ShowStatus()
+        local st = self.st
+        self.name:ClearAllPoints()
+        self.name:SetPoint("LEFT", 4, 0)
+        if not st then
+            self.status:SetText("")
+            self.name:SetPoint("RIGHT", -44, 0)
+            return
+        end
+        local parentBox = self:GetParent()
+        self.status:SetText(parentBox and parentBox.narrow and st.short or st.text)
+        self.status:SetTextColor(unpack(st.color or C.sub))
+        self.name:SetPoint("RIGHT", self.status, "LEFT", -4, 0)
+    end
+    -- withStatus (0.16.0): ask slotStatus for the member's state (the event's Roster tab, a team slot)
+    function s:Set(m, eventId, selected, withStatus)
         self.member = m and m.name or nil
+        self.st = m and withStatus and slotStatus and slotStatus(m.name, eventId) or nil
         if not m then
             self.name:SetText("")
             self.role:SetText("")
             self.hl:Hide()
+            self:ShowStatus()
             return
         end
         self.name:SetText(W.Plain(m.name))
         self.name:SetTextColor(ns.ClassColor((R.ClassOf(eventId, m.name))))
-        self.role:SetText(L.short[m.role] or "?")
+        self.role:SetText(self.st and "" or (L.short[m.role] or "?"))
         self.hl:SetShown(selected ~= nil and Norm(selected) == Norm(m.name))
+        self:ShowStatus()
     end
     return s
 end
 
 -- name: the global name prefix of the slots (nil: none); onClick(name) when a member is clicked (nil: read only)
 -- The teams and the reserve sit on a scroll child: a long reserve (up to MEMBERS_MAX) grows the reserve panel and the
--- mouse wheel scrolls the grid.
+-- mouse wheel scrolls the grid. g.status = true (0.16.0, the event's Roster tab): the team slots show slotStatus.
 local function BuildGrid(parent, name, onClick)
     local g = CreateFrame("Frame", nil, parent)
     local scroll = CreateFrame("ScrollFrame", name and (name .. "Scroll") or nil, g)
@@ -676,6 +718,8 @@ local function BuildGrid(parent, name, onClick)
                 box:SetPoint("TOPLEFT", content, "TOPLEFT", col * (bw + 8), -y - row * (BOX_H + 8))
                 box:SetWidth(bw)
                 box:Show()
+                box.narrow = bw < STATUS_WIDE
+                for _, s in ipairs(box.slots) do s:ShowStatus() end
             end
             y = y + math.ceil(math.max(0, last - first + 1) / cols) * (BOX_H + 8)
         end
@@ -740,7 +784,7 @@ local function BuildGrid(parent, name, onClick)
         local inRaid = { 0, 0 }
         for t, box in ipairs(self.teams) do
             local in_ = byTeam[t] or {}
-            for i, s in ipairs(box.slots) do s:Set(in_[i], eventId, selected) end
+            for i, s in ipairs(box.slots) do s:Set(in_[i], eventId, selected, self.status) end
             box.count:SetText(format("%d/%d", #in_, R.TEAM_SIZE))
             -- on an event of 2 raids a team is named by its number in its raid
             local raid = split and (t > split and 2 or 1)
@@ -763,6 +807,13 @@ R.BuildGrid = BuildGrid
 -- The event's Roster tab: officers put signups or any guild member in a team or the reserve and save it at once
 ---------------------------------------------------------------------------
 local SIDE_W, CAND_ROWS, CAND_H = 196, 10, 20
+local TOOLS_H, EXTRA_H = 70, 30   -- the officers' tools under the grid; 0.16.0: and the row over them (R.AddToolsHook)
+
+-- 0.16.0: more on the officers' tools: hook = { build(tools, panel), draw(tools, panel, ev, ed) }. build puts its
+-- controls on tools.extra, a row over the tools right of Jelentkezők (shown only to officers, as the tools); draw runs
+-- at the end of every officer Draw. RaidInvite.lua adds the invite buttons with it.
+local toolsHooks = {}
+function R.AddToolsHook(hook) toolsHooks[#toolsHooks + 1] = hook end
 
 local function Candidates(eventId, members)
     local list = {}
@@ -888,8 +939,17 @@ local function BuildTab(panel)
     revert:SetPoint("RIGHT", save, "LEFT", -6, 0)
     revert:SetScript("OnClick", function() panel:Reset(true) end)
     tools.save, tools.revert = save, revert
+    -- 0.16.0: the row over the tools, right of Jelentkezők, for the hooks' controls (72-98 px over the tab's bottom:
+    -- the grid ends at TOOLS_H + EXTRA_H)
+    local extra = CreateFrame("Frame", nil, tools)
+    extra:SetPoint("BOTTOMLEFT", tools, "TOPLEFT", SIDE_W + 10, 8)
+    extra:SetPoint("BOTTOMRIGHT", tools, "TOPRIGHT", -16, 8)
+    extra:SetHeight(26)
+    tools.extra = extra
 
     panel.grid = BuildGrid(panel, "KodoTimesRaidRosterSlot", function(n) panel:Select(n) end)
+    panel.grid.status = true
+    for _, hook in ipairs(toolsHooks) do if hook.build then hook.build(tools, panel) end end
 
     function panel:Message(text, color) ed.msg, ed.msgColor = text, color end
 
@@ -1022,10 +1082,11 @@ local function BuildTab(panel)
         local grid = self.grid
         grid:ClearAllPoints()
         grid:SetPoint("TOPLEFT", self, "TOPLEFT", officer and SIDE_W + 10 or 0, -22)
-        grid:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", 0, officer and 70 or 0)
+        local bottom = TOOLS_H + (#toolsHooks > 0 and EXTRA_H or 0)
+        grid:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", 0, officer and bottom or 0)
         side:ClearAllPoints()
         side:SetPoint("TOPLEFT", 0, -22)
-        side:SetPoint("BOTTOMLEFT", 0, 70)
+        side:SetPoint("BOTTOMLEFT", 0, TOOLS_H)
         side:SetWidth(SIDE_W)
         local left = R.Left(rec)
         if officer then
@@ -1083,6 +1144,7 @@ local function BuildTab(panel)
             if not msg and canSave then msg, color = L.leftSave, C.loot end
             self.state:SetText(msg or "")
             self.state:SetTextColor(unpack(color or C.sub))
+            for _, hook in ipairs(toolsHooks) do if hook.draw then hook.draw(tools, self, ev, ed) end end
         else
             grid:Draw(R.Current(rec), teams, ev.id, nil, split, left)
             self.state:SetText(rec and L.readOnly or L.empty)

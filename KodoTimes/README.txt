@@ -1,4 +1,4 @@
-Kodo Times 0.15.1 - WoW Forever (Interface 16001)
+Kodo Times 0.16.0 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -173,8 +173,8 @@ RAID MANAGEMENT (0.11.0)
     Felvétel (vagy még egy Enter) veszi fel. A kijelölt játékos
     szerepe (Tank / Gyógyító / DPS) és csapata (1-8, Tartalék) gombbal állítható, Eltávolítás kiveszi; a változás csak
     a Mentés gombbal megy el a guildnek (Elvetés: vissza a mentetthez). Másnak a fül csak olvasható. A tag szerzőjű
-    rostert minden kliens eldobja, a vázlat rosterét csak az officerek látják. A roster csak tájékoztató: a játékbeli
-    raidcsoportot nem állítja.
+    rostert minden kliens eldobja, a vázlat rosterét csak az officerek látják. A roster mentése magától senkit nem
+    tesz csoportba; a 0.16.0 óta az officer a Roster fülről meghívhatja a csapatokat (lásd Meghívás).
     Lejelentkezés (0.15.1): ha egy beosztott (csapatban vagy tartalékban lévő) játékos a roster mentése után
     Visszavonom-ot vagy Nem jövök-et nyom, vagy egy officer a Jelentkezők fülön "Nem jön"-re állítja, minden
     0.15.1-es kliensen azonnal lekerül a csapatából, új roster-mentés nélkül. Nem számít bele a Roster állapotba, a
@@ -187,6 +187,21 @@ RAID MANAGEMENT (0.11.0)
     változtatás nélkül is aktív) a lejelentkezetteket a mentett rosterből is kiveszi, és a blokk kiürül. Akit
     jelentkezés nélkül vettek fel a rosterre, arra ez nem vonatkozik. A régebbi verzió ezt nem tudja: ott a
     lejelentkezett a csapatában látszik, amíg egy 0.15.1-es officer nem ment.
+    Meghívás (0.16.0, csak officereknek, aki eseményt is létrehozhat): a Roster fülön a csapatok alatt, a gombsor
+    fölött "Invite" (a kijelölt játékost hívja meg) és "Mass invite" (a mentett roster csapatainak minden online tagját,
+    aki még nincs a csoportban és ebben a munkamenetben nem kapott invite-ot; a tartalékot soha). Két raides eseményen
+    a Mass invite helyett "A raid invite" és "B raid invite": mindegyik csak a saját raidje csapatait hívja. A két
+    raidet két officer vezeti, mindegyik a saját csoportjába hív (ezt az addon nem ellenőrzi). Csoport nélkül
+    legfeljebb 4 invite megy ki (egy party 5 fő); amint valaki belépett, és többen jönnek, mint amennyi egy partyba
+    fér, a csoport egyszer raiddé alakul, és a többiek is invite-ot kapnak (0,2 mp-enként egy). A gombok szürkék, és
+    rámutatva megmondják, miért: csoportban vagy, de nem te vagy a vezető vagy a segéd; a rosteren nem mentett
+    változás van ("Mentsd el előbb a rostert": mindig a mentett, a guild által látott roster megy); nincs mentett
+    roster (Mass invite); a játék nem engedi az addonnak a meghívást; nincs kit meghívni. Az Invite szürke tartalékos,
+    offline, már bent lévő vagy rosteren nem lévő játékosnál. Az első invite után a csapatok sorai a szerep helyett a
+    játékos állapotát mutatják: "Bent", "Invite elküldve", "Offline", vagy a játék elutasító rendszerüzenete szerint
+    "Elutasította", "Más csoportban van", "Nem található", "Ignorál" (keskeny csapatdobozban rövidítve, rámutatva
+    teljesen). Az állapot csak a te kliensedé, nem mentődik és nem szinkronizálódik; az addon nem ír a chatbe, a
+    roster és a jelentkezések nem változnak. A meghívott név a roster neve (kétrészes névnél szóközzel).
   - Beosztás hír (0.12.0): ha egy közelgő, publikált raidnél bekerülsz egy csapatba, csapatot váltasz, tartalékba
     kerülsz vagy kikerülsz, "RAIDBEOSZTÁS" felugró hír jön (változatonként egyszer; múltbeli raidnél, vázlatnál, a
     Kodo Times kikapcsolva vagy a "Raid-beosztás" kapcsoló kikapcsolva nem). A Közelgő raidek során "Beosztva" (vagy
@@ -376,6 +391,25 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        üres; a 2. Member erről sem kap hírt.
     5. Az ablakot 880 x 680-ra húzva a Lejelentkezett blokk a Roster fülön és a Roster fő fülön sem lóg ki és nem
        takar mást.
+  Meghívás a rosterből (0.16.0; GM és legalább 6 online guildtag, köztük egy kétrészes nevű, pl. "Első Második"):
+    1. GM: egy 10 fős, 1 raides eseményen a Roster fülön a csapatokba 7 online tag (a kétrészes nevű is) és egy
+       offline, a tartalékba egy online tag, Mentés. A csapatok alatt "Invite" és "Mass invite"; egy tag (nem
+       officer) ugyanezen a fülön egyiket sem látja.
+    2. Csoport nélkül a kétrészes nevűt kijelölve Invite: a chatben "You have invited Első Második to join your group"
+       (vagy a magyar megfelelője), "Cannot find player" hiba nincs; a sorában "Invite elküldve". Ha a játék csak
+       kötőjeles névvel engedi, ide írd fel: az RaidInvite.lua I.NameFor-jában kell átírni.
+    3. A tartalékost, majd az offline tagot kijelölve az Invite szürke, rámutatva "tartalék" / "offline" az ok.
+    4. Valamit átrakva (Mentés nélkül) mindkét gomb szürke, rámutatva "Mentsd el előbb a rostert"; Elvetés után újra
+       aktív. Egy roster nélküli eseményen a Mass invite szürke ("Még nincs mentett roster").
+    5. Mass invite: csoport nélkül 4 invite megy ki. Amint az első elfogadta, a csoport raid lesz, és 60 mp-en belül
+       minden online csapattag bent van; a tartalékos és az offline nem kap invite-ot, a chatlogban egyetlen név sem
+       szerepel kétszer. A sorokban "Bent", az offline-nál "Offline", aki elutasította, annál "Elutasította".
+    6. Újra Mass invite: szürke, "Nincs kit meghívni". Egy másik tag raidjében, vezető és segéd nélkül mindkét gomb
+       szürke, rámutatva a vezetőről / segédről szóló ok.
+    7. Két raides (10 × 2) eseményen "A raid invite" és "B raid invite": az A csak az A raid csapatait hívja, a B
+       (egy másik officernél, a saját csoportjában) csak a B raidét.
+    8. Az ablakot 880 x 680-ra húzva a gombok és a sorok állapotai sem takarják a csapatgombokat, az Elvetést, a
+       Mentést és a sarkot.
   Napfejlécek a Közelgő raidek listában (0.14.1; egy guildtag, legalább 3 közelgő raid két napon, pl. kettő szerdán,
   egy csütörtökön):
     1. Raidek fül, Közelgő raidek lenyitva: "Szerda, dec. 16." fejléc, alatta a két szerdai raid kezdés szerint (a
@@ -724,3 +758,13 @@ TUDNIVALÓK
         kiveszi. A jelentkezés új, nem kötelező mezőt kap (mikor jelentkezett le utoljára), a régebbi verzió is
         elfogadja; a régebbi verzió viszont a lejelentkezettet a csapatában mutatja, amíg egy 0.15.1-es officer nem
         ment. Új felugró hír vagy chatsor nincs, a "+1" a régi.
+0.16.0: Meghívás a rosterből: az esemény Roster fülén az officer (aki eseményt is létrehozhat) "Invite" gombbal a
+        kijelölt játékost, "Mass invite" gombbal a mentett roster csapatainak minden online tagját hívja meg, aki még
+        nincs a csoportban és ebben a munkamenetben nem kapott invite-ot (a tartalékot soha); két raides eseményen
+        "A raid invite" és "B raid invite" raidenként. Csoport nélkül legfeljebb 4 invite, az első belépő után a
+        csoport egyszer raiddé alakul, és a többiek is invite-ot kapnak. A gombok szürkék (rámutatva az okkal), ha nem
+        te vagy a csoport vezetője vagy segédje, ha a rosteren nem mentett változás van ("Mentsd el előbb a
+        rostert"), ha nincs mentett roster, vagy ha a játék nem engedi az addonnak a meghívást. A csapatok sorai a
+        meghívás után "Bent" / "Invite elküldve" / "Offline" / elutasítás állapotot mutatnak. Az állapot csak helyi:
+        nem mentődik, nem szinkronizálódik, a roster és a jelentkezések nem változnak, chatbe nem ír. A régebbi
+        verzióval minden kompatibilis (új adat nem megy a guildnek).

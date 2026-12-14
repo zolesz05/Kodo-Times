@@ -27,6 +27,8 @@ status) on the Roster tab and the main tab, for officer and member. Signed up ag
 candidate; placed again and saved they count, with a raidroster news; that save leaves the others out of the record
 (and a save while someone declines does not put them back). Someone put on without a signup is unaffected; an older
 client's Withdrawn (no leftAt) newer than the roster's save counts as leaving.
+0.16.0: R.MemberOnline says whether a guild member is online (the guild roster's 9th value), we are, an unknown name is
+nil.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_roster.py
 """
@@ -52,12 +54,14 @@ def assigned(script, name):
 STUBS = assigned('check_volume.py', 'STUBS').value
 RAID_STUBS = assigned('check_raid_data.py', 'RAID_STUBS').value
 ENGLISH = re.compile(assigned('check_raid_data.py', 'ENGLISH').args[0].value)
-# the guild roster with level and class (GetGuildRosterInfo's 4th and 11th value), each client its own class, and a
-# log of the news this client queued (ns.Toast is wrapped: the roster news goes through it)
+# the guild roster with level, online (0.16.0: offline[name] says not) and class (GetGuildRosterInfo's 4th, 9th and 11th
+# value), each client its own class, and a log of the news this client queued (ns.Toast is wrapped: the roster news
+# goes through it)
 EXTRA = r'''
+offline = {}
 function GetGuildRosterInfo(i)
     local m = roster[i]
-    if m then return m[1], "Rang", m[2], m[4] or 60, "Class", "Zone", "", "", true, 0, m[3] end
+    if m then return m[1], "Rang", m[2], m[4] or 60, "Class", "Zone", "", "", not offline[m[1]], 0, m[3] end
 end
 myClass = "WARRIOR"
 function UnitClass() return myClass, myClass end
@@ -1108,6 +1112,20 @@ gm.click('KodoTimesRaidRosterSave')
 net.run(3)
 check(gm.roster(lid) == {'Kicsi': 'DPS:2', 'Gm': 'HEALER:4'}, f'a save during a decline kept Tag: {gm.roster(lid)}')
 
+# 0.16.0: R.MemberOnline from the guild roster's online value (cached a few seconds; R.ForgetGuild drops it); we are
+# online, a name the guild does not know is nil
+gm.R.ForgetGuild()
+check(gm.R.MemberOnline('Tag') is True and gm.R.MemberOnline('tag-Forever') is True, 'an online member is not online')
+gm.g.offline['Tag-Forever'] = True
+check(gm.R.MemberOnline('Tag') is True, 'the cached guild roster was read again at once')
+gm.R.ForgetGuild()
+check(gm.R.MemberOnline('Tag') is False, 'an offline member is online')
+check(gm.R.MemberOnline('Higgsbozon Lightchaser') is True, 'a two-part name is not online')
+check(gm.R.MemberOnline('Kívülálló') is None and gm.R.MemberOnline('Gm') is True,
+      'a name outside the guild is not unknown, or we are not online')
+gm.g.offline['Tag-Forever'] = None
+gm.R.ForgetGuild()
+
 # the docs: README.txt's 0.12.11 changelog entry, its Roster description and manual test, README.md; all of them say
 # that everyone must update before an event uses 2 raids
 readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
@@ -1205,4 +1223,5 @@ print(f'PASS: an officer\'s roster reaches the guild, a member\'s (or a malforme
       'as before; 0.15.1: a player who withdraws, declines or is set to Nem jön after the roster\'s save drops out of '
       'their team on every client without a save (not counted, no Beosztva or news, listed under Lejelentkezett), '
       'signed up again is an unplaced candidate, placed and saved counts again, the officer\'s save leaves the others '
-      'out of the record; no signup: unaffected; an older client\'s Withdrawn counts by its ts')
+      'out of the record; no signup: unaffected; an older client\'s Withdrawn counts by its ts; 0.16.0: '
+      'R.MemberOnline from the guild roster\'s online value')
