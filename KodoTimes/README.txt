@@ -145,9 +145,9 @@ RAID MANAGEMENT (0.11.0)
     eseményre leadott jelentkezésed specjével indul, enélkül "Spec: –". Nem kötelező: spec nélkül is lehet
     jelentkezni, visszavonni vagy nemet mondani.
   - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma, plusz (0.16.4) a Roster fülön jelentkezés nélkül
-    felvett guildtagok (csapatban vagy Tartalékban); aki mindkettőben szerepel, egyszer számít. Felül a role-összesítő (Tank, Gyógyító, DPS a
-    célokhoz képest, a DPS cél = közelharci + távolsági; a "Jön" és a "Talán" számít, a "Nem jön" és a visszavont
-    nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető). A név
+    felvett guildtagok (csapatban vagy Tartalékban); aki mindkettőben szerepel, egyszer számít. Felül a
+    role-összesítő (Tank, Gyógyító, DPS a célokhoz képest, a DPS cél = közelharci + távolsági; a "Jön" és a
+    "Talán" számít, a "Nem jön" és a visszavont nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető). A név
     előtt a választott spec ikonja (0.12.6; spec nélkül üres). A visszavonók (0.12.4) a lista alján, külön
     "Lejelentkezett" fejléc alatt állnak, a soruk végig szürke (a spec ikonja is).
     Jelentkezési sorrend (0.16.3): a lista első, "#" oszlopa a számító "Jön" és "Talán" jelentkezőket számozza
