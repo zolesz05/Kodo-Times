@@ -1,4 +1,4 @@
-Kodo Times 0.16.3 - WoW Forever (Interface 16001)
+Kodo Times 0.16.4 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -820,3 +820,7 @@ TUDNIVALÓK
         új, nem kötelező mezőt kap (mikor jelentkezett), a régebbi verzió is elfogadja, de a saját mentésével elhagyja:
         ilyenkor (és a 0.16.3 előtti jelentkezéseknél) az utolsó mentés ideje számít, ezért a sorrend csak a 0.16.3-vel
         leadott jelentkezéseknél megbízható.
+0.16.4: A beállítások panel (Options > AddOns > Kodo Times) címe mellett halványan látszik az addon verziója, pl.
+        "Kodo Times 0.16.4", így hibajelentéskor könnyen kiderül, melyik verzió fut. A szám a KodoTimes.toc Version
+        sorából jön; ha a kliens nem adja meg, a cím marad "Kodo Times". A kategória neve az AddOns listában és a
+        /kodo parancsok nem változtak.
