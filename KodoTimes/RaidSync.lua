@@ -16,6 +16,11 @@
 -- SYNC_MAX_WAIT), a REQ round counts as a try only when none of its records came in and its source sent nothing (a
 -- record with a long description alone takes 10+ s), and records that arrive after the give-up still finish the
 -- sync. The messages themselves are unchanged (PROTO 1).
+-- 0.16.2: a record saved on this client (a signup, a withdrawal, an officer's edit) is queued urgent: ahead of the bulk
+-- sync traffic (INDEX, the answers to a REQ, catch-up re-broadcasts, HELLO, REQ), after the urgent ones already waiting;
+-- the bucket and the combat wait stay. A half-built message is kept while its chunks keep coming (PARTIAL_TTL counts
+-- from the last new chunk). A record whose type says it waitsFor a record this client has none of (a signup before its
+-- event) is set aside, judged again once that record arrives, and dropped at the end of the next full sync.
 local ADDON_NAME, ns = ...
 local format, random = string.format, math.random
 
@@ -42,6 +47,7 @@ local state = "idle"              -- idle | syncing | synced | noSource | noGuil
 local hello                       -- our last HELLO: { nonce, answered, source }
 local wants, reqTries, gen = {}, 0, 0
 local partial, seen, replyFor, held = {}, {}, {}, {}
+local waiting, waitingCount = {}, 0  -- 0.16.2: key of the record they wait for -> records set aside (at most HELD_MAX)
 local lastPrune = 0
 local lastHeard                   -- 0.16.1: GetTime() of the last chunk from another client (a sync still arriving)
 local heard = {}                  -- 0.16.1: session token -> GetTime() of its last chunk (is a REQ's source still sending)
@@ -107,11 +113,15 @@ function Pump()
         else
             item.tries = (item.tries or 0) + 1
             if item.tries >= SEND_TRIES then
-                -- give up on the whole message: its other chunks would be useless
+                -- give up on the whole message: its other chunks would be useless. 0.16.2: every chunk of it, wherever
+                -- it waits (urgent messages are queued ahead of the bulk ones, so nothing may assume they are adjacent)
                 local id = item.id
-                while queue[1] and queue[1].id == id do
-                    if queue[1].key then queued[queue[1].key] = nil end
-                    table.remove(queue, 1)
+                for k = #queue, 1, -1 do
+                    local q = queue[k]
+                    if q.id == id then
+                        if q.key then queued[q.key] = nil end
+                        table.remove(queue, k)
+                    end
                 end
             else
                 Schedule(SEND_RETRY_AFTER)
@@ -148,23 +158,32 @@ function Sync.Envelope(payload, msgid)
     end
 end
 
--- a raid sync message to the guild (queued, chunked, rate limited); done() runs once its last chunk has left
-function ns.RaidSend(payload, done, key)
+-- a raid sync message to the guild (queued, chunked, rate limited); done() runs once its last chunk has left.
+-- 0.16.2: urgent (a save made here) goes before the first message that is not urgent, after the urgent ones already
+-- waiting, so the urgent ones always lead the queue in the order they came; the rest goes to the end
+function ns.RaidSend(payload, done, key, urgent)
     local id = NextId()
     local msgs = Sync.Envelope(payload, id)
+    local at = #queue + 1
+    if urgent then
+        at = 1
+        while queue[at] and queue[at].urgent do at = at + 1 end
+    end
     for i, text in ipairs(msgs) do
-        queue[#queue + 1] = { text = text, id = id, last = i == #msgs, done = done, key = key }
+        table.insert(queue, at + i - 1, { text = text, id = id, last = i == #msgs, done = done, key = key,
+            urgent = urgent and true or nil })
     end
     Pump()
 end
 
--- one record to every guild member running the addon (every save, and the answer to a REQ)
-function Sync.Broadcast(rec)
+-- one record to every guild member running the addon (every save, and the answer to a REQ); urgent (0.16.2): only a
+-- save made on this client (RaidData's Write), never the bulk sync traffic
+function Sync.Broadcast(rec, urgent)
     if not rec then return end
     local key = ns.Raid.Key(rec.type, rec.id) .. "@" .. ns.Raid.Digest(rec)
     if queued[key] then return end   -- the very same version is already waiting
     queued[key] = true
-    ns.RaidSend("R~" .. ns.Raid.EncodeRecord(rec), nil, key)
+    ns.RaidSend("R~" .. ns.Raid.EncodeRecord(rec), nil, key, urgent)
 end
 
 ---------------------------------------------------------------------------
@@ -179,6 +198,12 @@ local function Pending()
 end
 
 local function Done()
+    -- 0.16.2: what still waits for a record the full sync did not bring is dropped
+    for dep, list in pairs(waiting) do
+        Sync.stats.dropped = Sync.stats.dropped + #list
+        waiting[dep] = nil
+    end
+    waitingCount = 0
     state = "synced"
     local b = Bucket()
     if b then b.lastSync = ns.Raid.Now() end
@@ -332,6 +357,26 @@ local function Settle(rtype, id)
 end
 
 local function Accept(rec)
+    -- 0.16.2: decided by a record this client has none of yet (a signup before its event): set aside until it arrives
+    local spec = ns.Raid.Type(rec.type)
+    local dep = spec and spec.waitsFor and spec.waitsFor(rec)
+    if dep then
+        local list = waiting[dep] or {}
+        local digest, dup = ns.Raid.Digest(rec), false
+        -- the very same version already set aside (sent again, or answering a REQ) is not kept twice
+        for _, r in ipairs(list) do dup = dup or ns.Raid.Digest(r) == digest end
+        if dup then return Settle(rec.type, rec.id) end
+        if waitingCount < HELD_MAX then
+            list[#list + 1] = rec
+            waiting[dep] = list
+            waitingCount = waitingCount + 1
+            Sync.stats.held = Sync.stats.held + 1
+        else
+            Sync.stats.dropped = Sync.stats.dropped + 1
+        end
+        Settle(rec.type, rec.id)
+        return
+    end
     local ok = ns.Raid.Authorize(rec)
     if ok == nil then
         -- the roster is not loaded yet: decided on the next GUILD_ROSTER_UPDATE
@@ -370,6 +415,19 @@ local function Prune(now)
     for k, t in pairs(heard) do if now - t > SEEN_TTL then heard[k] = nil end end
 end
 
+-- 0.16.2: the record they wait for has arrived: the records set aside for it are judged as if they came now, a frame
+-- later (not inside the Merge that fired this, so no merge runs inside another)
+ns.Raid.OnChange(function(rec)
+    local dep = rec and ns.Raid.Key(rec.type, rec.id)
+    local list = dep and waiting[dep]
+    if not list then return end
+    waiting[dep] = nil
+    waitingCount = waitingCount - #list
+    C_Timer.After(0, function()
+        for _, r in ipairs(list) do Accept(r) end
+    end)
+end)
+
 local HANDLERS = { H = OnHello, I = OnIndex, Q = OnReq, R = OnRec }
 local secret = issecretvalue or function() return false end
 
@@ -395,7 +453,8 @@ function Sync.OnMessage(prefix, msg, chan, sender)
         local p = partial[key]
         if not p then p = { n = n, parts = {}, got = 0, t = now }; partial[key] = p end
         if p.n ~= n then return end
-        if not p.parts[i] then p.parts[i] = chunk; p.got = p.got + 1 end
+        -- 0.16.2: PARTIAL_TTL counts from the last new chunk, so a long message is kept while its chunks keep coming
+        if not p.parts[i] then p.parts[i] = chunk; p.got = p.got + 1; p.t = now end
         if p.got < n then return end
         partial[key] = nil
         payload = table.concat(p.parts)

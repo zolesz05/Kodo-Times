@@ -7,6 +7,10 @@ and two officers editing from the same base: the same winner everywhere and the 
 0.16.1 (#68): a slow sync (an INDEX over 10 s, records over 30 s) is no noSource while it comes and ends synced, a
 give-up is undone by the late records, a source gone offline mid-transfer and a HELLO nobody answers among other
 messages still end as noSource (the latter at the cap), and the docs describe it.
+0.16.2: a signup saved behind a long bulk queue (catch-up re-broadcasts) arrives within 5 s, the bucket still kept and
+the bulk messages in their order; a message given up after 3 refused sends leaves none of its chunks in the queue, even
+with urgent ones between them; a 120+ chunk INDEX at one chunk a second is put together, a half-built message silent for
+more than 60 s is dropped (59 s: kept).
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_sync.py
 """
@@ -625,6 +629,145 @@ check('2 percen belül "Szinkron: naprakész"' in manual, 'README.txt has no man
 md = (root / 'README.md').read_text(encoding='utf-8')
 check('Ha 10 másodpercen belül senki nem válaszol' not in md and '2 perc alatt sem jön válasz' in md
       and 'mégis megérkezik' in md, 'README.md does not describe the new sync timeout')
+# ---------------------------------------------------------------------------------------------------------------
+# 0.16.2 (#70): a save made here (a signup) goes out ahead of the bulk sync traffic already queued, the bucket still
+# kept; only the bulk traffic stays behind it
+
+
+def bucket_over(c, msgs):
+    times = [s.t for s in msgs]
+    B, R = c.ns.RaidSync.BUCKET_MAX, c.ns.RaidSync.BUCKET_RATE
+    return [(times[i], times[j], j - i + 1) for i in range(len(times)) for j in range(i, len(times))
+            if j - i + 1 > B + R * (times[j] - times[i]) + 1e-6]
+
+
+def msgid(s):
+    return s.msg.split('~', 4)[1]
+
+
+gm, tag = Client('Gm', 0, 71), Client('Tag', 4, 72)
+net = Guild(gm, tag)
+bulk = [gm.save(name=f'Tömeg {i}', desc=desc) for i in range(6)]
+net.run(90)
+check(gm.ns.RaidSync.Status().queued == 0 and len(names(tag)) == 6, 'the long events did not reach the member first')
+before = len(gm.sent())
+# the catch-up re-broadcasts of OnIndex (Sync.Broadcast without urgent): a long bulk queue
+for rec in bulk:
+    gm.ns.RaidSync.Broadcast(rec)
+net.run(2)
+queued_bulk = gm.ns.RaidSync.Status().queued
+check(queued_bulk > 40, f'only {queued_bulk} bulk chunks wait, the test needs a long bulk queue')
+saved_at = gm.g.now
+signed, errs = gm.g.Try(gm.ns.RaidSignups.Submit, bulk[0].id, 'Attending', 'DPS', 'sürgős', None)
+check(signed is not None, f'the signup was not saved: {errs}')
+arrived = None
+for _ in range(400):
+    net.run(0.25)
+    if tag.ns.Raid.Records()[f'signup:{bulk[0].id}:Gm'] is not None:
+        arrived = gm.g.now - saved_at
+        break
+left = gm.ns.RaidSync.Status().queued
+check(arrived is not None and arrived <= 5 and left > 20,
+      f'the signup saved behind {queued_bulk} bulk chunks arrived after {arrived} s with {left} chunks still queued')
+net.run(90)
+burst = [s for s in gm.sent()[before:] if s.prefix == 'KODORAID']
+over = bucket_over(gm, burst)
+check(gm.ns.RaidSync.Status().queued == 0 and not over, f'with an urgent save the token bucket was exceeded: {over[:3]}')
+# the bulk messages kept their order: apart from the signup (which may land between two chunks of one, the receiver
+# joins chunks by message id), each one's chunks left in a row, in the order the re-broadcasts were queued
+sig_id = next(msgid(s) for s in burst if s.msg.split('~', 4)[4].startswith('R~signup'))
+order = []
+for s in burst:
+    if msgid(s) != sig_id and (not order or order[-1] != msgid(s)):
+        order.append(msgid(s))
+bulk_ids = order
+check(len(bulk_ids) == len(set(bulk_ids)) == 6 and bulk_ids == sorted(bulk_ids, key=lambda i: int(i[6:], 16)),
+      f'the bulk messages were reordered or split: {order}')
+
+# a message given up after 3 refused sends leaves none of its chunks in the queue, even with urgent ones between them
+# (the queue is taken from RaidSend's upvalue and the urgent chunks moved in between the bulk message's own)
+upvalue = gm.lua.eval('''function(fn, name)
+    local i = 1
+    while true do
+        local n, v = debug.getupvalue(fn, i)
+        if not n then return nil end
+        if n == name then return v end
+        i = i + 1
+    end
+end''')
+gm.g.inCombat = True
+lost = gm.lua.eval('''function(r) local c = NS.Raid.Copy(r); c.id = "elveszo0001"; c.data.name = "Elvész"
+    return c end''')(bulk[1])
+gm.ns.RaidSync.Broadcast(lost)
+urgent_rec = gm.save(name='Sürgős közben')
+queue = upvalue(gm.ns.RaidSend, 'queue')
+items = list(queue.values())
+check(items and items[0].urgent and not items[-1].urgent, 'the urgent save was not queued ahead of the bulk message')
+gm.lua.eval('''function(q)
+    local urgent, bulk = {}, {}
+    for _, it in ipairs(q) do if it.urgent then urgent[#urgent + 1] = it else bulk[#bulk + 1] = it end end
+    for k = #q, 1, -1 do q[k] = nil end
+    for k = 1, 2 do q[#q + 1] = bulk[k] end
+    for _, it in ipairs(urgent) do q[#q + 1] = it end
+    for k = 3, #bulk do q[#q + 1] = bulk[k] end
+end''')(queue)
+items = list(queue.values())
+lost_id = items[0].id
+check(len(items) > 4 and items[2].urgent and items[-1].id == lost_id, 'the test queue is not bulk, urgent, bulk')
+before = len(gm.sent())
+gm.g.sendFails = 3
+gm.g.inCombat = False
+gm.g.FireEvent('PLAYER_REGEN_ENABLED')
+net.run(15)
+left = [it.id for it in queue.values()]
+check(lost_id not in left and not left, f'chunks of the given up message stayed in the queue: {left}')
+check(all(msgid(s) != lost_id for s in gm.sent()[before:]), 'a chunk of the given up message was sent')
+check(tag.ns.Raid.Get('event', urgent_rec.id) is not None and tag.ns.Raid.Records()['event:elveszo0001'] is None,
+      'after the give-up the urgent save did not arrive, or the given up message did')
+
+# ---------------------------------------------------------------------------------------------------------------
+# 0.16.2 (#70): a half-built message is kept while its chunks keep coming: a 120+ chunk INDEX at one chunk a second is
+# put together; one that gets no new chunk for more than 60 s is dropped (59 s: still kept)
+
+
+def index_for(c, entries):
+    """c asks (HELLO); returns the INDEX payload answering it with that many made-up records."""
+    c.ns.RaidSync.Resync()
+    c.g.Advance(1)
+    nonce = next(p[2:] for p in c.payloads() if p.startswith('H~'))
+    return 'I~' + nonce + '~srcabc~' + ';'.join(f'event%3A{i:012x},1,abcd1234' for i in range(entries))
+
+
+def feed(c, chunks, gap=1.0):
+    for m in chunks:
+        c.g.FireEvent('CHAT_MSG_ADDON', 'KODORAID', m, 'GUILD', 'Gm-Forever')
+        c.g.Advance(gap)
+
+
+big = Client('Uj', 4, 75)
+payload = index_for(big, 1100)
+chunks = list(big.ns.RaidSync.Envelope(payload, 'srcabc1').values())
+check(120 <= len(chunks) <= 500, f'the long INDEX is {len(chunks)} chunks, the test needs 120 to 500')
+feed(big, chunks)
+st = big.ns.RaidSync.Status()
+check(st.pending == 1100, f'a {len(chunks)}-chunk INDEX at one chunk a second was not put together: pending {st.pending}')
+for gap, kept in ((61, False), (59, True)):
+    c = Client('Uj', 4, 76 + gap)
+    payload = index_for(c, 100)
+    chunks = list(c.ns.RaidSync.Envelope(payload, 'srcabc2').values())
+    feed(c, chunks[:-1])
+    c.g.Advance(gap)
+    feed(c, chunks[-1:])
+    st = c.ns.RaidSync.Status()
+    check((st.pending == 100) == kept, f'{len(chunks)} chunks, the last {gap} s after the others: pending {st.pending}, '
+          f'expected the message {"kept" if kept else "dropped"}')
+
+# 0.16.2 (#70): the changelog entry and the sync paragraph describe the urgent saves, the reassembly and early signups
+entry = re.search(r'^0\.16\.2:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in toc_version.split('.')) >= (0, 16, 2) and entry and 'előtt megy ki' in entry.group(0)
+      and '60 mp csend' in entry.group(0) and 'eseménye előtt' in entry.group(0),
+      f'README.txt has no 0.16.2 changelog entry for the urgent saves (version {toc_version})')
+check('nagy szinkronforgalom előtt megy ki' in desc_part, 'README.txt\'s sync paragraph does not describe the urgent saves')
 
 if failures:
     print('FAIL:')
@@ -636,5 +779,7 @@ print('PASS: drafts only for officers, publishing sends a SignupsOpen REC; a 110
       'retried; a returning client gets records and tombstones after HELLO, one INDEX per HELLO, duplicates and protocol 2 '
       'dropped; noSource after 10 s, Resync sends HELLO, lastSync moves; 0.16.1: an INDEX over 10 s and records over '
       '30 s end synced with no noSource and one REQ, late records undo a give-up, a source gone offline mid-transfer '
-      'gives noSource, a HELLO without an answer gives noSource at the cap, docs describe it; concurrent officer edits '
-      'converge with the loser as conflict')
+      'gives noSource, a HELLO without an answer gives noSource at the cap, docs describe it; 0.16.2: a signup saved '
+      'behind a long bulk queue arrives within 5 s, bucket kept, bulk order kept, a given up message leaves no chunk, '
+      'a 120+ chunk INDEX at 1/s is put together, 60+ s of silence drops a half-built message, docs describe it; '
+      'concurrent officer edits converge with the loser as conflict')

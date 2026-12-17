@@ -1,4 +1,4 @@
-Kodo Times 0.16.1 - WoW Forever (Interface 16001)
+Kodo Times 0.16.2 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -120,6 +120,10 @@ RAID MANAGEMENT (0.11.0)
     Ha 10 mp-ig semmi nem jön (senki nem válaszol), 2 perc alatt sem jön válasz, vagy a forrás küldés közben
     kilép (kb. 30 mp csend után): "Nincs elérhető adatforrás". Ha a hiányzó adat ezután mégis megérkezik,
     "Szinkron: naprakész" lesz.
+    A saját mentésed (jelentkezés, visszavonás, officer-szerkesztés) a nagy szinkronforgalom előtt megy ki (0.16.2).
+    A sok darabban érkező hosszú üzenetet a kliens addig rakja össze, amíg jönnek a darabjai (60 mp csend után
+    dobja el). Az eseménye előtt érkező jelentkezést félreteszi, és az esemény megérkezésekor ugyanazokkal a
+    szabályokkal bírálja el; ha az esemény a következő teljes szinkron végéig sem jön meg, eldobja.
     Ha két officer egyszerre szerkeszt, minden kliens ugyanazt a változatot tartja meg, és az eseményen "Ütközés"
     jelzés mutatja (a tooltipben az elvetett változat).
   - Jelentkezés (0.11.1): az Áttekintés alján Szerep (Tank / Gyógyító / DPS), Megjegyzés, és Jelentkezem / Talán /
@@ -256,6 +260,8 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        legfeljebb kb. 2 percen belül "Szinkron: naprakész", közben nem jelenik meg a "Nincs elérhető adatforrás",
        és az utolsó sikeres szinkron ideje a belépés idejére frissül.
     5. A GM törli az eseményt, amíg a Member online: nála is eltűnik.
+    6. Közvetlenül egy belépő guildtag szinkronja közben jelentkezni egy eseményre (0.16.2): egy másik officer
+       Jelentkezők fülén 10 mp-en belül megjelenik, harcon kívül.
   Member jelentkezés (a GM publikált egy eseményt, a határidő még előttünk van):
     1. Az esemény Áttekintés fülén alul: "Még nem jelentkeztél.", a Visszavonom szürke. Szerep: Gyógyító, megjegyzés
        beírása, Jelentkezem: "Jelentkezésed: Jön · Gyógyító"; a GM-nél a Jelentkezők (1) fülön a név class-színnel,
@@ -779,3 +785,11 @@ TUDNIVALÓK
         10 mp felett jöhet). Ha a feladás után mégis megjön az utolsó hiányzó adat, "Szinkron: naprakész" lesz, és
         az utolsó sikeres szinkron ideje frissül; nem kell újra és újra az Újraszinkronizálásra kattintani. Az
         üzenetek nem változtak: a régebbi verzióval kompatibilis, a javítás annál látszik, aki frissít.
+0.16.2: Gyorsabb jelentkezés: a saját mentésed (jelentkezés, visszavonás, officer-szerkesztés) a sorban álló nagy
+        szinkronforgalom (eseménylista, kért és pótolt rekordok) előtt megy ki, így pár mp alatt odaér; a
+        sebességkorlát (8 üzenet egyszerre, utána 1 másodpercenként) és a harc közbeni várakozás marad. A sok
+        darabban küldött hosszú üzenet (pl. egy nagy guild eseménylistája) addig rakódik össze, amíg jönnek a
+        darabjai; csak 60 mp csend után vész el. Az eseménye előtt érkező jelentkezés nem vész el: félreteszi, és az
+        esemény megérkezésekor ugyanazokkal a szabályokkal bírálja el (más nevében vagy határidő után küldött továbbra
+        is eldobva); ha az esemény a következő teljes szinkron végéig sem jön meg, eldobja. Az üzenetek nem
+        változtak: a régebbi verzióval kompatibilis, a javítás annál látszik, aki frissít.

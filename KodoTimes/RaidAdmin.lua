@@ -132,6 +132,7 @@ if signupType and RS then
         end,
         validate = signupType.validate,
         visible = signupType.visible,
+        waitsFor = signupType.waitsFor,   -- 0.16.2: a signup before its event is set aside, not dropped
     })
 end
 

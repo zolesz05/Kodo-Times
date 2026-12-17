@@ -239,7 +239,17 @@ function S.CanWrite(rank, data, rec)
     return S.ClosedReason(ev, rec and rec.ts or Raid.Now()) == nil
 end
 
-Raid.RegisterType("signup", { canWrite = S.CanWrite, validate = S.Validate })
+-- 0.16.2: a signup from the guild for an event this client has no record of at all (not even its tombstone) waits for
+-- the event (RaidSync sets it aside) instead of being dropped; it is judged by S.CanWrite once the event is there
+function S.WaitsFor(rec)
+    local d = rec and rec.data
+    if not rec or rec.deleted or type(d) ~= "table" or type(d.event) ~= "string" or d.event == "" then return nil end
+    local key = Raid.Key("event", d.event)
+    if Raid.Records()[key] == nil then return key end
+    return nil
+end
+
+Raid.RegisterType("signup", { canWrite = S.CanWrite, validate = S.Validate, waitsFor = S.WaitsFor })
 
 ---------------------------------------------------------------------------
 -- Reading
