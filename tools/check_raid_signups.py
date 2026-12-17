@@ -4,7 +4,7 @@ A member signs up from the signup bar under Áttekintés (Jelentkezem / Talán /
 class and level filled in) and the signup goes out as a REC; up to the deadline it can be changed and withdrawn, and
 there is one record per player and event. After the deadline, or when the event is not SignupsOpen, the bar is greyed
 out and says why. A signup from the guild for someone else, under someone else's id, dated after the deadline, to a
-closed or unknown event, or a signup tombstone is dropped. The Jelentkezők tab counts everyone but the Withdrawn and
+closed event, or a signup tombstone is dropped (one to an unknown event waits for it: 0.16.2 below). The Jelentkezők tab counts everyone but the Withdrawn and
 lists them last, under a "Lejelentkezett" header and greyed out in every cell (0.12.4); its role summary (and
 Áttekintés' Roster állapot) counts Attending and Tentative per Tank / Gyógyító / DPS against the targets (DPS = melee
 + ranged). More Attending signups than the size are taken, and nobody is put on a roster.
@@ -28,7 +28,11 @@ role summaries or the officer's add panel; a Tank signup from before an event be
 0.15.1: data.leftAt (server time): Withdrawn and Declined set it when they start leaving, every later save keeps it
 (back to Attending too), an officer's Nem jön on Jelentkezők sets it; only a positive number validates, a signup without
 one (an older client) is valid and taken, and the next save of an updated client dates its leaving by its ts.
-0.16.2: data.joinedAt (server time): a new Jön / Talán (ours, an officer's add) sets it to the save time; a note, role
+0.16.2: a signup from the guild for an event this client has no record of is set aside (not stored, not counted as
+dropped, counted as held); once the event arrives it is judged by the same rules (an honest one is listed on
+Jelentkezők, one in someone else's name or past the deadline is dropped), and one whose event still has not come when
+the next full sync ends is dropped. RaidAdmin.lua's re-registered signup type keeps the waitsFor hook.
+0.16.3: data.joinedAt (server time): a new Jön / Talán (ours, an officer's add) sets it to the save time; a note, role
 or spec change and Jön <-> Talán keep it; Visszavonta / Nem jön and back sets a later one (the last number); only a
 positive number validates, a signup without one (an older client) is taken and numbered by its last save. S.JoinOrder
 numbers the counted Jön / Talán signups 1, 2, 3 the same on every client (no number for Nem jön, Visszavonta or level
@@ -299,7 +303,7 @@ for c in (tag, gm, uj, tiszt):
 
 # ---------------------------------------------------------------------------------------------------------------
 # AC4: the receiving clients drop a signup in someone else's name, under someone else's id, dated after the deadline,
-# to an event that is not SignupsOpen or unknown, and a signup tombstone
+# to an event that is not SignupsOpen, and a signup tombstone (0.16.2: one to an unknown event waits for it, see below)
 draft = gm.event(name='Vázlat', status='Draft')
 net.run(2)
 forge = uj.lua.eval('''function(id, author, player, ev, ts, deleted)
@@ -313,7 +317,6 @@ cases = [
     ('Uj\'s own under Tag\'s id', f'{eid}:Tag', 'Uj', 'Uj', eid, now, False),
     ('dated after the deadline', f'{eid}:Uj', 'Uj', 'Uj', eid, DEADLINE + 1, False),
     ('to a draft event', f'{draft.id}:Uj', 'Uj', 'Uj', draft.id, now, False),
-    ('to an unknown event', 'nincs:Uj', 'Uj', 'Uj', 'nincs', now, False),
     ('a tombstone of Tag\'s signup', f'{eid}:Tag', 'Tag', 'Tag', eid, now, True),
     ('from someone outside the guild', f'{eid}:Idegen', 'Idegen', 'Idegen', eid, now, False),
 ]
@@ -983,7 +986,7 @@ panel = signups_tab(gm, sid)
 rows = {r.name.__text: r for r in panel.list.rows.values() if r.__shown}
 check(list(rows) == ['Sok7', 'Sok1', 'Sok8', 'Uj', 'Lejelentkezett', 'Tag'], f'the list shows {list(rows)}')
 # 0.12.8: the class icon first (tools/check_raid_layout.py checks it), the spec's icon right after it, then the name;
-# 0.16.2: all three 34 px further right, after the "#" column
+# 0.16.3: all three 34 px further right, after the "#" column
 CLASS_AT, ICON_AT, NAME_AT = ('LEFT', 40, 0), ('LEFT', 60, 0), ('LEFT', 80, 0)
 check(all(r['class'].GetPoint(r['class'], 1) == CLASS_AT and r.spec.GetPoint(r.spec, 1) == ICON_AT
           and r.name.GetPoint(r.name, 1) == NAME_AT for r in rows.values()),
@@ -1076,7 +1079,7 @@ check(left_at(gm, 'Tiszt') == old_ts and old_ts < gm.g.GetServerTime(),
       f'the re-signup after an older client\'s Withdrawn has leftAt {left_at(gm, "Tiszt")}, expected {old_ts}')
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.16.2 (#71): data.joinedAt, when the player joined (server time). A new Jön / Talán (S.Submit, an officer's
+# 0.16.3 (#71): data.joinedAt, when the player joined (server time). A new Jön / Talán (S.Submit, an officer's
 # S.SubmitFor) sets it to the save time, a note / role / spec change and Jön <-> Talán keep it, Visszavonta or Nem jön
 # and back sets a later one; S.JoinOrder numbers the counted Jön / Talán signups 1, 2, 3 by it (an older client's signup
 # without one by its last save), the same on every client; the Jelentkezők list shows the number in a "#" column (the
@@ -1358,11 +1361,11 @@ check(tuple(int(x) for x in version.split('.')) >= (0, 12, 10) and entry and 'Ar
 check('Arcane, Fire, Frost' in tests and 'Arms, Fury, Prot' in tests and 'Fegyvermester' not in tests,
       'README.txt\'s manual test of the spec choice does not use the English spec labels')
 check('Csak 60-as karakter jelentkezhet' in readme.split('KÉZI TESZTEK')[0], 'README.txt does not describe the level 60 rule')
-# the signup order came with 0.16.2: its changelog entry, the feature text and a manual step for the "#" column
-entry = re.search(r'^0\.16\.2:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
-check(tuple(int(x) for x in version.split('.')) >= (0, 16, 2) and entry and '"#"' in entry.group(0)
-      and 'Jelentkezési sorrend' in entry.group(0), f'README.txt has no 0.16.2 changelog entry for the "#" column (version {version})')
-check('Jelentkezési sorrend (0.16.2)' in readme.split('KÉZI TESZTEK')[0], 'README.txt does not describe the "#" column')
+# the signup order came with 0.16.3: its changelog entry, the feature text and a manual step for the "#" column
+entry = re.search(r'^0\.16\.3:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in version.split('.')) >= (0, 16, 3) and entry and '"#"' in entry.group(0)
+      and 'Jelentkezési sorrend' in entry.group(0), f'README.txt has no 0.16.3 changelog entry for the "#" column (version {version})')
+check('Jelentkezési sorrend (0.16.3)' in readme.split('KÉZI TESZTEK')[0], 'README.txt does not describe the "#" column')
 check('Jelentkezési sorrend, "#" oszlop' in tests and '"#" fejlécre kattintva' in tests and '1, 2, 3' in tests,
       'README.txt has no manual test of the "#" column')
 code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidSignups.lua').read_text(encoding='utf-8').splitlines())
@@ -1523,6 +1526,72 @@ for c in (b_gm, b_tag):
     got = c.ns.Raid.Records()[f'signup:{rid}']
     check(got is not None and got.data.role == 'DPS', f'{c.name} dropped a pre-close DPS signup to a closed Warsong Gulch event')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.16.2 (#70): a signup that arrives before its event is set aside, not dropped: not stored, not counted as dropped,
+# counted as held. Once the event arrives it is judged by the same rules: the honest one is stored and listed on
+# Jelentkezők, the forged ones (in someone else's name, past the deadline) are dropped. One whose event never comes
+# is dropped, and counted, when the next full sync ends.
+w_gm, w_tag, w_uj = Client('Gm', 0, 81), Client('Tag', 4, 82), Client('Uj', 4, 83)
+wnet = Guild(w_tag, w_uj)   # w_gm is not in the guild channel yet: its event does not reach the others
+late_ev = w_gm.event(name='Később érkezik')
+w_gm.read = len(w_gm.sent())
+check(w_tag.ns.Raid.Records()['event:' + late_ev.id] is None, 'the event reached the member too early')
+hook = w_tag.lua.eval('''(function() local t = NS.Raid.Type("signup")
+    return t.waitsFor ~= nil and t.waitsFor == NS.RaidSignups.WaitsFor, t.canWrite ~= NS.RaidSignups.CanWrite end)()''')
+check(hook == (True, True), f'the signup type re-registered by RaidAdmin.lua lost the waitsFor hook: {hook}')
+wforge = w_uj.lua.eval('''function(id, author, player, ev, ts)
+    return { type = "signup", id = id, v = 1, base = 0, ts = ts, author = author,
+             data = { event = ev, player = player, class = "MAGE", level = 60, role = "DPS", note = "korai",
+                      status = "Attending" } }
+end''')
+wnow = BASE + int(w_uj.g.now)
+early = [
+    ('honest', f'{late_ev.id}:Uj', 'Uj', 'Uj', wnow),
+    ('in Tag\'s name from Uj', f'{late_ev.id}:Tag', 'Uj', 'Tag', wnow),
+    ('dated after the deadline', f'{late_ev.id}:Sok1', 'Sok1', 'Sok1', DEADLINE + 1),
+]
+stats0 = w_tag.ns.RaidSync.stats
+dropped0, held0 = stats0.dropped, stats0.held
+for what, rid, author, player, ts in early:
+    w_uj.ns.RaidSync.Broadcast(wforge(rid, author, player, late_ev.id, ts))
+wnet.run(3)
+st = w_tag.ns.RaidSync.stats
+check(all(w_tag.ns.Raid.Records()[f'signup:{rid}'] is None for _, rid, *_ in early)
+      and st.dropped == dropped0 and st.held == held0 + 3,
+      f'signups before their event: stored {[w_tag.ns.Raid.Records()[f"signup:{rid}"] is not None for _, rid, *_ in early]}, '
+      f'dropped +{st.dropped - dropped0}, held +{st.held - held0} (expected none stored, +0, +3)')
+# the event arrives (the source's catch-up re-broadcast): the set-aside signups are judged now
+wnet.clients.append(w_gm)
+w_gm.ns.RaidSync.Broadcast(w_gm.ns.Raid.Get('event', late_ev.id))
+wnet.run(3)
+check(w_tag.ns.Raid.Get('event', late_ev.id) is not None, 'the event did not arrive')
+got = w_tag.mine(late_ev.id, 'Uj')
+check(got is not None and got.data.note == 'korai' and got.author == 'Uj',
+      'the honest signup set aside before its event was not stored once the event arrived')
+check(w_tag.mine(late_ev.id, 'Tag') is None and w_tag.mine(late_ev.id, 'Sok1') is None
+      and st.dropped == dropped0 + 2 and st.held == held0 + 3,
+      f'after the event arrived: the forged ones stored {w_tag.mine(late_ev.id, "Tag") is not None} / '
+      f'{w_tag.mine(late_ev.id, "Sok1") is not None}, dropped +{st.dropped - dropped0} (expected +2)')
+panel = signups_tab(w_tag, late_ev.id)
+listed = [r.name.__text for r in panel.list.rows.values() if r.__shown]
+check(listed == ['Uj'] and w_tag.g.KodoTimesRaidEventTab_signups.label.__text == 'Jelentkezők (1)',
+      f'the event\'s Jelentkezők tab lists {listed} ({w_tag.g.KodoTimesRaidEventTab_signups.label.__text!r})')
+# a signup to an event that never comes: set aside, then dropped when the next full sync ends
+w_uj.ns.RaidSync.Broadcast(wforge('sohanincs:Uj', 'Uj', 'Uj', 'sohanincs', wnow))
+wnet.run(3)
+check(w_tag.ns.Raid.Records()['signup:sohanincs:Uj'] is None and st.dropped == dropped0 + 2 and st.held == held0 + 4,
+      f'a signup to a missing event: dropped +{st.dropped - dropped0}, held +{st.held - held0} (expected +2, +4)')
+w_tag.ns.RaidSync.Resync()
+wnet.run(20)
+check(w_tag.ns.RaidSync.Status().state == 'synced' and w_tag.ns.Raid.Records()['signup:sohanincs:Uj'] is None
+      and st.dropped == dropped0 + 3 and w_tag.mine(late_ev.id, 'Uj') is not None,
+      f'after the next full sync ({w_tag.ns.RaidSync.Status().state}) the waiting signup: dropped '
+      f'+{st.dropped - dropped0} (expected +3)')
+# and no later arrival of that event brings it back: it was dropped, not kept
+w_tag.ns.RaidSync.Resync()
+wnet.run(20)
+check(st.dropped == dropped0 + 3, 'a second full sync dropped the waiting signup again')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -1531,7 +1600,7 @@ if failures:
 print('PASS: a member signs up Attending / Tentative / Declined with role and note from the bar (name, class, level '
       'filled in) and a signup REC goes out; up to the deadline role, note and status change and Withdrawn withdraws, '
       'one record per player and event everywhere; a signup in another name, under another id, dated after the '
-      'deadline, to a draft or unknown event, a tombstone or from outside the guild is dropped; Jelentkezők (N) counts '
+      'deadline, to a draft event, a tombstone or from outside the guild is dropped; Jelentkezők (N) counts '
       'all but Withdrawn, the role summary and Roster állapot count Attending + Tentative against Tank / Gyógyító / '
       'DPS (melee + ranged); 12 Attending on a 10-player event taken, no roster; the bar is greyed out with '
       '"A jelentkezés lezárva" / "Lejárt a határidő"; 0.12.3: an officer adds or changes a guild member\'s signup '
@@ -1546,8 +1615,11 @@ print('PASS: a member signs up Attending / Tentative / Declined with role and no
       'of 2 raids counts its signups against 20 (targets twice); 0.15.0: a Warsong Gulch event reaches the member, '
       'Gyógyító / DPS only (no Tank in the role list, the add panel or the summaries), a Tank signup refused and dropped '
       'from the guild, level 59 refused, an old Tank signup not counted; 0.15.1: Withdrawn / Declined set leftAt, later '
-      'saves keep it, the officer\'s Nem jön sets it, a signup without it (older client) is valid; 0.16.2: joinedAt set '
-      'by a new Jön / Talán and an officer\'s add, kept by note / role / spec / Jön <-> Talán, later after leaving and '
+      'saves keep it, the officer\'s Nem jön sets it, a signup without it (older client) is valid; 0.16.2: a signup '
+      'before its event is set aside (not stored, not dropped, held), judged by the same rules when the event arrives '
+      '(listed on Jelentkezők, forged ones dropped), dropped at the end of the next full sync if its event never came, '
+      'and RaidAdmin.lua keeps the waitsFor hook; 0.16.3: joinedAt set by a new'
+      '  Jön / Talán and an officer\'s add, kept by note / role / spec / Jön <-> Talán, later after leaving and '
       'back, validated, an older client\'s signup numbered by its save; the "#" column numbers the counted Jön / Talán '
       '1, 2, 3 on every client, the join time on hover, the "#" header toggles signup order and back (Lejelentkezett '
       'last); TOC, version, README')

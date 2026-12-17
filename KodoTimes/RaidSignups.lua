@@ -22,7 +22,7 @@
 -- 0.15.1: data.leftAt (optional, server time) is when the player last left: set when a save makes the status Withdrawn
 -- or Declined from another one, then carried over on every later save (back to Attending too). RaidRoster.lua drops a
 -- roster member whose leftAt is later than the roster's save, so they come back unassigned if they sign up again.
--- 0.16.2: data.joinedAt (optional, server time) is when the player joined: set when a save makes the status Attending or
+-- 0.16.3: data.joinedAt (optional, server time) is when the player joined: set when a save makes the status Attending or
 -- Tentative from none or from Withdrawn / Declined (S.LEAVING), then carried over on every later save (a note, role or
 -- spec change, Jön <-> Talán, leaving too). S.JoinOrder numbers the counted Jön / Talán signups 1, 2, 3 by it (the
 -- last save's ts without one: an older client wrote it); the Jelentkezők list shows that number in its "#" column.
@@ -130,7 +130,7 @@ local L = {
     noSpec = "Spec: –", badSpec = "Ez a spec nem ehhez a classhoz tartozik.",   -- 0.12.6
     unread = " · +%d",                                  -- 0.12.7: after the tab's title
     noTank = "Battlegroundra csak Gyógyító vagy DPS jelentkezhet.",   -- 0.15.0
-    -- 0.16.2: the "#" column: a number's tooltip, the header's tooltip
+    -- 0.16.3: the "#" column: a number's tooltip, the header's tooltip
     joinedNth = "%d. jelentkező", joinedOld = "Régebbi verzióval mentve: az utolsó mentés ideje, nem a jelentkezésé.",
     byJoin = "Jelentkezési sorrend", byJoinOn = "Kattints: vissza a státusz, szerep és név szerinti sorrendhez.",
     byJoinOff = "Kattints: a jelentkezők a jelentkezés sorrendjében.",
@@ -216,7 +216,7 @@ function S.Validate(d)
     if d.spec ~= nil and (type(d.spec) ~= "string" or not S.SpecOf(d.class, d.spec)) then e.spec = L.badSpec end
     -- 0.15.1: optional (older clients send none); a server time
     if d.leftAt ~= nil and (type(d.leftAt) ~= "number" or d.leftAt <= 0) then e.leftAt = "Hibás időpont." end
-    -- 0.16.2: optional (older clients send none); a server time
+    -- 0.16.3: optional (older clients send none); a server time
     if d.joinedAt ~= nil and (type(d.joinedAt) ~= "number" or d.joinedAt <= 0) then e.joinedAt = "Hibás időpont." end
     if d.note ~= nil and (type(d.note) ~= "string" or #d.note > S.NOTE_MAX) then
         e.note = format("A megjegyzés legfeljebb %d bájt lehet.", S.NOTE_MAX)
@@ -249,7 +249,17 @@ function S.CanWrite(rank, data, rec)
     return S.ClosedReason(ev, rec and rec.ts or Raid.Now()) == nil
 end
 
-Raid.RegisterType("signup", { canWrite = S.CanWrite, validate = S.Validate })
+-- 0.16.2: a signup from the guild for an event this client has no record of at all (not even its tombstone) waits for
+-- the event (RaidSync sets it aside) instead of being dropped; it is judged by S.CanWrite once the event is there
+function S.WaitsFor(rec)
+    local d = rec and rec.data
+    if not rec or rec.deleted or type(d) ~= "table" or type(d.event) ~= "string" or d.event == "" then return nil end
+    local key = Raid.Key("event", d.event)
+    if Raid.Records()[key] == nil then return key end
+    return nil
+end
+
+Raid.RegisterType("signup", { canWrite = S.CanWrite, validate = S.Validate, waitsFor = S.WaitsFor })
 
 ---------------------------------------------------------------------------
 -- Reading
@@ -284,14 +294,14 @@ function S.Count(eventId)
     return n
 end
 
--- 0.16.2: when a signup's player joined: its joinedAt, else (an older client wrote it) its last save
+-- 0.16.3: when a signup's player joined: its joinedAt, else (an older client wrote it) its last save
 function S.JoinedTime(rec)
     local d = rec and type(rec.data) == "table" and rec.data or {}
     if type(d.joinedAt) == "number" and d.joinedAt > 0 then return d.joinedAt end
     return tonumber(rec and rec.ts) or 0
 end
 
--- 0.16.2: { player = n }: the counted Jön and Talán signups of an event (S.Eligible: level 60, no Tank on a
+-- 0.16.3: { player = n }: the counted Jön and Talán signups of an event (S.Eligible: level 60, no Tank on a
 -- battleground) numbered 1, 2, 3 by when they joined (S.JoinedTime; the same second by id). Nem jön, Visszavonta and
 -- the signups that do not count have no number.
 function S.JoinOrder(eventId)
@@ -443,7 +453,7 @@ function S.LeftAt(old, status)
     return nil
 end
 
--- 0.16.2: the joinedAt of a signup saved with status over old (the record before, or nil): now when it joins
+-- 0.16.3: the joinedAt of a signup saved with status over old (the record before, or nil): now when it joins
 -- (Attending or Tentative over none or over Withdrawn / Declined), else the old one's. An old signup that had joined
 -- without one (an older client wrote it) joined when it was saved. A first Declined has none until the player joins.
 function S.JoinedAt(old, status)
@@ -731,7 +741,7 @@ local LIST_TOP, LIST_BOTTOM = 32, 24   -- the header line above the rows, the "m
 local ADD_STATUSES = { "Attending", "Tentative", "Declined" }
 local STATUS_COLOR = { Attending = C.green, Tentative = C.loot, Declined = C.kill, Withdrawn = C.muted }
 -- 0.12.8: the columns: key, x, width (the last one to the right edge), the header's icon. A cell's text starts after
--- its icons: the class and spec icons before the name, the role's icon, a check mark before "Jön". 0.16.2: "#" first,
+-- its icons: the class and spec icons before the name, the role's icon, a check mark before "Jön". 0.16.3: "#" first,
 -- the signup order (S.JoinOrder); its header toggles the list between that order and the default one
 local COLS = { { "num", 12, 30, ICONS.calendar }, { "name", 46, 200, ICONS.people }, { "level", 250, 46, ICONS.level },
                { "role", 300, 104, ICONS.rosterTab }, { "status", 408, 92, ICONS.check }, { "note", 504, nil, ICONS.note } }
@@ -928,7 +938,7 @@ local function BuildTab(panel)
     list:SetPoint("TOPLEFT", top, "BOTTOMLEFT", 0, -10)
     list:SetPoint("BOTTOMRIGHT")
     list.visible = ROWS
-    -- 0.16.2: the "#" header is a button: a click shows the active signups in signup order (S.JoinOrder), another
+    -- 0.16.3: the "#" header is a button: a click shows the active signups in signup order (S.JoinOrder), another
     -- the default order (status, role, name) again. Per list, not saved, not synced.
     local sort = CreateFrame("Button", "KodoTimesRaidSignupSortJoin", list)
     sort:SetPoint("TOPLEFT", COL.num[2] - 4, -6)
@@ -986,7 +996,7 @@ local function BuildTab(panel)
             if col[3] then fs:SetWidth(col[3] - 6 - shift) else fs:SetPoint("RIGHT", -6, 0) end
             row[col[1]] = fs
         end
-        -- 0.16.2: over the "#" cell: when the player joined (UI.FormatWhen) on hover; row.numHit.n = nil without a number
+        -- 0.16.3: over the "#" cell: when the player joined (UI.FormatWhen) on hover; row.numHit.n = nil without a number
         local hit = CreateFrame("Frame", nil, row)
         hit:SetPoint("LEFT", COL.num[2] - 6, 0)
         hit:SetSize(COL.num[3] - 2, ROW_H)
@@ -1049,7 +1059,7 @@ local function BuildTab(panel)
                 -- signup (0.12.4)
                 local level = S.LevelOf(rec)
                 ns.SetFontKind(row.name, "bold", 13)
-                -- 0.16.2: the signup order (counted Jön / Talán only), the join time on hover
+                -- 0.16.3: the signup order (counted Jön / Talán only), the join time on hover
                 local n = (self.order or {})[d.player]
                 row.num:SetText(n and tostring(n) or "")
                 row.numHit.n, row.numHit.when = n, n and S.JoinedTime(rec) or nil
@@ -1153,7 +1163,7 @@ local function ShowTab(panel, ev)
         local into = rec.data.status == "Withdrawn" and withdrawn or items
         into[#into + 1] = rec
     end
-    -- 0.16.2: the "#" header's order: the numbered by their number, then the active ones without a number (Nem jön,
+    -- 0.16.3: the "#" header's order: the numbered by their number, then the active ones without a number (Nem jön,
     -- below level 60) as before; the withdrawn stay last either way
     local order = S.JoinOrder(ev.id)
     if list.byJoin then

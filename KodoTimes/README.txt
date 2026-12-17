@@ -1,4 +1,4 @@
-Kodo Times 0.16.2 - WoW Forever (Interface 16001)
+Kodo Times 0.16.3 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -120,6 +120,10 @@ RAID MANAGEMENT (0.11.0)
     Ha 10 mp-ig semmi nem jön (senki nem válaszol), 2 perc alatt sem jön válasz, vagy a forrás küldés közben
     kilép (kb. 30 mp csend után): "Nincs elérhető adatforrás". Ha a hiányzó adat ezután mégis megérkezik,
     "Szinkron: naprakész" lesz.
+    A saját mentésed (jelentkezés, visszavonás, officer-szerkesztés) a nagy szinkronforgalom előtt megy ki (0.16.2).
+    A sok darabban érkező hosszú üzenetet a kliens addig rakja össze, amíg jönnek a darabjai (60 mp csend után
+    dobja el). Az eseménye előtt érkező jelentkezést félreteszi, és az esemény megérkezésekor ugyanazokkal a
+    szabályokkal bírálja el; ha az esemény a következő teljes szinkron végéig sem jön meg, eldobja.
     Ha két officer egyszerre szerkeszt, minden kliens ugyanazt a változatot tartja meg, és az eseményen "Ütközés"
     jelzés mutatja (a tooltipben az elvetett változat).
   - Jelentkezés (0.11.1): az Áttekintés alján Szerep (Tank / Gyógyító / DPS), Megjegyzés, és Jelentkezem / Talán /
@@ -145,15 +149,15 @@ RAID MANAGEMENT (0.11.0)
     nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető). A név
     előtt a választott spec ikonja (0.12.6; spec nélkül üres). A visszavonók (0.12.4) a lista alján, külön
     "Lejelentkezett" fejléc alatt állnak, a soruk végig szürke (a spec ikonja is).
-    Jelentkezési sorrend (0.16.2): a lista első, "#" oszlopa a számító "Jön" és "Talán" jelentkezőket számozza
+    Jelentkezési sorrend (0.16.3): a lista első, "#" oszlopa a számító "Jön" és "Talán" jelentkezőket számozza
     (1, 2, 3...) abban a sorrendben, ahogy jelentkeztek; rámutatva a jelentkezés pontos ideje látszik. A "Nem jön", a
     visszavont és a 60 alatti jelentkezés nem kap számot. A megjegyzés, a szerep, a spec módosítása és a Jön / Talán
     váltás nem változtat a helyén; aki visszavonja vagy nemet mond, majd újra jelentkezik, a sor végére kerül. Akit
     az officer vesz fel, az a felvétel pillanatában jelentkezett. A "#" fejlécre kattintva a lista jelentkezési
     sorrendbe áll (a szám nélküli aktív jelentkezők utánuk, a "Lejelentkezett" blokk továbbra is alul), újra
     kattintva visszaáll a megszokott (státusz, szerep, név szerinti) sorrendre; ez csak helyi, nem mentődik. A
-    0.16.2 előtt leadott (vagy régebbi verzióval módosított) jelentkezésnek nincs jelentkezési ideje: ott az utolsó
-    mentés ideje számít, ezért a sorrend csak a 0.16.2-vel leadott jelentkezéseknél megbízható.
+    0.16.3 előtt leadott (vagy régebbi verzióval módosított) jelentkezésnek nincs jelentkezési ideje: ott az utolsó
+    mentés ideje számít, ezért a sorrend csak a 0.16.3-vel leadott jelentkezéseknél megbízható.
     Kinézet (0.12.8): a role-összesítőben minden szerep (és az Összesen) ikonnal, egyenletesen elosztva, vékony
     elválasztókkal; a lista fejlécében oszloponként ikon, a sorokban a név előtt a class ikonja (utána a spec ikonja),
     a szerep előtt a szerep ikonja, a "Jön" előtt pipa, a sorok csíkozva. Az officer felvevő doboza "Jelentkezés"
@@ -265,6 +269,8 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        legfeljebb kb. 2 percen belül "Szinkron: naprakész", közben nem jelenik meg a "Nincs elérhető adatforrás",
        és az utolsó sikeres szinkron ideje a belépés idejére frissül.
     5. A GM törli az eseményt, amíg a Member online: nála is eltűnik.
+    6. Közvetlenül egy belépő guildtag szinkronja közben jelentkezni egy eseményre (0.16.2): egy másik officer
+       Jelentkezők fülén 10 mp-en belül megjelenik, harcon kívül.
   Member jelentkezés (a GM publikált egy eseményt, a határidő még előttünk van):
     1. Az esemény Áttekintés fülén alul: "Még nem jelentkeztél.", a Visszavonom szürke. Szerep: Gyógyító, megjegyzés
        beírása, Jelentkezem: "Jelentkezésed: Jön · Gyógyító"; a GM-nél a Jelentkezők (1) fülön a név class-színnel,
@@ -307,7 +313,7 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        mp-en belül a Member gépén is így látszik, és az Áttekintés sávja: "Jelentkezésed: Talán · Tank".
     4. A Member a saját sávján Nem jövök: a GM-nél a sor "Nem jön" lesz (nem lesz második sor).
     5. A GM Lezárás után a Jelentkezők fülön: a Név mező és a gombok szürkék, "A jelentkezés lezárva".
-  Jelentkezési sorrend, "#" oszlop (0.16.2; a GM és legalább két Member külön gépen, mind 0.16.2-vel, egy friss
+  Jelentkezési sorrend, "#" oszlop (0.16.3; a GM és legalább két Member külön gépen, mind 0.16.3-vel, egy friss
   publikált eseményen még senki nem jelentkezett):
     1. Az első Member Jelentkezem, pár mp múlva a második Talán, majd a GM a Jelentkezők fülön Hozzáadás-sal felvesz egy
        harmadik guildtagot (Jön): a GM-nél és mindkét Membernél pár mp-en belül a "#" oszlopban 1, 2, 3 ebben a
@@ -798,11 +804,19 @@ TUDNIVALÓK
         10 mp felett jöhet). Ha a feladás után mégis megjön az utolsó hiányzó adat, "Szinkron: naprakész" lesz, és
         az utolsó sikeres szinkron ideje frissül; nem kell újra és újra az Újraszinkronizálásra kattintani. Az
         üzenetek nem változtak: a régebbi verzióval kompatibilis, a javítás annál látszik, aki frissít.
-0.16.2: Jelentkezési sorrend a Jelentkezők fülön: új "#" oszlop a lista elején számozza a "Jön" és "Talán"
+0.16.2: Gyorsabb jelentkezés: a saját mentésed (jelentkezés, visszavonás, officer-szerkesztés) a sorban álló nagy
+        szinkronforgalom (eseménylista, kért és pótolt rekordok) előtt megy ki, így pár mp alatt odaér; a
+        sebességkorlát (8 üzenet egyszerre, utána 1 másodpercenként) és a harc közbeni várakozás marad. A sok
+        darabban küldött hosszú üzenet (pl. egy nagy guild eseménylistája) addig rakódik össze, amíg jönnek a
+        darabjai; csak 60 mp csend után vész el. Az eseménye előtt érkező jelentkezés nem vész el: félreteszi, és az
+        esemény megérkezésekor ugyanazokkal a szabályokkal bírálja el (más nevében vagy határidő után küldött továbbra
+        is eldobva); ha az esemény a következő teljes szinkron végéig sem jön meg, eldobja. Az üzenetek nem
+        változtak: a régebbi verzióval kompatibilis, a javítás annál látszik, aki frissít.
+0.16.3: Jelentkezési sorrend a Jelentkezők fülön: új "#" oszlop a lista elején számozza a "Jön" és "Talán"
         jelentkezőket (1, 2, 3...) a jelentkezésük sorrendjében, rámutatva a jelentkezés idejével; a "Nem jön", a
         visszavont és a 60 alatti nem kap számot. A megjegyzés, a szerep, a spec és a Jön / Talán váltás nem mozdít rajta,
         a visszavonás vagy nemet mondás utáni újrajelentkezés a sor végére tesz, az officer felvétele a felvétel ideje.
         A "#" fejlécre kattintva a lista jelentkezési sorrendbe áll, újra kattintva visszaáll (csak helyi). A jelentkezés
         új, nem kötelező mezőt kap (mikor jelentkezett), a régebbi verzió is elfogadja, de a saját mentésével elhagyja:
-        ilyenkor (és a 0.16.2 előtti jelentkezéseknél) az utolsó mentés ideje számít, ezért a sorrend csak a 0.16.2-vel
+        ilyenkor (és a 0.16.3 előtti jelentkezéseknél) az utolsó mentés ideje számít, ezért a sorrend csak a 0.16.3-vel
         leadott jelentkezéseknél megbízható.

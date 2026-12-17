@@ -43,7 +43,7 @@ member), inside its grid and above the A raid's heading.
 B raid invite on an event of 2 raids) and the team slots' invite states (Bent, Invite elküldve, Offline, a refusal;
 short in a narrow box), with and without Elvetés, swept at 880 x 680 and 920 x 740 on 10 x 1, 20 x 1, 10 x 2 and
 20 x 2 events: none of them overlaps the team buttons, Tartalék, Eltávolítás, Elvetés, Mentés or the resize grip.
-0.16.2 (#71): the Jelentkezők list's header, left to right, is #, Név, Szint, Szerep, Státusz, Megjegyzés, none
+0.16.3 (#71): the Jelentkezők list's header, left to right, is #, Név, Szint, Szerep, Státusz, Megjegyzés, none
 running into the next column, the "#" header inside its sort button and each row's number (and its hover frame) left of
 its class icon, at 920 x 740 and 880 x 680 (officer and member); the list swept in signup order at both sizes too.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
@@ -777,7 +777,7 @@ for col, icon in LIST_COLS:
 
 
 def list_header(c, who):
-    """0.16.2: the Jelentkezők list's header, left to right: "#", Név, Szint, Szerep, Státusz, Megjegyzés, each after its
+    """0.16.3: the Jelentkezők list's header, left to right: "#", Név, Szint, Szerep, Státusz, Megjegyzés, each after its
     icon, none reaching the next one's icon; the "#" header (icon and text) inside its sort button; each row's "#" cell
     left of its class icon and its hover frame over it"""
     lst_ = c.window().eventPanels.signups.list
@@ -1413,6 +1413,6 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       'Roster tab and the Roster main tab fits (no overlap, inside its grid) at 920 x 740 and 880 x 680; 0.16.0: the '
       'invite buttons (Invite, Mass invite / A raid invite, B raid invite) and the team slots\' invite states fit '
       '(no overlap with the team buttons, Tartalék, Eltávolítás, Elvetés, Mentés or the resize grip; short states in '
-      'narrow boxes) on 10 x 1, 20 x 1, 10 x 2 and 20 x 2 events at 880 x 680 and 920 x 740; 0.16.2: the Jelentkezők '
+      'narrow boxes) on 10 x 1, 20 x 1, 10 x 2 and 20 x 2 events at 880 x 680 and 920 x 740; 0.16.3: the Jelentkezők '
       'list\'s header is #, Név, Szint, Szerep, Státusz, Megjegyzés without overlap (the "#" in its sort button, each '
       'number left of its class icon) and the list in signup order fits, at 920 x 740 and 880 x 680')
