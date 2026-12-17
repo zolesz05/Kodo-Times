@@ -43,6 +43,9 @@ member), inside its grid and above the A raid's heading.
 B raid invite on an event of 2 raids) and the team slots' invite states (Bent, Invite elküldve, Offline, a refusal;
 short in a narrow box), with and without Elvetés, swept at 880 x 680 and 920 x 740 on 10 x 1, 20 x 1, 10 x 2 and
 20 x 2 events: none of them overlaps the team buttons, Tartalék, Eltávolítás, Elvetés, Mentés or the resize grip.
+0.16.3 (#71): the Jelentkezők list's header, left to right, is #, Név, Szint, Szerep, Státusz, Megjegyzés, none
+running into the next column, the "#" header inside its sort button and each row's number (and its hover frame) left of
+its class icon, at 920 x 740 and 880 x 680 (officer and member); the list swept in signup order at both sizes too.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
 """
 from pathlib import Path
@@ -766,13 +769,46 @@ for group, names in (('roles', ('TANK', 'HEALER', 'DPS')), ('statuses', ('Attend
     check(all(b[2] - b[0] >= 96 for b in boxes) and gaps[0] == gaps[1] and gaps[0] >= 8,
           f'the add panel\'s {group} are {[b[2] - b[0] for b in boxes]} wide with gaps {gaps}')
 lst = panel.list
-for col, icon in (('name', 'people'), ('level', 'level'), ('role', 'rosterTab'), ('status', 'check'), ('note', 'note')):
+LIST_COLS = (('num', 'calendar'), ('name', 'people'), ('level', 'level'), ('role', 'rosterTab'), ('status', 'check'),
+             ('note', 'note'))
+for col, icon in LIST_COLS:
     ib, hb = gm.box(lst.headIcons[col]), gm.box(lst.head[col])
     check(texture(lst.headIcons[col]) == ICONS[icon] and ib[2] <= hb[0], f'the {col} column\'s header has no icon')
-check([lst.head[c].__text for c in ('name', 'level', 'role', 'status', 'note')]
-      == ['Név', 'Szint', 'Szerep', 'Státusz', 'Megjegyzés'], 'the list\'s header is not Név, Szint, Szerep, Státusz, Megjegyzés')
+
+
+def list_header(c, who):
+    """0.16.3: the Jelentkezők list's header, left to right: "#", Név, Szint, Szerep, Státusz, Megjegyzés, each after its
+    icon, none reaching the next one's icon; the "#" header (icon and text) inside its sort button; each row's "#" cell
+    left of its class icon and its hover frame over it"""
+    lst_ = c.window().eventPanels.signups.list
+    heads = [(c.box(lst_.headIcons[k]), c.box(lst_.head[k]), lst_.head[k].__text) for k, _ in LIST_COLS]
+    heads.sort(key=lambda h: h[0][0])
+    check([h[2] for h in heads] == ['#', 'Név', 'Szint', 'Szerep', 'Státusz', 'Megjegyzés'],
+          f'{who}: the list\'s header is {[h[2] for h in heads]}, not #, Név, Szint, Szerep, Státusz, Megjegyzés')
+    for (ib, hb, t), (nib, _, nt) in zip(heads, heads[1:]):
+        check(ib[2] <= hb[0] and hb[2] < nib[0], f'{who}: the {t!r} header {hb} runs into the {nt!r} column at {nib[0]}')
+    sb = c.box(lst_.sort)
+    check(inside(heads[0][0], sb) and inside(heads[0][1], sb) and sb[2] < heads[1][0][0],
+          f'{who}: the "#" header {heads[0][:2]} is not inside its sort button {sb} left of Név')
+    rows_ = [r for r in lst_.rows.values() if shown(r)]
+    check(rows_ and all(r.num.__text for r in rows_), f'{who}: a row of the 8 Jön / Talán signups shows no number')
+    for r in rows_:
+        nb, cb, hit = c.box(r.num), c.box(r['class']), c.box(r.numHit)
+        check(nb[2] < cb[0] and inside(nb, hit) and hit[2] <= cb[0],
+              f'{who}: {r.name.__text}\'s number {nb} (hover {hit}) is not left of its class icon {cb}')
+
+
+list_header(gm, 'officer, 920 x 740')
 rows = [r for r in lst.rows.values() if shown(r)]
 check(len(rows) == 8, f'the list shows {len(rows)} rows, expected 8')
+check(sorted(int(r.num.__text or 0) for r in rows) == list(range(1, 9)),
+      f'the 8 signups are numbered {[r.num.__text for r in rows]}')
+# in signup order (the "#" header clicked) the swept list fits too
+gm.click('KodoTimesRaidSignupSortJoin')
+check([r.num.__text for r in lst.rows.values() if shown(r)] == [str(i) for i in range(1, 9)],
+      f'in signup order the numbers are {[r.num.__text for r in lst.rows.values() if shown(r)]}')
+gm.sweep('officer, 920 x 740, Jelentkezők in signup order')
+gm.click('KodoTimesRaidSignupSortJoin')
 CLASS = dict((n.split('-')[0], c) for n, _, c in ROSTER)
 ROLE_ICON = {'Tank': 'tank', 'Gyógyító': 'healer', 'DPS': 'dps'}
 for i, r in enumerate(rows):
@@ -1071,6 +1107,12 @@ for c in (gm, tag):
 form_and_buffs(gm, True, 12)
 sweep_all(gm, ev.id, 'officer, 880 x 680')
 sweep_all(tag, ev.id, 'member, 880 x 680')
+for c, who in ((gm, 'officer'), (tag, 'member')):
+    c.open_event(ev.id, 'signups')
+    list_header(c, f'{who}, 880 x 680')
+    c.click('KodoTimesRaidSignupSortJoin')
+    c.sweep(f'{who}, 880 x 680, Jelentkezők in signup order')
+    c.click('KodoTimesRaidSignupSortJoin')
 barrow_bosses(gm, ev.id, 'officer, 880 x 680')
 barrow_bosses(tag, ev.id, 'member, 880 x 680')
 gm.open_event(closed.id)
@@ -1371,4 +1413,6 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       'Roster tab and the Roster main tab fits (no overlap, inside its grid) at 920 x 740 and 880 x 680; 0.16.0: the '
       'invite buttons (Invite, Mass invite / A raid invite, B raid invite) and the team slots\' invite states fit '
       '(no overlap with the team buttons, Tartalék, Eltávolítás, Elvetés, Mentés or the resize grip; short states in '
-      'narrow boxes) on 10 x 1, 20 x 1, 10 x 2 and 20 x 2 events at 880 x 680 and 920 x 740')
+      'narrow boxes) on 10 x 1, 20 x 1, 10 x 2 and 20 x 2 events at 880 x 680 and 920 x 740; 0.16.3: the Jelentkezők '
+      'list\'s header is #, Név, Szint, Szerep, Státusz, Megjegyzés without overlap (the "#" in its sort button, each '
+      'number left of its class icon) and the list in signup order fits, at 920 x 740 and 880 x 680')
