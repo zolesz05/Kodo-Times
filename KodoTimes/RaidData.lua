@@ -243,6 +243,8 @@ end
 ---------------------------------------------------------------------------
 -- spec: canWrite(rankIndex, data, rec) -> may this rank write (create, change, delete) it;
 --       validate(data) -> nil or { field = message }; visible(rec) -> listed here (default: yes)
+--       waitsFor(rec) (0.16.2, optional) -> the key of a record an incoming rec is decided by, while this client has
+--       no record at all under that key (a tombstone counts as one); RaidSync sets rec aside until it arrives
 function Raid.RegisterType(name, spec)
     assert(type(name) == "string" and name:match("^%w+$"), "record type: letters and digits only")
     assert(type(spec) == "table" and type(spec.canWrite) == "function", "record type needs canWrite")
@@ -352,7 +354,8 @@ local function Write(rtype, id, data, base, deleted)
     if old and base < oldV then rec.conflict = Strip(old) end
     b.records[key] = rec
     Fire(rec)
-    if ns.RaidSync and ns.RaidSync.Broadcast then ns.RaidSync.Broadcast(rec) end
+    -- 0.16.2: urgent: a save made here goes out ahead of the bulk sync traffic
+    if ns.RaidSync and ns.RaidSync.Broadcast then ns.RaidSync.Broadcast(rec, true) end
     return rec
 end
 
