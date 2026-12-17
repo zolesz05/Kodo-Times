@@ -363,10 +363,10 @@ local function Accept(rec)
     if dep then
         local list = waiting[dep] or {}
         local digest, dup = ns.Raid.Digest(rec), false
+        -- the very same version already set aside (sent again, or answering a REQ) is not kept twice
         for _, r in ipairs(list) do dup = dup or ns.Raid.Digest(r) == digest end
-        if dup then
-            -- the very same version is already set aside
-        elseif waitingCount < HELD_MAX then
+        if dup then return Settle(rec.type, rec.id) end
+        if waitingCount < HELD_MAX then
             list[#list + 1] = rec
             waiting[dep] = list
             waitingCount = waitingCount + 1

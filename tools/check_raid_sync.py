@@ -7,6 +7,10 @@ and two officers editing from the same base: the same winner everywhere and the 
 0.16.1 (#68): a slow sync (an INDEX over 10 s, records over 30 s) is no noSource while it comes and ends synced, a
 give-up is undone by the late records, a source gone offline mid-transfer and a HELLO nobody answers among other
 messages still end as noSource (the latter at the cap), and the docs describe it.
+0.16.2: a signup saved behind a long bulk queue (catch-up re-broadcasts) arrives within 5 s, the bucket still kept and
+the bulk messages in their order; a message given up after 3 refused sends leaves none of its chunks in the queue, even
+with urgent ones between them; a 120+ chunk INDEX at one chunk a second is put together, a half-built message silent for
+more than 60 s is dropped (59 s: kept).
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_sync.py
 """
@@ -758,6 +762,13 @@ for gap, kept in ((61, False), (59, True)):
     check((st.pending == 100) == kept, f'{len(chunks)} chunks, the last {gap} s after the others: pending {st.pending}, '
           f'expected the message {"kept" if kept else "dropped"}')
 
+# 0.16.2 (#70): the changelog entry and the sync paragraph describe the urgent saves, the reassembly and early signups
+entry = re.search(r'^0\.16\.2:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in toc_version.split('.')) >= (0, 16, 2) and entry and 'előtt megy ki' in entry.group(0)
+      and '60 mp csend' in entry.group(0) and 'eseménye előtt' in entry.group(0),
+      f'README.txt has no 0.16.2 changelog entry for the urgent saves (version {toc_version})')
+check('nagy szinkronforgalom előtt megy ki' in desc_part, 'README.txt\'s sync paragraph does not describe the urgent saves')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -768,5 +779,7 @@ print('PASS: drafts only for officers, publishing sends a SignupsOpen REC; a 110
       'retried; a returning client gets records and tombstones after HELLO, one INDEX per HELLO, duplicates and protocol 2 '
       'dropped; noSource after 10 s, Resync sends HELLO, lastSync moves; 0.16.1: an INDEX over 10 s and records over '
       '30 s end synced with no noSource and one REQ, late records undo a give-up, a source gone offline mid-transfer '
-      'gives noSource, a HELLO without an answer gives noSource at the cap, docs describe it; concurrent officer edits '
-      'converge with the loser as conflict')
+      'gives noSource, a HELLO without an answer gives noSource at the cap, docs describe it; 0.16.2: a signup saved '
+      'behind a long bulk queue arrives within 5 s, bucket kept, bulk order kept, a given up message leaves no chunk, '
+      'a 120+ chunk INDEX at 1/s is put together, 60+ s of silence drops a half-built message, docs describe it; '
+      'concurrent officer edits converge with the loser as conflict')
