@@ -29,6 +29,9 @@ candidate; placed again and saved they count, with a raidroster news; that save 
 client's Withdrawn (no leftAt) newer than the roster's save counts as leaving.
 0.16.0: R.MemberOnline says whether a guild member is online (the guild roster's 9th value), we are, an unknown name is
 nil.
+0.16.4: Jelentkezők (N) counts the guild members put on the saved roster without a signup (R.WithoutSignup, through
+RaidSignups' S.RosterOnly), in a team or Tartalék, each player once (a signup and a roster key in another case are one
+player); a Withdrawn signup is not counted, nor one who withdrew after the roster's save, nor one taken off the roster.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_roster.py
 """
@@ -1202,6 +1205,80 @@ first_tank = b_gm.lua.eval('''function()
 end''')
 check(b_gm.shown('KodoTimesRaidRosterRole_TANK') and first_tank(), 'a raid event lost the Tank role button')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.16.4 (#74): Jelentkezők (N) also counts the guild members an officer put on the roster without a signup (the
+# Roster tab's Név and Felvétel), each player once: 7 signups waiting on the left + 9 signups on the roster + 6 on it
+# without one (one in Tartalék, one of level 59) = 22, on the officer's and a member's client. A rostered signup
+# written in another case is not counted twice; a Withdrawn signup is not counted, on the roster or not; one who
+# withdraws after the roster's save drops out; taking a hand-added member off the roster takes them out of the count.
+h_gm, h_tag = Client('Gm', 0, 31), Client('Tag', 4, 32, 'WARRIOR')
+hnet = Guild(h_gm, h_tag)
+hv = h_gm.event(name='Hyjal vasárnap')
+hid = hv.id
+hnet.run(3)
+HS = h_gm.ns.RaidSignups
+check(HS.Count(hid) == 0 and list(HS.RosterOnly(hid).values()) == [], 'a new event counts someone')
+h_tag.ns.RaidSignups.Submit(hid, 'Tentative', 'TANK', '')
+for i in range(11, 26):   # Sok11-Sok17 wait on the left, Sok18-Sok25 go on the roster
+    rec, errs = h_gm.g.Try(HS.SubmitFor, hid, f'Sok{i}', 'Attending', 'DPS', '')
+    check(rec is not None, f'the officer could not sign up Sok{i}: {errs and dict(errs.items())}')
+HS.SubmitFor(hid, 'Sok26', 'Attending', 'DPS', '')
+HS.SubmitFor(hid, 'Sok26', 'Withdrawn', None, None)   # withdrawn, not on the roster: not counted
+hnet.run(4)
+check(HS.Count(hid) == 16, f'16 signups count {HS.Count(hid)} before the roster')
+HAND = ['Sok30', 'Sok31', 'Sok32', 'Sok33']   # put on without a signup (Sok34 below through the Roster tab)
+HROSTER = {'Tag': 'TANK:1', 'sok19': 'DPS:1'}   # Sok19's signup, the roster's key in lower case: still one player
+HROSTER.update({f'Sok{i}': f'DPS:{1 + (i - 18) // 4}' for i in (18, 20, 21, 22, 23, 24, 25)})
+HROSTER.update({n: 'DPS:3' for n in HAND})
+HROSTER['Kicsi'] = 'DPS:0'   # level 59, in Tartalék: put on by the officer, counts too
+rec, errs = h_gm.save(hid, HROSTER)
+check(rec is not None, f'the Hyjal roster was not saved: {errs and dict(errs.items())}')
+hp = h_gm.open_event(hid, 'roster')
+h_gm.g.KodoTimesRaidRosterName.SetText(h_gm.g.KodoTimesRaidRosterName, 'Sok34')
+h_gm.click('KodoTimesRaidRosterAdd')
+h_gm.click('KodoTimesRaidRosterTeam_4')
+h_gm.click('KodoTimesRaidRosterSave')
+hnet.run(4)
+check(h_gm.roster(hid).get('Sok34') == 'DPS:4' and h_tag.roster(hid) == h_gm.roster(hid),
+      f'Sok34 was not put on the roster by hand: {h_gm.roster(hid)}')
+check(h_gm.ns.Raid.Get('signup', HS.Id(hid, 'Sok34')) is None, 'Felvétel made a signup for Sok34')
+only = sorted(HS.RosterOnly(hid).values())
+check(only == sorted(HAND + ['Kicsi', 'Sok34']), f'the roster members without a signup are {only}')
+
+
+def signups_title(c):
+    c.open_event(hid, 'roster')
+    return c.g.KodoTimesRaidEventTab_signups.label.__text
+
+
+for c in (h_gm, h_tag):
+    title = signups_title(c)
+    check(c.ns.RaidSignups.Count(hid) == 22 and title.startswith('Jelentkezők (22)'),
+          f'{c.name}: 7 waiting + 9 rostered signups + 6 added by hand count {c.ns.RaidSignups.Count(hid)}, '
+          f'the tab says {title!r}')
+# Sok21 (rostered, signed up) withdraws after the save: off the roster and out of the count
+h_gm.g.Advance(5)
+h_tag.g.Advance(5)
+HS.SubmitFor(hid, 'Sok21', 'Withdrawn', None, None)
+hnet.run(4)
+for c in (h_gm, h_tag):
+    title = signups_title(c)
+    check(c.ns.RaidSignups.Count(hid) == 21 and title.startswith('Jelentkezők (21)'),
+          f'{c.name}: after Sok21 withdrew the count is {c.ns.RaidSignups.Count(hid)}, the tab says {title!r}')
+# a hand-added member taken off the roster is no longer counted
+left = dict(h_gm.roster(hid))
+del left['Sok30']
+rec, errs = h_gm.save(hid, left, h_gm.ns.Raid.Get('roster', hid).v)
+check(rec is not None, f'the roster without Sok30 was not saved: {errs and dict(errs.items())}')
+hnet.run(4)
+for c in (h_gm, h_tag):
+    check(c.ns.RaidSignups.Count(hid) == 20, f'{c.name}: with Sok30 off the roster the count is '
+          f'{c.ns.RaidSignups.Count(hid)}')
+# the docs say the hand-added members are counted
+check('felvett' in readme.split('Jelentkezők (N) fül:')[1][:400]
+      and 'felvett' in (root / 'README.md').read_text(encoding='utf-8').split('Jelentkezők (N) fül:')[1][:400],
+      'README.txt / README.md do not say Jelentkezők (N) counts the members put on the roster by hand')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -1224,4 +1301,5 @@ print(f'PASS: an officer\'s roster reaches the guild, a member\'s (or a malforme
       'their team on every client without a save (not counted, no Beosztva or news, listed under Lejelentkezett), '
       'signed up again is an unplaced candidate, placed and saved counts again, the officer\'s save leaves the others '
       'out of the record; no signup: unaffected; an older client\'s Withdrawn counts by its ts; 0.16.0: '
-      'R.MemberOnline from the guild roster\'s online value')
+      'R.MemberOnline from the guild roster\'s online value; 0.16.4: Jelentkezők (N) counts the members put on the '
+      'roster without a signup, each player once')

@@ -1,4 +1,4 @@
-Kodo Times 0.16.3 - WoW Forever (Interface 16001)
+Kodo Times 0.16.4 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -144,7 +144,8 @@ RAID MANAGEMENT (0.11.0)
     paladinnál Holy / Prot / Ret; 0.12.10 óta a raiderek angol rövidítéseivel), ikonnal. Minden jelentkezésnél külön választod: a gomb az adott
     eseményre leadott jelentkezésed specjével indul, enélkül "Spec: –". Nem kötelező: spec nélkül is lehet
     jelentkezni, visszavonni vagy nemet mondani.
-  - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma. Felül a role-összesítő (Tank, Gyógyító, DPS a
+  - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma, plusz (0.16.4) a Roster fülön jelentkezés nélkül
+    felvett guildtagok (csapatban vagy Tartalékban); aki mindkettőben szerepel, egyszer számít. Felül a role-összesítő (Tank, Gyógyító, DPS a
     célokhoz képest, a DPS cél = közelharci + távolsági; a "Jön" és a "Talán" számít, a "Nem jön" és a visszavont
     nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel (görgethető). A név
     előtt a választott spec ikonja (0.12.6; spec nélkül üres). A visszavonók (0.12.4) a lista alján, külön
@@ -820,3 +821,7 @@ TUDNIVALÓK
         új, nem kötelező mezőt kap (mikor jelentkezett), a régebbi verzió is elfogadja, de a saját mentésével elhagyja:
         ilyenkor (és a 0.16.3 előtti jelentkezéseknél) az utolsó mentés ideje számít, ezért a sorrend csak a 0.16.3-vel
         leadott jelentkezéseknél megbízható.
+0.16.4: A Jelentkezők (N) fül száma a Roster fülön jelentkezés nélkül felvett guildtagokat (csapatban vagy
+        Tartalékban) is beleszámolja, így annyit mutat, ahányan jönnek; aki jelentkezett és a rosteren is van, egyszer
+        számít. A role-összesítő és az officer "+K" jelvénye továbbra is csak a jelentkezéseket számolja. Az üzenetek
+        nem változtak: a régebbi verzióval kompatibilis, a javítás annál látszik, aki frissít.

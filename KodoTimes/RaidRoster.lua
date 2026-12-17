@@ -257,6 +257,23 @@ function R.Left(rec)
     return list
 end
 
+-- 0.16.4: the names of the members of an event's saved roster (teams and Tartalék) who have no signup to it at all (an
+-- officer put them on with Felvétel), by name; the signups' players are matched as R.Find does (realm and case ignored).
+-- {} when the event has no roster this player may see. One with a signup (Withdrawn and Declined too) is not listed.
+function R.WithoutSignup(eventId)
+    local rec, list = R.Get(eventId), {}
+    if not rec or not S then return list end
+    local players = {}
+    for _, sg in ipairs(S.ForEvent(eventId)) do players[sg.data.player] = true end
+    for name in pairs(R.Current(rec)) do
+        if not R.Find(players, name) then list[#list + 1] = name end
+    end
+    table.sort(list, function(a, b) return a:lower() < b:lower() end)
+    return list
+end
+-- RaidSignups' Jelentkezők (N) counts them too (S.Count)
+if S then S.RosterOnly = R.WithoutSignup end
+
 -- a player's role and team on a roster record (nil, nil when not on it; 0.15.1: or when they left after its save)
 function R.PlaceIn(rec, name)
     if not rec or rec.deleted or type(rec.data) ~= "table" then return nil end
