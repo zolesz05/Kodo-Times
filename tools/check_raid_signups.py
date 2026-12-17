@@ -28,6 +28,12 @@ role summaries or the officer's add panel; a Tank signup from before an event be
 0.15.1: data.leftAt (server time): Withdrawn and Declined set it when they start leaving, every later save keeps it
 (back to Attending too), an officer's Nem jön on Jelentkezők sets it; only a positive number validates, a signup without
 one (an older client) is valid and taken, and the next save of an updated client dates its leaving by its ts.
+0.16.2: data.joinedAt (server time): a new Jön / Talán (ours, an officer's add) sets it to the save time; a note, role
+or spec change and Jön <-> Talán keep it; Visszavonta / Nem jön and back sets a later one (the last number); only a
+positive number validates, a signup without one (an older client) is taken and numbered by its last save. S.JoinOrder
+numbers the counted Jön / Talán signups 1, 2, 3 the same on every client (no number for Nem jön, Visszavonta or level
+59); the list's "#" column shows it (empty on the header and unnumbered rows), the join time on hover (UI.FormatWhen),
+and its "#" header toggles the list into signup order and back, the Lejelentkezett block last in both.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_signups.py
 """
@@ -976,8 +982,9 @@ net.run(3)
 panel = signups_tab(gm, sid)
 rows = {r.name.__text: r for r in panel.list.rows.values() if r.__shown}
 check(list(rows) == ['Sok7', 'Sok1', 'Sok8', 'Uj', 'Lejelentkezett', 'Tag'], f'the list shows {list(rows)}')
-# 0.12.8: the class icon first (tools/check_raid_layout.py checks it), the spec's icon right after it, then the name
-CLASS_AT, ICON_AT, NAME_AT = ('LEFT', 6, 0), ('LEFT', 26, 0), ('LEFT', 46, 0)
+# 0.12.8: the class icon first (tools/check_raid_layout.py checks it), the spec's icon right after it, then the name;
+# 0.16.2: all three 34 px further right, after the "#" column
+CLASS_AT, ICON_AT, NAME_AT = ('LEFT', 40, 0), ('LEFT', 60, 0), ('LEFT', 80, 0)
 check(all(r['class'].GetPoint(r['class'], 1) == CLASS_AT and r.spec.GetPoint(r.spec, 1) == ICON_AT
           and r.name.GetPoint(r.name, 1) == NAME_AT for r in rows.values()),
       'the spec icon is not between the class icon and the name')
@@ -1069,6 +1076,214 @@ check(left_at(gm, 'Tiszt') == old_ts and old_ts < gm.g.GetServerTime(),
       f'the re-signup after an older client\'s Withdrawn has leftAt {left_at(gm, "Tiszt")}, expected {old_ts}')
 
 # ---------------------------------------------------------------------------------------------------------------
+# 0.16.2 (#71): data.joinedAt, when the player joined (server time). A new Jön / Talán (S.Submit, an officer's
+# S.SubmitFor) sets it to the save time, a note / role / spec change and Jön <-> Talán keep it, Visszavonta or Nem jön
+# and back sets a later one; S.JoinOrder numbers the counted Jön / Talán signups 1, 2, 3 by it (an older client's signup
+# without one by its last save), the same on every client; the Jelentkezők list shows the number in a "#" column (the
+# join time on hover) and its "#" header toggles the list into that order and back, the withdrawn last either way
+# (it starts first, so its row is listed in Közelgő raidek among the many events above)
+jev = gm.event(name='Sorrend', start=START - 1800, deadline=DEADLINE - 1800)
+net.run(2)
+jid = jev.id
+
+
+def joined(c, player):
+    rec = c.mine(jid, player)
+    return rec.data.joinedAt if rec is not None else 'none'
+
+
+def join_order(c):
+    return dict(c.S.JoinOrder(jid).items())
+
+
+def everyone_has(player, value):
+    return all(joined(c, player) == value for c in (gm, tag, uj, tiszt))
+
+
+# a new Jön and a new Talán (S.Submit): joinedAt is the save time; three players in turn
+t_tag = tag.g.GetServerTime()
+rec, errs = tag.submit(jid, 'Attending', 'DPS', '')
+check(rec is not None and rec.data.joinedAt == t_tag and rec.ts == t_tag,
+      f'a new Jön has joinedAt {rec and rec.data.joinedAt}, saved at {rec and rec.ts}')
+net.run(3)
+t_uj = uj.g.GetServerTime()
+rec, errs = uj.submit(jid, 'Tentative', 'HEALER', '')
+check(rec is not None and rec.data.joinedAt == t_uj and rec.ts == t_uj,
+      f'a new Talán has joinedAt {rec and rec.data.joinedAt}, saved at {rec and rec.ts}')
+net.run(3)
+t_tiszt = tiszt.g.GetServerTime()
+rec, errs = tiszt.submit(jid, 'Attending', 'HEALER', '')
+check(rec is not None and rec.data.joinedAt == t_tiszt, f'the third signup has joinedAt {rec and rec.data.joinedAt}')
+net.run(3)
+check(t_tag < t_uj < t_tiszt and everyone_has('Tag', t_tag) and everyone_has('Uj', t_uj)
+      and everyone_has('Tiszt', t_tiszt), 'joinedAt did not reach every client as saved')
+# numbered 1, 2, 3 on a client that did not write any of them (the officer's), and on a late one after its sync
+check(join_order(gm) == {'Tag': 1, 'Uj': 2, 'Tiszt': 3}, f'after sync the officer numbers them {join_order(gm)}')
+# an officer adds a member: the officer's add time is the join time
+t_sok7 = gm.g.GetServerTime()
+rec, errs = gm.g.Try(gm.S.SubmitFor, jid, 'Sok7', 'Attending', 'DPS', '', None)
+check(rec is not None and rec.author == 'Gm' and rec.data.joinedAt == t_sok7 and rec.ts == t_sok7,
+      f'the officer\'s add has joinedAt {rec and rec.data.joinedAt}, saved at {rec and rec.ts}')
+net.run(3)
+check(everyone_has('Sok7', t_sok7) and join_order(tag) == {'Tag': 1, 'Uj': 2, 'Tiszt': 3, 'Sok7': 4},
+      f'after the officer\'s add the member numbers them {join_order(tag)}')
+# a note, a role, a spec change, Jön <-> Talán (ours and the officer's) keep joinedAt
+for what, action in (
+        ('a note change', lambda: tag.submit(jid, 'Attending', None, 'késem 10 percet')),
+        ('a role change', lambda: tag.submit(jid, 'Attending', 'HEALER', None)),
+        ('a spec change', lambda: tag.submit(jid, 'Attending', None, None, 'FROST')),
+        ('Jön -> Talán', lambda: tag.submit(jid, 'Tentative', None, None, 'FROST')),
+        ('Talán -> Jön', lambda: tag.submit(jid, 'Attending', 'DPS', None, 'FROST')),
+        ('the officer\'s note change', lambda: gm.g.Try(gm.S.SubmitFor, jid, 'Tag', 'Attending', None, 'jön', 'FROST')),
+        ('the officer\'s Jön -> Talán', lambda: gm.g.Try(gm.S.SubmitFor, jid, 'Sok7', 'Tentative', None, None, None)),
+        ('Talán -> Jön of the officer-added member', lambda: gm.g.Try(gm.S.SubmitFor, jid, 'Sok7', 'Attending', None, None, None))):
+    v = {p: gm.mine(jid, p).v for p in ('Tag', 'Sok7')}
+    rec, errs = action()
+    net.run(3)
+    who = rec.data.player if rec is not None else '?'
+    check(rec is not None and gm.mine(jid, who).v == v[who] + 1 and everyone_has('Tag', t_tag)
+          and everyone_has('Sok7', t_sok7), f'{what} moved joinedAt: Tag {joined(gm, "Tag")} (was {t_tag}), '
+          f'Sok7 {joined(gm, "Sok7")} (was {t_sok7})')
+check(tag.mine(jid).data.note == 'jön' and tag.mine(jid).data.spec == 'FROST' and gm.mine(jid, 'Sok7').data.status == 'Attending',
+      'the edits above did not all land')
+check(join_order(uj) == {'Tag': 1, 'Uj': 2, 'Tiszt': 3, 'Sok7': 4}, f'after the edits the order is {join_order(uj)}')
+# Visszavonta and back: a later joinedAt than everyone else's, the last number; Nem jön and back (Talán) the same
+tag.submit(jid, 'Withdrawn')
+net.run(3)
+check(joined(gm, 'Tag') == t_tag and 'Tag' not in join_order(gm) and join_order(gm) == {'Uj': 1, 'Tiszt': 2, 'Sok7': 3},
+      f'withdrawn, Tag still has a number: {join_order(gm)}')
+back_tag = tag.g.GetServerTime()
+tag.submit(jid, 'Attending', 'DPS', '')
+net.run(3)
+others = [joined(gm, p) for p in ('Uj', 'Tiszt', 'Sok7')]
+check(everyone_has('Tag', back_tag) and all(back_tag > t for t in others)
+      and join_order(gm) == {'Uj': 1, 'Tiszt': 2, 'Sok7': 3, 'Tag': 4},
+      f'signed up again after Visszavonta, Tag has joinedAt {joined(gm, "Tag")} (others {others}), order {join_order(gm)}')
+uj.submit(jid, 'Declined', None, 'mégsem')
+net.run(3)
+check('Uj' not in join_order(gm), f'Nem jön kept a number: {join_order(gm)}')
+back_uj = uj.g.GetServerTime()
+uj.submit(jid, 'Tentative', None, 'talán mégis')
+net.run(3)
+others = [joined(gm, p) for p in ('Tag', 'Tiszt', 'Sok7')]
+check(everyone_has('Uj', back_uj) and all(back_uj > t for t in others)
+      and join_order(tiszt) == {'Tiszt': 1, 'Sok7': 2, 'Tag': 3, 'Uj': 4},
+      f'Talán again after Nem jön, Uj has joinedAt {joined(gm, "Uj")} (others {others}), order {join_order(tiszt)}')
+# no number for Nem jön (a first Declined has no joinedAt either), Visszavonta, or a player below level 60 now
+rec, errs = gm.g.Try(gm.S.SubmitFor, jid, 'Sok8', 'Declined', 'DPS', '', None)
+check(rec is not None and rec.data.joinedAt is None, f'a first Nem jön has joinedAt {rec and rec.data.joinedAt}')
+rec, errs = gm.g.Try(gm.S.SubmitFor, jid, 'Higgsbozon', 'Attending', 'DPS', '', None)
+low_name = rec.data.player if rec is not None else None
+check(rec is not None and low_name == 'Higgsbozon Lightchaser' and not gm.S.Eligible(rec),
+      f'the level 59 member\'s signup was not saved as not counted: {rec and dict(rec.data)}')
+gm.submit(jid, 'Attending', 'TANK', '')
+net.run(3)
+gm.submit(jid, 'Withdrawn')
+net.run(3)
+for c in (gm, tag, uj, tiszt):
+    got = join_order(c)
+    check(got == {'Tiszt': 1, 'Sok7': 2, 'Tag': 3, 'Uj': 4} and sorted(got.values()) == list(range(1, len(got) + 1)),
+          f'{c.name}: with a Nem jön, a level 59 and a withdrawn signup the numbers are {got}')
+# validation: a positive number or nothing
+for bad in (0, -5, 'tegnap', True):
+    errs = gm.S.Validate(to_lua(gm.lua, {'event': jid, 'player': 'Uj', 'role': 'DPS', 'status': 'Attending',
+                                         'joinedAt': bad}))
+    check(errs is not None and errs.joinedAt is not None, f'joinedAt = {bad!r} was accepted')
+for ok in (None, t_tag):
+    data = {'event': jid, 'player': 'Uj', 'role': 'DPS', 'status': 'Attending'}
+    if ok is not None:
+        data['joinedAt'] = ok
+    check(gm.S.Validate(to_lua(gm.lua, data)) is None, f'a signup with joinedAt = {ok!r} does not validate')
+# an older client: its save carries no joinedAt; every client takes it and numbers it by its last save (ts)
+tiszt.lua.execute('NewJoinedAt = NS.RaidSignups.JoinedAt; NS.RaidSignups.JoinedAt = function() return nil end')
+dropped = {c.name: c.ns.RaidSync.stats.dropped for c in (gm, tag, uj)}
+tiszt.submit(jid, 'Attending', 'HEALER', 'régi kliens')
+old_ts = tiszt.mine(jid).ts
+net.run(3)
+for c in (gm, tag, uj):
+    got = c.mine(jid, 'Tiszt')
+    check(got is not None and got.data.note == 'régi kliens' and got.data.joinedAt is None and got.ts == old_ts
+          and c.ns.RaidSync.stats.dropped == dropped[c.name] and c.S.JoinedTime(got) == old_ts
+          and join_order(c) == {'Sok7': 1, 'Tag': 2, 'Uj': 3, 'Tiszt': 4},
+          f'{c.name}: an older client\'s signup without joinedAt was not taken or numbered by its save: '
+          f'{got and dict(got.data)}, order {join_order(c)}')
+# its numbers on the list, the "#" column, the time on hover (UI.FormatWhen)
+f = gm.g.KodoTimesRaidFrame
+if f is not None and next((r for r in f.rows.values() if r.key == 'event:' + jid), None) is None:
+    f.SetSize(f, 1600, 1100)
+    gm.ns.RaidUI.Refresh()
+panel = signups_tab(gm, jid)
+lst = panel.list
+check(lst.head.num.__text == '#' and not lst.byJoin, f'the list\'s first header is {lst.head.num.__text!r}')
+
+
+def list_rows():
+    return [r for r in lst.rows.values() if r.__shown]
+
+
+ORDER = join_order(gm)
+active = [r.data.player for r in gm.signups(jid) if r.data.status != 'Withdrawn']
+withdrawn = [r.data.player for r in gm.signups(jid) if r.data.status == 'Withdrawn']
+DEFAULT = active + ['Lejelentkezett'] + withdrawn
+BY_JOIN = sorted((p for p in active if p in ORDER), key=ORDER.get) + [p for p in active if p not in ORDER] + \
+    ['Lejelentkezett'] + withdrawn
+check(DEFAULT == ['Tiszt', 'Higgsbozon Lightchaser', 'Sok7', 'Tag', 'Uj', 'Sok8', 'Lejelentkezett', 'Gm']
+      and BY_JOIN == ['Sok7', 'Tag', 'Uj', 'Tiszt', 'Higgsbozon Lightchaser', 'Sok8', 'Lejelentkezett', 'Gm'],
+      f'the expected orders are {DEFAULT} / {BY_JOIN}')
+rows = list_rows()
+check([r.name.__text for r in rows] == DEFAULT, f'the default list is {[r.name.__text for r in rows]}')
+cells = {r.name.__text: r.num.__text for r in rows}
+check(cells == {'Tiszt': '4', 'Higgsbozon Lightchaser': '', 'Sok7': '1', 'Tag': '2', 'Uj': '3', 'Sok8': '',
+                'Lejelentkezett': '', 'Gm': ''}, f'the "#" cells are {cells}')
+check(all(r.numHit.__shown == (r.num.__text != '') for r in rows), 'a row without a number takes the mouse over "#"')
+by_name = {r.name.__text: r for r in rows}
+FW = gm.ns.RaidUI.FormatWhen
+for name, n, when in (('Sok7', 1, t_sok7), ('Tag', 2, back_tag), ('Uj', 3, back_uj)):
+    gm.lua.execute('tooltip.lines = {}')
+    gm.g.Run(by_name[name].numHit, 'OnEnter')
+    lines = list(gm.g.tooltip.lines.values())
+    check(lines == [f'{n}. jelentkező', FW(when)], f'hovering {name}\'s number shows {lines}, expected {FW(when)!r}')
+gm.lua.execute('tooltip.lines = {}')
+gm.g.Run(by_name['Tiszt'].numHit, 'OnEnter')
+lines = list(gm.g.tooltip.lines.values())
+check(lines[:2] == ['4. jelentkező', FW(old_ts)] and len(lines) == 3 and 'Régebbi verzió' in lines[2],
+      f'hovering an older client\'s number shows {lines}')
+gm.lua.execute('tooltip.lines = {}')
+gm.g.Run(by_name['Sok8'].numHit, 'OnEnter')
+check(len(list(gm.g.tooltip.lines.values())) == 0, 'a row without a number shows a join time')
+GOLD_SOFT, GOLD = tuple(C['goldSoft'].values())[:3], tuple(C['gold'].values())[:3]
+check(gm.g.Color(lst.head.num) == GOLD_SOFT, 'the "#" header is lit before it is clicked')
+# the "#" header: signup order (the numbered by number, then Nem jön / level 59 as before, the withdrawn last), and back
+gm.click('KodoTimesRaidSignupSortJoin')
+rows = list_rows()
+check(lst.byJoin and [r.name.__text for r in rows] == BY_JOIN and [r.num.__text for r in rows][:4] == ['1', '2', '3', '4']
+      and gm.g.Color(lst.head.num) == GOLD, f'after a click on "#" the list is {[r.name.__text for r in rows]}')
+check(rows[6].name.__font == gm.ns.FONT_LABEL and gm.g.Color(rows[6].name) == GOLD_SOFT and rows[6].num.__text == '',
+      'in signup order the Lejelentkezett header is not a header row')
+# the order follows a change while it is shown: Tiszt (an older client's save, last) signs up again on the new version
+tiszt.lua.execute('NS.RaidSignups.JoinedAt = NewJoinedAt')
+tiszt.submit(jid, 'Attending', 'HEALER', 'frissítve')
+net.run(3)
+check(joined(gm, 'Tiszt') == old_ts and [r.name.__text for r in list_rows()] == BY_JOIN,
+      f'updated, the older client\'s next save has joinedAt {joined(gm, "Tiszt")} (expected its last save {old_ts}), '
+      f'list {[r.name.__text for r in list_rows()]}')
+gm.click('KodoTimesRaidSignupSortJoin')
+rows = list_rows()
+check(not lst.byJoin and [r.name.__text for r in rows] == DEFAULT and gm.g.Color(lst.head.num) == GOLD_SOFT,
+      f'a second click on "#" left the list as {[r.name.__text for r in rows]}')
+# a member's list has the same column and toggle (nothing saved or sent)
+before = len(uj.sent())
+upanel = signups_tab(uj, jid)
+uj.click('KodoTimesRaidSignupSortJoin')
+urows = [r for r in upanel.list.rows.values() if r.__shown]
+check([r.name.__text for r in urows] == BY_JOIN and [r.num.__text for r in urows][:4] == ['1', '2', '3', '4']
+      and len(uj.sent()) == before, f'a member\'s list in signup order is {[r.name.__text for r in urows]}')
+uj.click('KodoTimesRaidSignupSortJoin')
+on_screen = [t for t in gm.g.texts.values() if isinstance(t, str)]
+english = sorted({m.group(0) for t in on_screen for m in ENGLISH.finditer(t)})
+check(not english, f'English words with the "#" column: {english}')
+
+# ---------------------------------------------------------------------------------------------------------------
 # AC3: when the event is not SignupsOpen, or after the deadline, the bar is greyed out and says why
 gm.open_event(draft.id)   # the draft is listed for the officer
 gm.g.Click(gm.g.KodoTimesRaidEventTab_overview)
@@ -1143,6 +1358,13 @@ check(tuple(int(x) for x in version.split('.')) >= (0, 12, 10) and entry and 'Ar
 check('Arcane, Fire, Frost' in tests and 'Arms, Fury, Prot' in tests and 'Fegyvermester' not in tests,
       'README.txt\'s manual test of the spec choice does not use the English spec labels')
 check('Csak 60-as karakter jelentkezhet' in readme.split('KÉZI TESZTEK')[0], 'README.txt does not describe the level 60 rule')
+# the signup order came with 0.16.2: its changelog entry, the feature text and a manual step for the "#" column
+entry = re.search(r'^0\.16\.2:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in version.split('.')) >= (0, 16, 2) and entry and '"#"' in entry.group(0)
+      and 'Jelentkezési sorrend' in entry.group(0), f'README.txt has no 0.16.2 changelog entry for the "#" column (version {version})')
+check('Jelentkezési sorrend (0.16.2)' in readme.split('KÉZI TESZTEK')[0], 'README.txt does not describe the "#" column')
+check('Jelentkezési sorrend, "#" oszlop' in tests and '"#" fejlécre kattintva' in tests and '1, 2, 3' in tests,
+      'README.txt has no manual test of the "#" column')
 code = '\n'.join(line.split('--')[0] for line in (ADDON / 'RaidSignups.lua').read_text(encoding='utf-8').splitlines())
 for banned in ('Template', 'GameFont', 'StaticPopup', 'SetFontObject', ':CreateFontString(', ':CreateTexture('):
     check(banned not in code, f'RaidSignups.lua uses {banned}')
@@ -1324,4 +1546,8 @@ print('PASS: a member signs up Attending / Tentative / Declined with role and no
       'of 2 raids counts its signups against 20 (targets twice); 0.15.0: a Warsong Gulch event reaches the member, '
       'Gyógyító / DPS only (no Tank in the role list, the add panel or the summaries), a Tank signup refused and dropped '
       'from the guild, level 59 refused, an old Tank signup not counted; 0.15.1: Withdrawn / Declined set leftAt, later '
-      'saves keep it, the officer\'s Nem jön sets it, a signup without it (older client) is valid; TOC, version, README')
+      'saves keep it, the officer\'s Nem jön sets it, a signup without it (older client) is valid; 0.16.2: joinedAt set '
+      'by a new Jön / Talán and an officer\'s add, kept by note / role / spec / Jön <-> Talán, later after leaving and '
+      'back, validated, an older client\'s signup numbered by its save; the "#" column numbers the counted Jön / Talán '
+      '1, 2, 3 on every client, the join time on hover, the "#" header toggles signup order and back (Lejelentkezett '
+      'last); TOC, version, README')

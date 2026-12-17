@@ -22,6 +22,10 @@
 -- 0.15.1: data.leftAt (optional, server time) is when the player last left: set when a save makes the status Withdrawn
 -- or Declined from another one, then carried over on every later save (back to Attending too). RaidRoster.lua drops a
 -- roster member whose leftAt is later than the roster's save, so they come back unassigned if they sign up again.
+-- 0.16.2: data.joinedAt (optional, server time) is when the player joined: set when a save makes the status Attending or
+-- Tentative from none or from Withdrawn / Declined (S.LEAVING), then carried over on every later save (a note, role or
+-- spec change, Jön <-> Talán, leaving too). S.JoinOrder numbers the counted Jön / Talán signups 1, 2, 3 by it (the
+-- last save's ts without one: an older client wrote it); the Jelentkezők list shows that number in its "#" column.
 local ADDON_NAME, ns = ...
 local C = ns.C
 local format = string.format
@@ -114,7 +118,7 @@ local L = {
     attend = "Jelentkezem", tentative = "Talán", decline = "Nem jövök", withdraw = "Visszavonom",
     mine = "Jelentkezésed: %s · %s", notYet = "Még nem jelentkeztél.",
     tab = "Jelentkezők (%d)", summary = "Role-összesítő", total = "Összesen", maybe = "ebből talán: %d",
-    cols = { name = "Név", level = "Szint", role = "Szerep", status = "Státusz", note = "Megjegyzés" },
+    cols = { num = "#", name = "Név", level = "Szint", role = "Szerep", status = "Státusz", note = "Megjegyzés" },
     empty = "Még senki nem jelentkezett.", more = "Görgess: %d–%d / %d",
     -- 0.12.3: an officer adds a guild member on the Jelentkezők tab
     noRight = "Ehhez nincs jogosultságod.", typeName = "Írj be egy nevet.", notMember = "%s nem guildtag.",
@@ -126,6 +130,10 @@ local L = {
     noSpec = "Spec: –", badSpec = "Ez a spec nem ehhez a classhoz tartozik.",   -- 0.12.6
     unread = " · +%d",                                  -- 0.12.7: after the tab's title
     noTank = "Battlegroundra csak Gyógyító vagy DPS jelentkezhet.",   -- 0.15.0
+    -- 0.16.2: the "#" column: a number's tooltip, the header's tooltip
+    joinedNth = "%d. jelentkező", joinedOld = "Régebbi verzióval mentve: az utolsó mentés ideje, nem a jelentkezésé.",
+    byJoin = "Jelentkezési sorrend", byJoinOn = "Kattints: vissza a státusz, szerep és név szerinti sorrendhez.",
+    byJoinOff = "Kattints: a jelentkezők a jelentkezés sorrendjében.",
 }
 S.L = L
 
@@ -208,6 +216,8 @@ function S.Validate(d)
     if d.spec ~= nil and (type(d.spec) ~= "string" or not S.SpecOf(d.class, d.spec)) then e.spec = L.badSpec end
     -- 0.15.1: optional (older clients send none); a server time
     if d.leftAt ~= nil and (type(d.leftAt) ~= "number" or d.leftAt <= 0) then e.leftAt = "Hibás időpont." end
+    -- 0.16.2: optional (older clients send none); a server time
+    if d.joinedAt ~= nil and (type(d.joinedAt) ~= "number" or d.joinedAt <= 0) then e.joinedAt = "Hibás időpont." end
     if d.note ~= nil and (type(d.note) ~= "string" or #d.note > S.NOTE_MAX) then
         e.note = format("A megjegyzés legfeljebb %d bájt lehet.", S.NOTE_MAX)
     end
@@ -272,6 +282,32 @@ function S.Count(eventId)
         if rec.data.status ~= "Withdrawn" and S.Eligible(rec) then n = n + 1 end
     end
     return n
+end
+
+-- 0.16.2: when a signup's player joined: its joinedAt, else (an older client wrote it) its last save
+function S.JoinedTime(rec)
+    local d = rec and type(rec.data) == "table" and rec.data or {}
+    if type(d.joinedAt) == "number" and d.joinedAt > 0 then return d.joinedAt end
+    return tonumber(rec and rec.ts) or 0
+end
+
+-- 0.16.2: { player = n }: the counted Jön and Talán signups of an event (S.Eligible: level 60, no Tank on a
+-- battleground) numbered 1, 2, 3 by when they joined (S.JoinedTime; the same second by id). Nem jön, Visszavonta and
+-- the signups that do not count have no number.
+function S.JoinOrder(eventId)
+    local list = {}
+    for _, rec in ipairs(S.ForEvent(eventId)) do
+        local s = rec.data.status
+        if (s == "Attending" or s == "Tentative") and S.Eligible(rec) then list[#list + 1] = rec end
+    end
+    table.sort(list, function(a, b)
+        local x, y = S.JoinedTime(a), S.JoinedTime(b)
+        if x ~= y then return x < y end
+        return a.id < b.id
+    end)
+    local order = {}
+    for i, rec in ipairs(list) do order[rec.data.player] = i end
+    return order
 end
 
 -- our own signup to an event, or nil
@@ -407,6 +443,18 @@ function S.LeftAt(old, status)
     return nil
 end
 
+-- 0.16.2: the joinedAt of a signup saved with status over old (the record before, or nil): now when it joins
+-- (Attending or Tentative over none or over Withdrawn / Declined), else the old one's. An old signup that had joined
+-- without one (an older client wrote it) joined when it was saved. A first Declined has none until the player joins.
+function S.JoinedAt(old, status)
+    local od = old and type(old.data) == "table" and old.data or nil
+    local was = od ~= nil and S.LEAVING[od.status] == true
+    if not S.LEAVING[status] and (od == nil or was) then return Raid.Now() end
+    if od and type(od.joinedAt) == "number" and od.joinedAt > 0 then return od.joinedAt end
+    if od and not was and tonumber(old.ts) and old.ts > 0 then return tonumber(old.ts) end
+    return nil
+end
+
 -- sign up to an event, or change the signup: status, role (nil: the one we had) and note (nil: the one we had).
 -- Name, class and level come from the player. Returns the record, or nil and { field = message }.
 -- 0.12.5: nothing (not even Withdrawn) below level 60.
@@ -425,7 +473,7 @@ function S.Submit(eventId, status, role, note, spec)
         event = eventId, player = me, class = type(class) == "string" and class or nil, level = level,
         role = role or (old and old.data.role) or nil,
         note = note ~= nil and Raid.Trim(note) or (old and old.data.note) or "",
-        status = status, spec = spec, leftAt = S.LeftAt(old, status),
+        status = status, spec = spec, leftAt = S.LeftAt(old, status), joinedAt = S.JoinedAt(old, status),
     }
     if not S.RoleAllowed(Raid.Get("event", eventId), data.role) then return nil, { role = L.noTank } end
     return Raid.Save("signup", id, data, old and old.v)
@@ -456,7 +504,7 @@ function S.SubmitFor(eventId, name, status, role, note, spec)
         event = eventId, player = player, class = type(class) == "string" and class or nil, level = tonumber(level),
         role = role or (old and old.data.role) or "DPS",
         note = note ~= nil and Raid.Trim(note) or (old and old.data.note) or "",
-        status = status, spec = spec, leftAt = S.LeftAt(old, status),
+        status = status, spec = spec, leftAt = S.LeftAt(old, status), joinedAt = S.JoinedAt(old, status),
     }
     if not S.RoleAllowed(Raid.Get("event", eventId), data.role) then return nil, { role = L.noTank } end
     return Raid.Save("signup", id, data, old and old.v)
@@ -683,9 +731,12 @@ local LIST_TOP, LIST_BOTTOM = 32, 24   -- the header line above the rows, the "m
 local ADD_STATUSES = { "Attending", "Tentative", "Declined" }
 local STATUS_COLOR = { Attending = C.green, Tentative = C.loot, Declined = C.kill, Withdrawn = C.muted }
 -- 0.12.8: the columns: key, x, width (the last one to the right edge), the header's icon. A cell's text starts after
--- its icons: the class and spec icons before the name, the role's icon, a check mark before "Jön"
-local COLS = { { "name", 12, 200, ICONS.people }, { "level", 216, 46, ICONS.level }, { "role", 266, 104, ICONS.rosterTab },
-               { "status", 374, 92, ICONS.check }, { "note", 470, nil, ICONS.note } }
+-- its icons: the class and spec icons before the name, the role's icon, a check mark before "Jön". 0.16.2: "#" first,
+-- the signup order (S.JoinOrder); its header toggles the list between that order and the default one
+local COLS = { { "num", 12, 30, ICONS.calendar }, { "name", 46, 200, ICONS.people }, { "level", 250, 46, ICONS.level },
+               { "role", 300, 104, ICONS.rosterTab }, { "status", 408, 92, ICONS.check }, { "note", 504, nil, ICONS.note } }
+local COL = {}
+for _, col in ipairs(COLS) do COL[col[1]] = col end
 local SPEC_ICON = 16   -- 0.12.6: the spec's icon before the name; 0.12.8: the class icon before it
 local CELL_ICON = 14   -- 0.12.8: the role's icon, the check mark before "Jön"
 local SHIFT = { name = 2 * (SPEC_ICON + 4), role = CELL_ICON + 4, status = CELL_ICON + 4 }
@@ -877,12 +928,26 @@ local function BuildTab(panel)
     list:SetPoint("TOPLEFT", top, "BOTTOMLEFT", 0, -10)
     list:SetPoint("BOTTOMRIGHT")
     list.visible = ROWS
+    -- 0.16.2: the "#" header is a button: a click shows the active signups in signup order (S.JoinOrder), another
+    -- the default order (status, role, name) again. Per list, not saved, not synced.
+    local sort = CreateFrame("Button", "KodoTimesRaidSignupSortJoin", list)
+    sort:SetPoint("TOPLEFT", COL.num[2] - 4, -6)
+    sort:SetSize(COL.num[3] + 4, 24)
+    sort:SetScript("OnClick", function()
+        list.byJoin = not list.byJoin
+        list.offset = 0
+        UI.Refresh()
+    end)
+    sort:SetScript("OnEnter", function(self) W.Tip(self, { L.byJoin, list.byJoin and L.byJoinOn or L.byJoinOff }) end)
+    sort:SetScript("OnLeave", W.HideTip)
+    list.sort = sort
     -- 0.12.8: an icon before each column's name, a line under them
     list.head, list.headIcons = {}, {}
     for _, col in ipairs(COLS) do
-        local icon = W.Icon(list, CELL_ICON, col[4])
-        icon:SetPoint("TOPLEFT", col[2], -11)
-        local h = ns.Font(list, "label", 12, C.goldSoft)
+        local holder = col[1] == "num" and sort or list
+        local icon = W.Icon(holder, CELL_ICON, col[4])
+        icon:SetPoint("TOPLEFT", list, "TOPLEFT", col[2], -11)
+        local h = ns.Font(holder, "label", 12, C.goldSoft)
         h:SetPoint("LEFT", icon, "RIGHT", 5, 0)
         h:SetText(L.cols[col[1]])
         list.head[col[1]], list.headIcons[col[1]] = h, icon
@@ -902,17 +967,17 @@ local function BuildTab(panel)
         row.stripe:SetShown(i % 2 == 0)
         -- 0.12.8: the class icon, then (0.12.6) the spec's icon, the name after them
         row.class = W.Icon(row, SPEC_ICON, nil)
-        row.class:SetPoint("LEFT", COLS[1][2] - 6, 0)
+        row.class:SetPoint("LEFT", COL.name[2] - 6, 0)
         row.class:Hide()
         row.spec = W.Icon(row, SPEC_ICON, nil)
-        row.spec:SetPoint("LEFT", COLS[1][2] - 6 + SPEC_ICON + 4, 0)
+        row.spec:SetPoint("LEFT", COL.name[2] - 6 + SPEC_ICON + 4, 0)
         row.spec:Hide()
         -- 0.12.8: the role's icon, a check mark before "Jön"
         row.roleIcon = W.Icon(row, CELL_ICON, nil)
-        row.roleIcon:SetPoint("LEFT", COLS[3][2] - 6, 0)
+        row.roleIcon:SetPoint("LEFT", COL.role[2] - 6, 0)
         row.roleIcon:Hide()
         row.statusIcon = W.Icon(row, CELL_ICON, ICONS.check)
-        row.statusIcon:SetPoint("LEFT", COLS[4][2] - 6, 0)
+        row.statusIcon:SetPoint("LEFT", COL.status[2] - 6, 0)
         row.statusIcon:Hide()
         for _, col in ipairs(COLS) do
             local fs = ns.Font(row, col[1] == "name" and "bold" or "body", 13, C.text)
@@ -921,6 +986,20 @@ local function BuildTab(panel)
             if col[3] then fs:SetWidth(col[3] - 6 - shift) else fs:SetPoint("RIGHT", -6, 0) end
             row[col[1]] = fs
         end
+        -- 0.16.2: over the "#" cell: when the player joined (UI.FormatWhen) on hover; row.numHit.n = nil without a number
+        local hit = CreateFrame("Frame", nil, row)
+        hit:SetPoint("LEFT", COL.num[2] - 6, 0)
+        hit:SetSize(COL.num[3] - 2, ROW_H)
+        hit:EnableMouse(true)
+        hit:SetScript("OnEnter", function(self)
+            if not self.n then return end
+            local lines = { format(L.joinedNth, self.n), UI.FormatWhen(self.when) }
+            if self.old then lines[3] = L.joinedOld end
+            W.Tip(self, lines)
+        end)
+        hit:SetScript("OnLeave", W.HideTip)
+        hit:Hide()
+        row.numHit = hit
         row:Hide()
         list.rows[i] = row
     end
@@ -956,7 +1035,9 @@ local function BuildTab(panel)
                 ns.SetFontKind(row.name, "label", 12)
                 row.name:SetText(L.withdrawn)
                 row.name:SetTextColor(unpack(C.goldSoft))
-                for _, k in ipairs({ "level", "role", "status", "note" }) do row[k]:SetText("") end
+                for _, k in ipairs({ "num", "level", "role", "status", "note" }) do row[k]:SetText("") end
+                row.numHit.n = nil
+                row.numHit:Hide()
                 row.spec:Hide()
                 row.class:Hide()
                 row.roleIcon:Hide()
@@ -968,6 +1049,12 @@ local function BuildTab(panel)
                 -- signup (0.12.4)
                 local level = S.LevelOf(rec)
                 ns.SetFontKind(row.name, "bold", 13)
+                -- 0.16.2: the signup order (counted Jön / Talán only), the join time on hover
+                local n = (self.order or {})[d.player]
+                row.num:SetText(n and tostring(n) or "")
+                row.numHit.n, row.numHit.when = n, n and S.JoinedTime(rec) or nil
+                row.numHit.old = n ~= nil and type(d.joinedAt) ~= "number"
+                row.numHit:SetShown(n ~= nil)
                 row.name:SetText(W.Plain(d.player))
                 row.level:SetText(level and tostring(level) or "")
                 row.role:SetText(L.roles[d.role] or "?")
@@ -995,16 +1082,17 @@ local function BuildTab(panel)
                 local check = grey and C.muted or C.green
                 row.statusIcon:SetVertexColor(check[1], check[2], check[3], 1)
                 if grey then
-                    for _, k in ipairs({ "name", "level", "role", "status", "note" }) do
+                    for _, k in ipairs({ "num", "name", "level", "role", "status", "note" }) do
                         row[k]:SetTextColor(unpack(C.muted))
                     end
                 else
                     row.name:SetTextColor(ns.ClassColor(d.class))
-                    for _, k in ipairs({ "level", "role", "note" }) do row[k]:SetTextColor(unpack(C.text)) end
+                    for _, k in ipairs({ "num", "level", "role", "note" }) do row[k]:SetTextColor(unpack(C.text)) end
                     row.status:SetTextColor(unpack(STATUS_COLOR[d.status] or C.sub))
                 end
                 row:Show()
             else
+                row.numHit.n = nil
                 row:Hide()
             end
         end
@@ -1065,11 +1153,25 @@ local function ShowTab(panel, ev)
         local into = rec.data.status == "Withdrawn" and withdrawn or items
         into[#into + 1] = rec
     end
+    -- 0.16.2: the "#" header's order: the numbered by their number, then the active ones without a number (Nem jön,
+    -- below level 60) as before; the withdrawn stay last either way
+    local order = S.JoinOrder(ev.id)
+    if list.byJoin then
+        local numbered, rest = {}, {}
+        for _, rec in ipairs(items) do
+            local into = order[rec.data.player] and numbered or rest
+            into[#into + 1] = rec
+        end
+        table.sort(numbered, function(a, b) return order[a.data.player] < order[b.data.player] end)
+        for _, rec in ipairs(rest) do numbered[#numbered + 1] = rec end
+        items = numbered
+    end
+    list.head.num:SetTextColor(unpack(list.byJoin and C.gold or C.goldSoft))
     if #withdrawn > 0 then
         items[#items + 1] = { header = true }
         for _, rec in ipairs(withdrawn) do items[#items + 1] = rec end
     end
-    list.items = items
+    list.items, list.order = items, order
     list:Draw()
 end
 
