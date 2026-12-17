@@ -11,20 +11,26 @@
 --   Q~<token>~<key;key;...>           REQ: the INDEX's sender (token) sends these records
 --   R~<record>                        REC: one record (RaidData's encoding), on every save and on request
 -- Sending goes through a token bucket and waits while in combat; a failed send is tried again.
+-- 0.16.1: a large guild's INDEX and records can take longer than 10 s to arrive at 1 message a second, so the
+-- receiving side waits for progress, not for a fixed time: the HELLO gives up only after 10 s of silence (or at
+-- SYNC_MAX_WAIT), a REQ round counts as a try only when none of its records came in and its source sent nothing (a
+-- record with a long description alone takes 10+ s), and records that arrive after the give-up still finish the
+-- sync. The messages themselves are unchanged (PROTO 1).
 local ADDON_NAME, ns = ...
 local format, random = string.format, math.random
 
 local PREFIX, PROTO = "KODORAID", "1"
 local MAX_BYTES = 255
 local BUCKET_MAX, BUCKET_RATE = 8, 1      -- at most 8 at once, then 1 message a second
-local NO_SOURCE_AFTER = 10                -- seconds without an INDEX after our HELLO: no source online
-local REQ_RETRY_AFTER, REQ_TRIES = 10, 3  -- a REQ not fully answered is sent again, at most 3 times in all
+local NO_SOURCE_AFTER = 10                -- seconds without an INDEX, and without any message, after our HELLO: no source
+local SYNC_MAX_WAIT = 120                 -- 0.16.1: seconds after our HELLO when it gives up even while messages still come
+local REQ_RETRY_AFTER, REQ_TRIES = 10, 3  -- a REQ round with no record coming in is sent again, at most 3 times in all
 local SEND_TRIES, SEND_RETRY_AFTER = 3, 2 -- a message the client refused: tried again 2 s later, 3 times in all
 local PARTIAL_TTL, SEEN_TTL = 60, 300
 local HELD_MAX = 200
 
 local Sync = { PREFIX = PREFIX, PROTO = PROTO, MAX_BYTES = MAX_BYTES, BUCKET_MAX = BUCKET_MAX, BUCKET_RATE = BUCKET_RATE,
-    NO_SOURCE_AFTER = NO_SOURCE_AFTER, stats = { dropped = 0, held = 0, sent = 0 } }
+    NO_SOURCE_AFTER = NO_SOURCE_AFTER, SYNC_MAX_WAIT = SYNC_MAX_WAIT, stats = { dropped = 0, held = 0, sent = 0 } }
 ns.RaidSync = Sync
 
 local token                       -- this session's id: our own messages come back to us over GUILD
@@ -37,6 +43,9 @@ local hello                       -- our last HELLO: { nonce, answered, source }
 local wants, reqTries, gen = {}, 0, 0
 local partial, seen, replyFor, held = {}, {}, {}, {}
 local lastPrune = 0
+local lastHeard                   -- 0.16.1: GetTime() of the last chunk from another client (a sync still arriving)
+local heard = {}                  -- 0.16.1: session token -> GetTime() of its last chunk (is a REQ's source still sending)
+local progressAt = 0              -- 0.16.1: GetTime() of our HELLO or of the last record asked for that came in
 
 local function Token()
     if not token then
@@ -163,6 +172,12 @@ end
 ---------------------------------------------------------------------------
 local function Bucket() return ns.Raid.Ready() and ns.Raid.Bucket() or nil end
 
+local function Pending()
+    local n = 0
+    for _ in pairs(wants) do n = n + 1 end
+    return n
+end
+
 local function Done()
     state = "synced"
     local b = Bucket()
@@ -173,10 +188,8 @@ end
 -- state: idle | syncing | synced | noSource | noGuild; lastSync: server time of the last successful sync
 function Sync.Status()
     local b = Bucket()
-    local pending = 0
-    for _ in pairs(wants) do pending = pending + 1 end
     return { state = (ns.Raid.Ready() and not b) and "noGuild" or state, lastSync = b and b.lastSync or nil,
-        pending = pending, queued = #queue }
+        pending = Pending(), queued = #queue }
 end
 
 local function SendReq(source, my)
@@ -185,17 +198,25 @@ local function SendReq(source, my)
     if #keys == 0 then return end
     table.sort(keys)
     reqTries = reqTries + 1
-    ns.RaidSend("Q~" .. source .. "~" .. table.concat(keys, ";"), function()
-        C_Timer.After(REQ_RETRY_AFTER, function()
-            if gen ~= my or not next(wants) then return end
-            if reqTries < REQ_TRIES then SendReq(source, my)
-            else
-                wants = {}
-                state = "noSource"
-                Changed()
-            end
-        end)
-    end)
+    -- 0.16.1: a round in which records came in, or the source kept sending (its queue is in order: ours come after
+    -- what it sends now), is not a try; the source's sending alone counts until SYNC_MAX_WAIT after the HELLO or the
+    -- last record that came in
+    local left = #keys
+    local function Check()
+        if gen ~= my or not next(wants) then return end
+        local now, t = Pending(), GetTime()
+        local sending = heard[source] and t - heard[source] < REQ_RETRY_AFTER and t - progressAt < SYNC_MAX_WAIT
+        if now < left or sending then
+            left = now
+            C_Timer.After(REQ_RETRY_AFTER, Check)
+        elseif reqTries < REQ_TRIES then SendReq(source, my)
+        else
+            -- 0.16.1: wants stay, so a record that still comes in finishes the sync (Settle)
+            state = "noSource"
+            Changed()
+        end
+    end
+    ns.RaidSend("Q~" .. source .. "~" .. table.concat(keys, ";"), function() C_Timer.After(REQ_RETRY_AFTER, Check) end)
 end
 
 -- ask the guild for the raid data (at login, and with the Újraszinkronizálás button)
@@ -204,19 +225,26 @@ function Sync.Resync()
     if not Bucket() then state = "noGuild"; Changed(); return false end
     gen = gen + 1
     local my = gen
-    wants, reqTries = {}, 0
+    wants, reqTries, progressAt = {}, 0, GetTime()
     hello = { nonce = NextId(), answered = false }
     state = "syncing"
     Changed()
     local h = hello
     ns.RaidSend("H~" .. h.nonce, function()
         -- counted from when the HELLO really left (combat may hold it back)
-        C_Timer.After(NO_SOURCE_AFTER, function()
-            if gen == my and not h.answered then
-                state = "noSource"
-                Changed()
+        local left = GetTime()
+        local function Check()
+            if gen ~= my or h.answered then return end
+            -- 0.16.1: messages still coming in (a long INDEX, say): wait until 10 s of silence, at most SYNC_MAX_WAIT
+            local now = GetTime()
+            if lastHeard and now - lastHeard < NO_SOURCE_AFTER and now - left < SYNC_MAX_WAIT then
+                C_Timer.After(math.min(lastHeard + NO_SOURCE_AFTER, left + SYNC_MAX_WAIT) - now, Check)
+                return
             end
-        end)
+            state = "noSource"
+            Changed()
+        end
+        C_Timer.After(NO_SOURCE_AFTER, Check)
     end)
     return true
 end
@@ -273,6 +301,8 @@ local function OnIndex(rest)
     end
     if added then
         if first then reqTries = 0 end
+        -- 0.16.1: an answer after the give-up: syncing again
+        if state == "noSource" then state = "syncing"; Changed() end
         SendReq(source, gen)
     elseif not next(wants) then
         Done()
@@ -290,12 +320,14 @@ local function OnReq(rest)
 end
 
 -- a record we asked for has arrived, taken or not: it is no longer missing (a rejected one would
--- otherwise be asked for again and again until the sync gave up as noSource)
+-- otherwise be asked for again and again until the sync gave up as noSource). 0.16.1: the last one finishes the sync
+-- even after the give-up (noSource), as the records that were asked for kept coming
 local function Settle(rtype, id)
     local key = ns.Raid.Key(rtype, id)
     if wants[key] then
         wants[key] = nil
-        if state == "syncing" and not next(wants) then Done() end
+        progressAt = GetTime()
+        if (state == "syncing" or state == "noSource") and not next(wants) then Done() end
     end
 end
 
@@ -335,6 +367,7 @@ local function Prune(now)
     lastPrune = now
     for k, p in pairs(partial) do if now - p.t > PARTIAL_TTL then partial[k] = nil end end
     for k, t in pairs(seen) do if now - t > SEEN_TTL then seen[k] = nil end end
+    for k, t in pairs(heard) do if now - t > SEEN_TTL then heard[k] = nil end end
 end
 
 local HANDLERS = { H = OnHello, I = OnIndex, Q = OnReq, R = OnRec }
@@ -350,6 +383,8 @@ function Sync.OnMessage(prefix, msg, chan, sender)
     i, n = tonumber(i), tonumber(n)
     if i < 1 or i > n or n > 500 then return end
     local now = GetTime()
+    lastHeard = now   -- 0.16.1: a chunk of a longer message counts too: the HELLO keeps waiting while it comes
+    heard[msgid:sub(1, #Token())] = now
     Prune(now)
     local key = sender .. "\001" .. msgid
     if seen[key] then return end

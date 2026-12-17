@@ -1,4 +1,4 @@
-Kodo Times 0.16.0 - WoW Forever (Interface 16001)
+Kodo Times 0.16.1 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -116,7 +116,10 @@ RAID MANAGEMENT (0.11.0)
     Publikálás: "Jelentkezés nyitva", mindenki látja. Törlés megerősítés után.
   - Szinkron: rejtett addon-üzenet (KODORAID) csak a guildnek, a /kodo guild kapcsolótól és a raidhir-beállítástól
     függetlenül; a chatbe nem ír, sebességkorlátos, harc közben vár. Belépés után 10 mp-cel elkéri a guildtól a
-    hiányzó eseményeket (törléseket is); ha 10 mp alatt senki nem válaszol: "Nincs elérhető adatforrás".
+    hiányzó eseményeket (törléseket is). Nagy guildnél a válasz percekig is jöhet: amíg érkezik, a szinkron fut.
+    Ha 10 mp-ig semmi nem jön (senki nem válaszol), 2 perc alatt sem jön válasz, vagy a forrás küldés közben
+    kilép (kb. 30 mp csend után): "Nincs elérhető adatforrás". Ha a hiányzó adat ezután mégis megérkezik,
+    "Szinkron: naprakész" lesz.
     Ha két officer egyszerre szerkeszt, minden kliens ugyanazt a változatot tartja meg, és az eseményen "Ütközés"
     jelzés mutatja (a tooltipben az elvetett változat).
   - Jelentkezés (0.11.1): az Áttekintés alján Szerep (Tank / Gyógyító / DPS), Megjegyzés, és Jelentkezem / Talán /
@@ -249,7 +252,9 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
     3. Kilépni, közben a GM létrehoz egy eseményt és töröl egy másikat; belépés után kb. 15 mp-en belül az új esemény
        látszik, a törölt nem, és a bal alsó sarokban az utolsó sikeres szinkron ideje frissült.
     4. Egyedül online (senki más nincs fent az addonnal): kb. 10 mp után "Nincs elérhető adatforrás";
-       az Újraszinkronizálás gomb újra próbálja.
+       az Újraszinkronizálás gomb újra próbálja. Ha más is online (sok eseménnyel és jelentkezéssel), belépés után
+       legfeljebb kb. 2 percen belül "Szinkron: naprakész", közben nem jelenik meg a "Nincs elérhető adatforrás",
+       és az utolsó sikeres szinkron ideje a belépés idejére frissül.
     5. A GM törli az eseményt, amíg a Member online: nála is eltűnik.
   Member jelentkezés (a GM publikált egy eseményt, a határidő még előttünk van):
     1. Az esemény Áttekintés fülén alul: "Még nem jelentkeztél.", a Visszavonom szürke. Szerep: Gyógyító, megjegyzés
@@ -768,3 +773,9 @@ TUDNIVALÓK
         meghívás után "Bent" / "Invite elküldve" / "Offline" / elutasítás állapotot mutatnak. Az állapot csak helyi:
         nem mentődik, nem szinkronizálódik, a roster és a jelentkezések nem változnak, chatbe nem ír. A régebbi
         verzióval minden kompatibilis (új adat nem megy a guildnek).
+0.16.1: Raid szinkron nagy guildben: a "Nincs elérhető adatforrás" csak akkor jelenik meg, ha tényleg semmi nem
+        érkezik. Belépés után a válaszra addig vár, amíg jönnek az üzenetek (10 mp csend vagy 2 perc után adja fel),
+        a hiányzó eseményeket és jelentkezéseket pedig addig kéri, amíg érkeznek (egy hosszú leírású esemény is
+        10 mp felett jöhet). Ha a feladás után mégis megjön az utolsó hiányzó adat, "Szinkron: naprakész" lesz, és
+        az utolsó sikeres szinkron ideje frissül; nem kell újra és újra az Újraszinkronizálásra kattintani. Az
+        üzenetek nem változtak: a régebbi verzióval kompatibilis, a javítás annál látszik, aki frissít.
