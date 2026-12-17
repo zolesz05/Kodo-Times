@@ -4,11 +4,15 @@ Drafts only for officers and publishing (REC to the guild), a long description c
 put together unchanged, the token bucket, GUILD addon messages only (no chat), the returning client's HELLO / INDEX /
 REQ / REC with tombstones, duplicates and an unknown protocol version, noSource after 10 s with Resync and lastSync,
 and two officers editing from the same base: the same winner everywhere and the loser kept as the conflict.
+0.16.1 (#68): a slow sync (an INDEX over 10 s, records over 30 s) is no noSource while it comes and ends synced, a
+give-up is undone by the late records, a source gone offline mid-transfer and a HELLO nobody answers among other
+messages still end as noSource (the latter at the cap), and the docs describe it.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_sync.py
 """
 from pathlib import Path
 import ast
+import re
 import sys
 
 try:
@@ -348,6 +352,207 @@ check(st.state == 'synced' and st.pending == 0 and names(newer_cl) == ['Egyedül
       f'with an unreadable record the sync ended as {st.state}, pending {st.pending}, events {names(newer_cl)}')
 
 # ---------------------------------------------------------------------------------------------------------------
+# 0.16.1: a large guild's sync arrives slowly (1 message a second): the client waits while it comes, finishes it even
+# after a give-up, and still gives up when nothing comes (the source went offline) or at the cap
+
+
+def made(seed, count, desc=''):
+    """count events saved by a client in no guild channel (nothing it sends is heard): their encodings."""
+    maker = Client('Gm', 0, seed)
+    return [maker.ns.Raid.EncodeRecord(maker.save(name=f'Régi {i:03}', desc=desc)) for i in range(count)]
+
+
+def give(c, encoded):
+    """Put records into a client's store without sending anything (as if it had them from an earlier sync)."""
+    for e in encoded:
+        c.ns.Raid.Merge(c.ns.Raid.DecodeRecord(e))
+
+
+def step(net, before_deliver=None, dt=0.25):
+    for c in net.clients:
+        c.g.Advance(dt)
+    if before_deliver:
+        before_deliver()
+    net.deliver()
+
+
+def watch(net, c, seconds, every=None):
+    """Run the guild, noting c's sync state after every step: [(c's GetTime(), state)]. every(t) runs before a step."""
+    states, t = [], 0.0
+    while t < seconds - 1e-9:
+        if every:
+            every(t)
+        step(net)
+        t += 0.25
+        states.append((c.g.GetTime(), c.ns.RaidSync.Status().state))
+    return states
+
+
+def sent_at(c, kind, start=0):
+    """GetTime() of every first chunk c sent of a kind of message (H, I, Q, R) since index start."""
+    return [s.t for s in c.sent()[start:] if s.prefix == 'KODORAID' and s.msg.split('~', 4)[2] == '1'
+            and s.msg.split('~', 4)[4].startswith(kind + '~')]
+
+
+def chunks_at(c, kind, start=0):
+    """GetTime() of every chunk c sent of the messages of a kind since index start."""
+    ids = {s.msg.split('~', 4)[1] for s in c.sent()[start:] if s.prefix == 'KODORAID'
+           and s.msg.split('~', 4)[2] == '1' and s.msg.split('~', 4)[4].startswith(kind + '~')}
+    return [s.t for s in c.sent()[start:] if s.prefix == 'KODORAID' and s.msg.split('~', 4)[1] in ids]
+
+
+def count(c):
+    return len(list(c.ns.Raid.Records().keys()))
+
+
+def first_state(states, state):
+    return next((t for t, s in states if s == state), None)
+
+
+big = made(71, 200)   # 200 records: an INDEX of 20+ chunks, longer than 10 s at 1 message a second
+SYNC_MAX_WAIT = gm.ns.RaidSync.SYNC_MAX_WAIT
+check(SYNC_MAX_WAIT >= 60 and gm.ns.RaidSync.NO_SOURCE_AFTER == 10, f'the cap is {SYNC_MAX_WAIT} s')
+
+# the source's INDEX takes longer than 10 s: no noSource while it comes, then synced with every record
+src, back = Client('Gm', 0, 72), Client('Uj', 4, 73)
+give(src, big)
+give(back, big[:195])
+net = Guild(src, back)
+back.ns.RaidSync.Resync()
+states = watch(net, back, 90)
+hello_t = sent_at(back, 'H')[0]
+index_end = max(chunks_at(src, 'I'))
+check(index_end - hello_t > 10, f'the test INDEX arrived {index_end - hello_t:.1f} s after the HELLO, expected over 10 s')
+st = back.ns.RaidSync.Status()
+check(st.state == 'synced' and st.pending == 0 and st.lastSync is not None
+      and count(back) == count(src) == 200,
+      f'after an INDEX of {index_end - hello_t:.1f} s the sync ended as {st.state}, pending {st.pending}, '
+      f'{count(back)} of {count(src)} records')
+check(first_state(states, 'noSource') is None, f'noSource at {first_state(states, "noSource")} while the INDEX still came')
+
+# the records asked for take longer than 30 s (10 long ones, about 11 s each): one REQ, synced, the window shows it
+longs = made(74, 20, desc=desc)
+src, back = Client('Gm', 0, 75), Client('Uj', 4, 76)
+give(src, longs)
+give(back, longs[:10])
+net = Guild(src, back)
+back.ns.RaidSync.Resync()
+states = watch(net, back, 150)
+req_t = sent_at(back, 'Q')
+rec_end = max(chunks_at(src, 'R'))
+check(req_t and rec_end - req_t[0] > 30, f'the requested records arrived {rec_end - req_t[0]:.1f} s after the REQ, '
+      'expected over 30 s')
+st = back.ns.RaidSync.Status()
+check(st.state == 'synced' and st.pending == 0 and count(back) == 20,
+      f'after records of {rec_end - req_t[0]:.1f} s the sync ended as {st.state}, pending {st.pending}, '
+      f'{count(back)} of 20 records')
+check(first_state(states, 'noSource') is None, f'noSource at {first_state(states, "noSource")} while the records still came')
+check(len(req_t) == 1, f'{len(req_t)} REQs while the records kept coming, expected 1 (a round with progress is no try)')
+back.g.SlashCmdList.KODOTIMES('raid')
+check(back.g.KodoTimesRaidFrame.syncText.__text == 'Szinkron: naprakész',
+      f'after the slow sync the window shows {back.g.KodoTimesRaidFrame.syncText.__text!r}')
+
+# fallen back to noSource (the source is busy: in combat it sends nothing), then the records come: synced, lastSync moves
+src, back = Client('Gm', 0, 77), Client('Uj', 4, 78)
+three = made(79, 3)
+give(src, three[:1])
+give(back, three[:1])
+net = Guild(src, back)
+back.ns.RaidSync.Resync()
+net.run(15)
+first = back.ns.RaidSync.Status().lastSync
+check(back.ns.RaidSync.Status().state == 'synced' and first is not None, 'the first sync did not end as synced')
+give(src, three[1:])
+net.run(30)
+start_src, start_back = len(src.sent()), len(back.sent())
+back.ns.RaidSync.Resync()
+for _ in range(80):   # until the source's whole INDEX has left; then it goes into combat before anyone hears it
+    if any(p.startswith('I~') for p in src.payloads(start_src)):
+        break
+    step(net, lambda: any(p.startswith('I~') for p in src.payloads(start_src)) and setattr(src.g, 'inCombat', True))
+check(src.g.inCombat, 'the source sent no INDEX')
+net.run(45)
+st = back.ns.RaidSync.Status()
+check(st.state == 'noSource' and st.pending == 2 and st.lastSync == first,
+      f'with the answer held back 45 s: {st.state}, pending {st.pending}, lastSync moved {st.lastSync != first}')
+check(len(sent_at(back, 'Q', start_back)) == 3, f'{len(sent_at(back, "Q", start_back))} REQs before the give-up, expected 3')
+back.g.SlashCmdList.KODOTIMES('raid')
+check('Nincs elérhető adatforrás' in back.g.KodoTimesRaidFrame.syncText.__text, 'the window does not show the give-up')
+src.g.inCombat = False
+src.g.FireEvent('PLAYER_REGEN_ENABLED')
+net.run(10)
+st = back.ns.RaidSync.Status()
+check(st.state == 'synced' and st.pending == 0 and st.lastSync is not None and st.lastSync > first
+      and count(back) == 3,
+      f'the late records left the sync as {st.state}, pending {st.pending}, lastSync {first} -> {st.lastSync}, '
+      f'{count(back)} of 3 records')
+check(back.g.KodoTimesRaidFrame.syncText.__text == 'Szinkron: naprakész',
+      f'after the late records the window shows {back.g.KodoTimesRaidFrame.syncText.__text!r}')
+
+# the source goes offline in the middle of its INDEX: noSource 10 s after the last chunk, well within the cap
+src, back = Client('Gm', 0, 81), Client('Uj', 4, 82)
+give(src, big)
+net = Guild(src, back)
+back.ns.RaidSync.Resync()
+states = watch(net, back, 60, every=lambda t: t >= 8 and setattr(src, 'online', False))
+hello_t = sent_at(back, 'H')[0]
+gave_up = first_state(states, 'noSource')
+check(gave_up is not None and gave_up - hello_t <= SYNC_MAX_WAIT and states[-1][1] == 'noSource'
+      and count(back) == 0,
+      f'offline in the middle of the INDEX: noSource at {gave_up and gave_up - hello_t} s, ends {states[-1][1]}')
+check(gave_up is not None and gave_up - hello_t > 10,
+      f'offline in the middle of the INDEX: noSource {gave_up and gave_up - hello_t} s after the HELLO, while it still came')
+
+# the source goes offline in the middle of the records: three REQs without progress, then noSource within the cap
+src, back = Client('Gm', 0, 83), Client('Uj', 4, 84)
+give(src, longs)
+net = Guild(src, back)
+back.ns.RaidSync.Resync()
+states = watch(net, back, SYNC_MAX_WAIT + 30, every=lambda t: 0 < back.ns.RaidSync.Status().pending < 20
+               and setattr(src, 'online', False))
+hello_t = sent_at(back, 'H')[0]
+gave_up = first_state(states, 'noSource')
+got = count(back)
+check(0 < got < 20, f'the source went offline after {got} of 20 records, expected in the middle')
+check(gave_up is not None and gave_up - hello_t <= SYNC_MAX_WAIT and states[-1][1] == 'noSource'
+      and back.ns.RaidSync.Status().pending == 20 - got,
+      f'offline in the middle of the records: noSource at {gave_up and gave_up - hello_t} s, ends {states[-1][1]}, '
+      f'pending {back.ns.RaidSync.Status().pending}')
+check(len(sent_at(back, 'Q')) == 3, f'{len(sent_at(back, "Q"))} REQs after the source went offline, expected 3')
+
+# the source keeps sending (its own new events) but never the records asked for (it lost them after its INDEX): the
+# source's sending holds the REQ off only until the cap, then three REQs without progress give noSource
+src, back = Client('Gm', 0, 87), Client('Uj', 4, 88)
+give(src, three)
+net = Guild(src, back)
+start_src = len(src.sent())
+back.ns.RaidSync.Resync()
+wipe = 'local r = NS.Raid.Records() for k in pairs(r) do r[k] = nil end'
+for _ in range(80):   # the whole INDEX has left: the records go before anyone hears it
+    if any(p.startswith('I~') for p in src.payloads(start_src)):
+        break
+    step(net, lambda: any(p.startswith('I~') for p in src.payloads(start_src)) and src.lua.execute(wipe))
+check(count(src) == 0 and back.ns.RaidSync.Status().pending == 3, 'the source did not lose the records after its INDEX')
+states = watch(net, back, SYNC_MAX_WAIT + 60, every=lambda t: t % 5 == 0 and src.save(name=f'Új {t}'))
+hello_t = sent_at(back, 'H')[0]
+gave_up = first_state(states, 'noSource')
+check(gave_up is not None and SYNC_MAX_WAIT <= gave_up - hello_t <= SYNC_MAX_WAIT + 40 and states[-1][1] == 'noSource'
+      and len(sent_at(back, 'Q')) == 3,
+      f'with a source that sends, but not the records: noSource {gave_up and gave_up - hello_t} s after the HELLO, '
+      f'{len(sent_at(back, "Q"))} REQs')
+
+# messages keep coming, yet nobody answers the HELLO (another client without data, calling HELLO every 5 s): the cap
+lonely, talker = Client('Gm', 0, 85), Client('Tag', 4, 86)
+net = Guild(lonely, talker)
+lonely.ns.RaidSync.Resync()
+states = watch(net, lonely, SYNC_MAX_WAIT + 20, every=lambda t: t % 5 == 0 and talker.ns.RaidSync.Resync())
+hello_t = sent_at(lonely, 'H')[0]
+gave_up = first_state(states, 'noSource')
+check(gave_up is not None and SYNC_MAX_WAIT - 10 < gave_up - hello_t <= SYNC_MAX_WAIT + 1 and states[-1][1] == 'noSource',
+      f'with other messages but no answer: noSource {gave_up and gave_up - hello_t} s after the HELLO, '
+      f'expected at the {SYNC_MAX_WAIT} s cap')
+
+# ---------------------------------------------------------------------------------------------------------------
 # two officers save from the same base at the same time: the same winner on both, the loser kept as the conflict
 
 
@@ -406,6 +611,20 @@ ra, rb = a.ns.Raid.Records()['event:' + base.id], b.ns.Raid.Records()['event:' +
 check(a.ns.Raid.Digest(ra) == b.ns.Raid.Digest(rb) and ra.conflict is not None and rb.conflict is not None,
       'a delete and an edit from the same base ended differently or without a conflict')
 
+# 0.16.1 (#68): the docs describe the new timeout: README.txt's sync paragraph, manual test and changelog, README.md
+readme = (ADDON / 'README.txt').read_text(encoding='utf-8')
+toc_version = re.search(r'^## Version:\s*(\S+)', (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8'), re.MULTILINE).group(1)
+entry = re.search(r'^0\.16\.1:.*?(?=^\S|\Z)', readme, re.MULTILINE | re.DOTALL)
+check(tuple(int(x) for x in toc_version.split('.')) >= (0, 16, 1) and entry and 'Nincs elérhető adatforrás' in entry.group(0)
+      and '2 perc' in entry.group(0), f'README.txt has no 0.16.1 changelog entry for the sync timeout (version {toc_version})')
+desc_part = readme.split('KÉZI TESZTEK')[0]
+check('ha 10 mp alatt senki nem válaszol' not in desc_part and '2 perc alatt sem jön válasz' in desc_part
+      and 'mégis megérkezik' in desc_part, 'README.txt\'s sync paragraph does not describe the new timeout')
+manual = readme.split('KÉZI TESZTEK')[1] if 'KÉZI TESZTEK' in readme else ''
+check('2 percen belül "Szinkron: naprakész"' in manual, 'README.txt has no manual test of a slow sync')
+md = (root / 'README.md').read_text(encoding='utf-8')
+check('Ha 10 másodpercen belül senki nem válaszol' not in md and '2 perc alatt sem jön válasz' in md
+      and 'mégis megérkezik' in md, 'README.md does not describe the new sync timeout')
 # ---------------------------------------------------------------------------------------------------------------
 # 0.16.2 (#70): a save made here (a signup) goes out ahead of the bulk sync traffic already queued, the bucket still
 # kept; only the bulk traffic stays behind it
@@ -547,5 +766,7 @@ if failures:
 print('PASS: drafts only for officers, publishing sends a SignupsOpen REC; a 1100-character description in <= 255-byte '
       'chunks arrives unchanged; token bucket kept, GUILD addon messages only, no chat, combat waits, refused sends '
       'retried; a returning client gets records and tombstones after HELLO, one INDEX per HELLO, duplicates and protocol 2 '
-      'dropped; noSource after 10 s, Resync sends HELLO, lastSync moves; concurrent officer edits converge with the '
-      'loser as conflict')
+      'dropped; noSource after 10 s, Resync sends HELLO, lastSync moves; 0.16.1: an INDEX over 10 s and records over '
+      '30 s end synced with no noSource and one REQ, late records undo a give-up, a source gone offline mid-transfer '
+      'gives noSource, a HELLO without an answer gives noSource at the cap, docs describe it; concurrent officer edits '
+      'converge with the loser as conflict')
