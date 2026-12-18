@@ -29,7 +29,7 @@ candidate; placed again and saved they count, with a raidroster news; that save 
 client's Withdrawn (no leftAt) newer than the roster's save counts as leaving.
 0.16.0: R.MemberOnline says whether a guild member is online (the guild roster's 9th value), we are, an unknown name is
 nil.
-0.16.4: Jelentkezők (N) counts the guild members put on the saved roster without a signup (R.WithoutSignup, through
+0.16.5: Jelentkezők (N) counts the guild members put on the saved roster without a signup (R.WithoutSignup, through
 RaidSignups' S.RosterOnly), in a team or Tartalék, each player once (a signup and a roster key in another case are one
 player); a Withdrawn signup is not counted, nor one who withdrew after the roster's save, nor one taken off the roster.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
@@ -1206,7 +1206,7 @@ end''')
 check(b_gm.shown('KodoTimesRaidRosterRole_TANK') and first_tank(), 'a raid event lost the Tank role button')
 
 # ---------------------------------------------------------------------------------------------------------------
-# 0.16.4 (#74): Jelentkezők (N) also counts the guild members an officer put on the roster without a signup (the
+# 0.16.5 (#74): Jelentkezők (N) also counts the guild members an officer put on the roster without a signup (the
 # Roster tab's Név and Felvétel), each player once: 7 signups waiting on the left + 9 signups on the roster + 6 on it
 # without one (one in Tartalék, one of level 59) = 22, on the officer's and a member's client. A rostered signup
 # written in another case is not counted twice; a Withdrawn signup is not counted, on the roster or not; one who
@@ -1301,5 +1301,5 @@ print(f'PASS: an officer\'s roster reaches the guild, a member\'s (or a malforme
       'their team on every client without a save (not counted, no Beosztva or news, listed under Lejelentkezett), '
       'signed up again is an unplaced candidate, placed and saved counts again, the officer\'s save leaves the others '
       'out of the record; no signup: unaffected; an older client\'s Withdrawn counts by its ts; 0.16.0: '
-      'R.MemberOnline from the guild roster\'s online value; 0.16.4: Jelentkezők (N) counts the members put on the '
+      'R.MemberOnline from the guild roster\'s online value; 0.16.5: Jelentkezők (N) counts the members put on the '
       'roster without a signup, each player once')

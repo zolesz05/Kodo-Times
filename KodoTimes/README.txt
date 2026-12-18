@@ -1,4 +1,4 @@
-Kodo Times 0.16.4 - WoW Forever (Interface 16001)
+Kodo Times 0.16.5 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -144,7 +144,7 @@ RAID MANAGEMENT (0.11.0)
     paladinnál Holy / Prot / Ret; 0.12.10 óta a raiderek angol rövidítéseivel), ikonnal. Minden jelentkezésnél külön választod: a gomb az adott
     eseményre leadott jelentkezésed specjével indul, enélkül "Spec: –". Nem kötelező: spec nélkül is lehet
     jelentkezni, visszavonni vagy nemet mondani.
-  - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma, plusz (0.16.4) a Roster fülön jelentkezés nélkül
+  - Jelentkezők (N) fül: N a visszavonók nélküli jelentkezők száma, plusz (0.16.5) a Roster fülön jelentkezés nélkül
     felvett guildtagok (csapatban vagy Tartalékban); aki mindkettőben szerepel, egyszer számít. Felül a role-összesítő
     (Tank, Gyógyító, DPS a célokhoz képest, a DPS cél = közelharci + távolsági; a "Jön" és a "Talán" számít, a "Nem jön"
     és a visszavont nem), alatta a lista class-színű névvel, szinttel, szereppel, státusszal és megjegyzéssel
@@ -821,7 +821,11 @@ TUDNIVALÓK
         új, nem kötelező mezőt kap (mikor jelentkezett), a régebbi verzió is elfogadja, de a saját mentésével elhagyja:
         ilyenkor (és a 0.16.3 előtti jelentkezéseknél) az utolsó mentés ideje számít, ezért a sorrend csak a 0.16.3-vel
         leadott jelentkezéseknél megbízható.
-0.16.4: A Jelentkezők (N) fül száma a Roster fülön jelentkezés nélkül felvett guildtagokat (csapatban vagy
+0.16.4: A beállítások panel (Options > AddOns > Kodo Times) címe mellett halványan látszik az addon verziója, pl.
+        "Kodo Times 0.16.4", így hibajelentéskor könnyen kiderül, melyik verzió fut. A szám a KodoTimes.toc Version
+        sorából jön; ha a kliens nem adja meg, a cím marad "Kodo Times". A kategória neve az AddOns listában és a
+        /kodo parancsok nem változtak.
+0.16.5: A Jelentkezők (N) fül száma a Roster fülön jelentkezés nélkül felvett guildtagokat (csapatban vagy
         Tartalékban) is beleszámolja, így annyit mutat, ahányan jönnek; aki jelentkezett és a rosteren is van, egyszer
         számít. A role-összesítő és az officer "+K" jelvénye továbbra is csak a jelentkezéseket számolja. Az üzenetek
         nem változtak: a régebbi verzióval kompatibilis, a javítás annál látszik, aki frissít.

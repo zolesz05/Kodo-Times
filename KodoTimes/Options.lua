@@ -2,6 +2,20 @@
 local ADDON_NAME, ns = ...
 local format = string.format
 
+-- 0.16.4: the TOC's ## Version (the one place it lives), or nil when the client gives none: C_AddOns first, then the
+-- old global; both only if present, through pcall
+function ns.AddonVersion()
+    local apis = { type(C_AddOns) == "table" and C_AddOns.GetAddOnMetadata, GetAddOnMetadata }
+    for i = 1, 2 do
+        local get = apis[i]
+        if type(get) == "function" then
+            local ok, v = pcall(get, ADDON_NAME, "Version")
+            if ok and type(v) == "string" and v ~= "" then return v end
+        end
+    end
+    return nil
+end
+
 local OPTIONS = {
     { head = "Hírek" },
     { key = "enabled",      text = "Kodo Times bekapcsolva",              tip = "Ha ki van kapcsolva, nem küld és nem mutat semmit." },
@@ -87,7 +101,8 @@ panel:Hide()
 local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
 ns.SetFontSafe(title, ns.FONT_BODY_BOLD, 18)
 title:SetPoint("TOPLEFT", 16, -16)
-title:SetText("Kodo Times")
+local version = ns.AddonVersion()
+title:SetText(version and ("Kodo Times " .. ns.Hex(ns.C.muted) .. version .. "|r") or "Kodo Times")   -- only the number dimmed
 local sub = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 ns.SetFontSafe(sub, ns.FONT_BODY, 12)
 sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)

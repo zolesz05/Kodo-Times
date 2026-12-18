@@ -285,12 +285,12 @@ function S.ForEvent(eventId)
     return list
 end
 
--- 0.16.4: the names of the players an officer put on the event's roster without a signup ({ name, ... }). RaidRoster.lua
+-- 0.16.5: the names of the players an officer put on the event's roster without a signup ({ name, ... }). RaidRoster.lua
 -- (loaded after this file) sets it from the saved roster; none without it.
 function S.RosterOnly(eventId) return {} end
 
 -- the players the Jelentkezők tab counts: every signup but the Withdrawn (0.12.5: and those below level 60 now), and
--- (0.16.4) everyone on the saved roster without a signup (S.RosterOnly), each player once
+-- (0.16.5) everyone on the saved roster without a signup (S.RosterOnly), each player once
 function S.Count(eventId)
     local n = 0
     for _, rec in ipairs(S.ForEvent(eventId)) do

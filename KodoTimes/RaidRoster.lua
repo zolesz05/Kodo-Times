@@ -257,7 +257,7 @@ function R.Left(rec)
     return list
 end
 
--- 0.16.4: the names of the members of an event's saved roster (teams and Tartalék) who have no signup to it at all (an
+-- 0.16.5: the names of the members of an event's saved roster (teams and Tartalék) who have no signup to it at all (an
 -- officer put them on with Felvétel), by name; the signups' players are matched as R.Find does (realm and case ignored).
 -- {} when the event has no roster this player may see. One with a signup (Withdrawn and Declined too) is not listed.
 function R.WithoutSignup(eventId)
