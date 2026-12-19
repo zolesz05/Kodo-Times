@@ -46,6 +46,11 @@ short in a narrow box), with and without Elvetés, swept at 880 x 680 and 920 x 
 0.16.3 (#71): the Jelentkezők list's header, left to right, is #, Név, Szint, Szerep, Státusz, Megjegyzés, none
 running into the next column, the "#" header inside its sort button and each row's number (and its hover frame) left of
 its class icon, at 920 x 740 and 880 x 680 (officer and member); the list swept in signup order at both sizes too.
+0.17.0 (#78): the Szavazások main tab is the fifth, right of Beállítások (its icon UI.ICONS.polls), the five in one row
+right of the title; swept at 920 x 740 and 880 x 680 as an officer and as a member: the list (folded and open), a poll
+with 10 answers (6 rows at 920 x 740, 5 at 880 x 680, the rest scrolled), a multi-answer, a closed and the longest poll,
+the vote bar while picking, voted and changing, Részletek and Szavazatok (N); the officer's form (10 answers and their
+errors, an edit with the answers locked). Új szavazás, Szerkesztés, Lezárás and Törlés show for the officer only.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_layout.py
 """
 from pathlib import Path
@@ -518,7 +523,7 @@ def sweep_all(c, eid, who):
     for tab in ['overview', 'signups', 'roster', 'buffs', 'info']:
         c.open_event(eid, tab)
         c.sweep(f'{who}, {tab} tab')
-    for tab in ['roster', 'tactics', 'settings']:
+    for tab in ['roster', 'tactics', 'settings', 'polls']:
         c.click('KodoTimesRaidMainTab_' + tab)
         c.sweep(f'{who}, main tab {tab}')
     c.click('KodoTimesRaidMainTab_raids')
@@ -736,9 +741,16 @@ for tab in ('overview', 'signups', 'roster', 'buffs', 'info'):
     b = gm.g['KodoTimesRaidEventTab_' + tab]
     check(b.icon is not None and shown(b.icon) and texture(b.icon) in ICONS.values(),
           f'the {tab} event tab has no icon: {texture(b.icon)!r}')
-for tab in ('raids', 'roster', 'tactics', 'settings'):
+for tab in ('raids', 'roster', 'tactics', 'settings', 'polls'):
     b = gm.g['KodoTimesRaidMainTab_' + tab]
     check(b.icon is not None and shown(b.icon), f'the {tab} main tab has no icon')
+# 0.17.0 (#78): Szavazások is the last main tab, right of Beállítások, with its own icon (UI.ICONS.polls), all five
+# in one row right of the window title
+main_tabs = [gm.box(gm.g['KodoTimesRaidMainTab_' + t]) for t in ('raids', 'roster', 'tactics', 'settings', 'polls')]
+check(all(a[2] < b[0] and a[1] == b[1] for a, b in zip(main_tabs, main_tabs[1:])) and main_tabs[0][0] > gm.box(f.titleText)[2],
+      f'the main tabs are not in one row Raidek ... Beállítások, Szavazások right of the title: {main_tabs}')
+check(texture(gm.g.KodoTimesRaidMainTab_polls.icon) == ICONS['polls'] and gm.g.KodoTimesRaidMainTab_polls.label.__text
+      == 'Szavazások', f'the Szavazások tab shows {texture(gm.g.KodoTimesRaidMainTab_polls.icon)!r}')
 for action, icon in (('edit', 'edit'), ('delete', 'delete'), ('close', 'lock')):
     b = gm.g['KodoTimesRaidAction_' + action]
     check(texture(b.icon) == ICONS[icon] and shown(b.icon), f'{b.label.__text} has the icon {texture(b.icon)!r}')
@@ -1386,6 +1398,163 @@ for size in ((880, 680), (920, 740)):
 check(gm.g.chatSent is None or len(list(gm.g.chatSent.values())) == 0, 'the invites wrote to chat')
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.17.0 (#78): the Szavazások main tab at 920 x 740 and 880 x 680, as an officer and as a member: the list (Aktív and
+# Lezárt szavazások, folded and open), a poll with 10 answers (scrolled too), a multi-answer one, a closed one and one
+# with the longest title and question, the vote bar in each state, Részletek and Szavazatok (N) with 7 votes; the
+# officer's form (new with 10 answers and its errors, an edit with the answers locked). A member sees no Új szavazás,
+# Szerkesztés, Lezárás or Törlés, an officer does.
+POLL_OPTS = ['Péntek, dec. 22. – 19:00', 'Szombat, dec. 23. – 18:00', 'Vasárnap, dec. 24. – 18:00',
+             'Hétfő, dec. 25. – 20:00 (ha mindenki ráér akkor is)', 'Kedd, dec. 26. – 20:00',
+             'Szerda, dec. 27. – 19:30', 'Csütörtök, dec. 28. – 20:00', 'Péntek, dec. 29. – 18:00',
+             'Szombat, dec. 30. – 17:00', 'Egyik sem jó nekem, írok Discordon']
+LONG_TITLE = 'Nagyon hosszú című szavazás a guild összes tagjának!!'
+LONG_QUESTION = ('Ez egy nagyon hosszú kérdés, amely két sorban is alig fér el: melyik napon és hány órakor tartsuk a '
+                 'következő guild raidet, ha a karácsonyi szünetben mindenki máskor ér rá?')
+pg, pt = Client('Gm', 0), Client('Tag', 4)
+pg.name, pt.name = 'Gm', 'Tag'
+pnet = Guild(pg, pt)
+
+
+def save_poll(**kw):
+    f_ = {'title': 'Következő guild raid időpont', 'question': 'Melyik napon tartsuk a következő guild raidet?',
+          'multi': False, 'deadline': pg.g.GetServerTime() + 90000, 'options': [{'text': t} for t in POLL_OPTS]}
+    f_.update(kw)
+    rec_, errs_ = pg.g.Try(pg.ns.RaidPolls.Save, None, to_lua(pg.lua, f_), None)
+    assert rec_, dict(errs_.items()) if errs_ else errs_
+    return rec_
+
+
+poll10 = save_poll()
+pmulti = save_poll(title='Onyxia – rotációs loot szabály', multi=True, deadline=pg.g.GetServerTime() + 100000,
+                   options=[{'text': 'Rotáció'}, {'text': 'Need / greed'}, {'text': 'Loot council'}])
+pclosed = save_poll(title='Barrow Deeps – jövő heti cél', options=[{'text': 'Igen'}, {'text': 'Nem'}])
+pg.g.Try(pg.ns.RaidPolls.Close, pclosed.id, None)
+plong = save_poll(title=LONG_TITLE, question=LONG_QUESTION, deadline=pg.g.GetServerTime() + 200000,
+                  options=[{'text': POLL_OPTS[3]}, {'text': POLL_OPTS[9]}])
+check(len(LONG_TITLE.encode()) <= 60 and len(LONG_QUESTION.encode()) <= 200, 'the long poll is longer than a poll may be')
+pnet.run(3)
+for c in (pg, pt):
+    c.ns.RaidSync.Resync()
+pnet.run(20)
+check(pt.ns.Raid.Get('poll', poll10.id) is not None and pt.ns.Raid.Get('poll', plong.id) is not None,
+      'the polls did not reach the member')
+# seven votes on the 10-answer poll (straight into both clients' records: the layout only needs them there)
+VOTERS = [('Mcimbty Kodorider', 'WARRIOR', 1), ('Aravir Unkas', 'DRUID', 1), ('Ferimihaly Pecás', 'ROGUE', 2),
+          ('Windchaser Higgsbozon', 'SHAMAN', 4), ('Burnout Lexo', 'MAGE', 10), ('Lazarus', 'PALADIN', 1),
+          ('Dragu Zakhaar', 'WARLOCK', 3)]
+MERGE_VOTE = """function(poll, player, class, opt, ts)
+    return NS.Raid.Merge({ type = "vote", id = poll .. ":" .. player, v = 1, base = 0, ts = ts, author = player,
+                           data = { poll = poll, player = player, class = class, choices = { [opt] = true } } })
+end"""
+for c in (pg, pt):
+    ids_ = [o.id for o in c.ns.RaidPolls.Options(c.ns.Raid.Get('poll', poll10.id)).values()]
+    merge = c.lua.eval(MERGE_VOTE)
+    for i, (name, cls, k) in enumerate(VOTERS):
+        merge(poll10.id, name, cls, ids_[k - 1], c.g.GetServerTime() - 3600 + i * 60)
+check(pt.ns.RaidPolls.Results(poll10.id).voters == 7, 'the member does not count the seven votes')
+pg.g.Try(pg.ns.RaidPolls.Submit, pmulti.id, to_lua(pg.lua, [o.id for o in pg.ns.RaidPolls.Options(pmulti).values()][:2]))
+pnet.run(3)
+
+
+def poll_tab(c):
+    w = c.window()
+    c.click('KodoTimesRaidMainTab_polls')
+    return w.mainPanels.polls
+
+
+def pick_poll(c, pid):
+    panel_ = poll_tab(c)
+    row_ = next((r for r in panel_.side.rows.values() if shown(r) and r.pollId == pid), None)
+    if row_ is None:
+        failures.append(f'{c.name}: the poll {pid} is not listed')
+        return panel_
+    c.g.Click(row_)
+    return panel_
+
+
+def polls_layout(c, who, size):
+    officer = who == 'officer'
+    panel_ = poll_tab(c)
+    check(shown(panel_) and shown(panel_.side) and not shown(c.window().side),
+          f'{who}, {size}: the Szavazások tab did not open its own panel')
+    listed = [r.pollId for r in panel_.side.rows.values() if shown(r)]
+    check(listed == [poll10.id, pmulti.id, plong.id, pclosed.id],
+          f'{who}, {size}: the list is {listed}, not the three active polls by deadline and then the closed one')
+    check(shown(c.g.KodoTimesRaidPollNew) == officer, f'{who}, {size}: Új szavazás shown is {shown(c.g.KodoTimesRaidPollNew)}')
+    for pid, what in ((poll10.id, 'a poll with 10 answers'), (pmulti.id, 'a multi-answer poll'),
+                      (plong.id, 'the longest title and question'), (pclosed.id, 'a closed poll')):
+        pick_poll(c, pid)
+        for name in ('KodoTimesRaidPollEdit', 'KodoTimesRaidPollDelete'):
+            check(shown(c.g[name]) == officer, f'{who}, {size}, {what}: {name} shown is {shown(c.g[name])}')
+        check(shown(c.g.KodoTimesRaidPollClose) == (officer and pid != pclosed.id),
+              f'{who}, {size}, {what}: Lezárás shown is {shown(c.g.KodoTimesRaidPollClose)}')
+        c.sweep(f'{who}, {size}, Szavazások, {what}')
+    # the 10 answers: as many rows as fit, the rest by the mouse wheel
+    panel_ = pick_poll(c, poll10.id)
+    opts = panel_.detail.opts
+    rows_ = [r for r in opts.rows.values() if shown(r)]
+    want_rows = 5 if size == '880 x 680' else 6
+    check(len(rows_) == want_rows and opts.more.__text == f'1–{want_rows} / 10',
+          f'{who}, {size}: {len(rows_)} answers shown, "{opts.more.__text}" (expected {want_rows})')
+    for _ in range(10):
+        c.g.Run(opts, 'OnMouseWheel', -1)
+    check(opts.more.__text == f'{11 - want_rows}–10 / 10', f'{who}, {size}: scrolled down, "{opts.more.__text}"')
+    c.sweep(f'{who}, {size}, Szavazások, 10 answers scrolled down')
+    votes, n_ = panel_.detail.votes, c.ns.RaidPolls.Results(poll10.id).voters   # 7, and the officer's own after the 1st pass
+    check(n_ >= 7 and votes.title.__text == f'Szavazatok ({n_})' and len([r for r in votes.rows.values() if shown(r)]) == 5
+          and votes.page.__text == f'1–5 / {n_}', f'{who}, {size}: Szavazatok shows {votes.title.__text!r}, {votes.page.__text!r}')
+    # the vote bar: picking (Szavazat leadása), voted (Szavazat módosítása), changing (with Mégse)
+    if c.ns.RaidPolls.MyVote(poll10.id) is None:
+        c.click('KodoTimesRaidPollOption1')
+    else:
+        c.click('KodoTimesRaidPollChange')
+    check(shown(c.g.KodoTimesRaidPollSubmit), f'{who}, {size}: no Szavazat leadása while voting')
+    c.sweep(f'{who}, {size}, Szavazások, picking an answer')
+    c.click('KodoTimesRaidPollSubmit')
+    check(shown(c.g.KodoTimesRaidPollChange), f'{who}, {size}: no Szavazat módosítása after voting')
+    c.sweep(f'{who}, {size}, Szavazások, voted')
+    c.click('KodoTimesRaidPollChange')
+    check(shown(c.g.KodoTimesRaidPollCancelVote), f'{who}, {size}: no Mégse while changing the vote')
+    c.sweep(f'{who}, {size}, Szavazások, changing the vote')
+    c.click('KodoTimesRaidPollCancelVote')
+    # the groups folded and open again
+    c.click('KodoTimesRaidPollActiveHeader')
+    check(not any(shown(r) and r.pollId == poll10.id for r in panel_.side.rows.values()),
+          f'{who}, {size}: folding Aktív szavazások left its polls listed')
+    c.sweep(f'{who}, {size}, Szavazások, Aktív szavazások folded')
+    c.click('KodoTimesRaidPollClosedHeader')
+    c.sweep(f'{who}, {size}, Szavazások, both groups folded')
+    c.click('KodoTimesRaidPollActiveHeader')
+    c.click('KodoTimesRaidPollClosedHeader')
+    if not officer:
+        return
+    # the form: new, 10 answers, its errors; an edit with the answers locked (the poll has votes)
+    c.click('KodoTimesRaidPollNew')
+    c.sweep(f'{who}, {size}, Szavazások, the new poll form')
+    for _ in range(8):
+        c.click('KodoTimesRaidPollFormOptAdd')
+    check(shown(c.g.KodoTimesRaidPollFormOpt10) and not shown(c.g.KodoTimesRaidPollFormOptAdd),
+          f'{who}, {size}: the form does not show 10 answers without Válasz hozzáadása')
+    c.click('KodoTimesRaidPollFormSave')
+    check(panel_.form.optErr.__text != '' and c.g.KodoTimesRaidPollFormTitle.err.__text != '',
+          f'{who}, {size}: the empty form marked nothing')
+    c.sweep(f'{who}, {size}, Szavazások, the form with 10 answers and its errors')
+    c.click('KodoTimesRaidPollFormCancel')
+    pick_poll(c, poll10.id)
+    c.click('KodoTimesRaidPollEdit')
+    check(panel_.form.locked and shown(panel_.form.lockNote), f'{who}, {size}: the edit of a voted poll is not locked')
+    c.sweep(f'{who}, {size}, Szavazások, the edit form with the answers locked')
+    c.click('KodoTimesRaidPollFormCancel')
+
+
+for size in ((920, 740), (880, 680)):
+    label = f'{size[0]} x {size[1]}'
+    for c, who in ((pg, 'officer'), (pt, 'member')):
+        c.window()
+        resize(c, size)
+        polls_layout(c, who, label)
+
 if failures:
     print('FAIL:')
     for f_ in failures:
@@ -1415,4 +1584,8 @@ print('PASS: at 920 x 740, as an officer and as a member, nothing overlaps or st
       '(no overlap with the team buttons, Tartalék, Eltávolítás, Elvetés, Mentés or the resize grip; short states in '
       'narrow boxes) on 10 x 1, 20 x 1, 10 x 2 and 20 x 2 events at 880 x 680 and 920 x 740; 0.16.3: the Jelentkezők '
       'list\'s header is #, Név, Szint, Szerep, Státusz, Megjegyzés without overlap (the "#" in its sort button, each '
-      'number left of its class icon) and the list in signup order fits, at 920 x 740 and 880 x 680')
+      'number left of its class icon) and the list in signup order fits, at 920 x 740 and 880 x 680; 0.17.0: the '
+      'Szavazások main tab (after Beállítások, with its icon) fits as an officer and as a member at 920 x 740 and '
+      '880 x 680: the list folded and open, a 10-answer poll (scrolled), a multi-answer, a closed and the longest poll, '
+      'the vote bar in each state, Részletek and Szavazatok (N), the form with 10 answers and errors, a locked edit; '
+      'members see no Új szavazás, Szerkesztés, Lezárás or Törlés')
