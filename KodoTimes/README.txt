@@ -250,7 +250,8 @@ RAID MANAGEMENT (0.11.0)
   - Szavazások (0.17.0): új fő fül a Beállítások után (ikonja egy pipa). Az officer (aki eseményt is kiírhat) a
     "+ Új szavazás" gombbal szavazást ír ki: cím, kérdés, 2–10 válasz (hozzáadás és törlés), típus (Egy válasz vagy Több
     válasz) és lejárat (ÉÉÉÉ.HH.NN ÓÓ:PP, a jövőben). Bal oldalt az Aktív szavazások (a legközelebbi lejárat felül) és a
-    Lezárt szavazások (a legutóbb lezárult felül), mindkettő külön összecsukható. Jobbra a kiválasztott szavazás: cím,
+    Lezárt szavazások (a legutóbb lezárult felül), mindkettő külön összecsukható; ha több van, mint amennyi kifér, a
+    "+ még N szavazás" sorra kattintva lapoz (az utolsó oldalról vissza az elejére), egérgörgővel egyesével. Jobbra a kiválasztott szavazás: cím,
     kérdés, a szavazók száma, a lejárat a hátralévő idővel, Aktív / Lezárva jelvény; a válaszok sávval, szavazatszámmal
     és százalékkal (a szavazók számához képest, így több válasznál az összeg 100% fölé mehet); alatta a Részletek
     (Létrehozta, Létrehozva, Típus, Láthatóság: Guild tagok) és a Szavazatok (N) lista (class-ikon, név, választás,
@@ -510,7 +511,9 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        magától, nyitott fülön 15 mp-en belül átkerül a Lezártak közé.
     8. GM: Törlés -> Törlés: mindenkinél eltűnik, egy közben offline Membernél is a következő belépés után.
     9. Az ablakot 880 x 680-ra húzva a lista, a részletes nézet és az űrlap sem lóg ki és nem takar mást.
-   10. Egy 0.16.5-ös klienssel a guildben: annál nincs Lua-hiba, a szinkron "naprakész" lesz (a szavazásokat nem látja).
+   10. Sok (10+) lezárt szavazással: a Lezárt szavazások alján "+ még N szavazás"; rákattintva a következő oldal, az
+       utolsón a legrégebbi is megnyitható, onnan egy kattintás vissza az elejére; a listán görgetve egyesével mozog.
+   11. Egy 0.16.5-ös klienssel a guildben: annál nincs Lua-hiba, a szinkron "naprakész" lesz (a szavazásokat nem látja).
   Ikonok (0.12.1; a látványterv mellé téve):
     1. /kodo raid: a fejléc bal szélén vörös zászló, mellette a kodo-portré bronz gyűrűben, a "Kodo Times" cím; jobbra a
        négy fő fül, mindegyiken ikon a felirat fölött, mellettük a második zászló. Sehol nincs zöld "hiányzó
@@ -868,3 +871,4 @@ TUDNIVALÓK
         szavazás magától lezárul, az officer előbb is lezárhatja vagy törölheti. Két új rekordtípus (poll, vote) a
         meglévő guild-szinkronon; a protokoll nem változott. A régebbi verzió a szavazásokat nem látja és eldobja, de
         hibát nem ad; amíg ilyen kliens is van a guildben, a szinkronnál a szavazás-rekordok újra és újra átmennek.
+        A sok lezárt szavazás a lista "+ még N szavazás" sorával lapozható.

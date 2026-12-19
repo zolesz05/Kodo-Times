@@ -37,7 +37,7 @@ local L = {
     new = "+  Új szavazás",
     active = "Aktív szavazások", closed = "Lezárt szavazások",
     noActive = "Nincs aktív szavazás.", noClosed = "Nincs lezárt szavazás.",
-    more = "+ még %d szavazás",
+    more = "+ még %d szavazás", moreNext = "%d–%d / %d · tovább", moreFirst = "%d–%d / %d · vissza az elejére",
     none = "Még nincs szavazás.", noneOfficer = "Az Új szavazás gombbal kiírhatsz egyet.",
     noneMember = "Ha egy tiszt kiír egyet, itt jelenik meg.",
     pick = "Válassz egy szavazást a bal oldali listából.",
@@ -422,7 +422,7 @@ local VOTE_ROWS, VOTE_ROW_H = 5, 20
 local FORM_LX, FORM_FX = 16, 120
 
 -- what the tab shows: the poll selected, the form (nil or { rec }), the folded groups, our vote being changed
-local pv = { selected = nil, form = nil, folded = {}, editing = false, pending = {}, pendingFor = nil, err = nil }
+local pv = { selected = nil, form = nil, folded = {}, offset = { active = 0, closed = 0 }, editing = false, pending = {}, pendingFor = nil, err = nil }
 P.view = pv
 
 -- greyed out and not clickable (an edit box also stops taking the mouse), as RaidSignups' bar
@@ -473,7 +473,32 @@ local function BuildSide(panel)
     side.empty = { active = ns.Font(side, "body", 13, C.muted), closed = ns.Font(side, "body", 13, C.muted) }
     side.empty.active:SetText(L.noActive)
     side.empty.closed:SetText(L.noClosed)
-    side.more = { active = ns.Font(side, "body", 12, C.muted), closed = ns.Font(side, "body", 12, C.muted) }
+    -- a group's paging line (when more polls are in it than fit): a click shows its next page, from its last page the
+    -- first one again; the mouse wheel over the line or the group's rows moves the group by one poll
+    local function Scroll(key, delta)
+        pv.offset[key] = math.max(0, (pv.offset[key] or 0) - (delta > 0 and 1 or -1))
+        Redraw(panel)
+    end
+    local function More(name, key)
+        local b = CreateFrame("Button", name, side)
+        b:SetHeight(MORE_H - 2)
+        b.text = ns.Font(b, "body", 12, C.muted)
+        b.text:SetPoint("LEFT", 0, 0)
+        b.text:SetPoint("RIGHT", 0, 0)
+        b.key = key
+        b:SetScript("OnClick", function(self)
+            local off, fit = pv.offset[self.key] or 0, self.fit or 1
+            pv.offset[self.key] = off + fit >= (self.total or 0) and 0 or off + fit
+            Redraw(panel)
+        end)
+        b:SetScript("OnEnter", function(self) self.text:SetTextColor(unpack(C.gold)) end)
+        b:SetScript("OnLeave", function(self) self.text:SetTextColor(unpack(C.muted)) end)
+        b:EnableMouseWheel(true)
+        b:SetScript("OnMouseWheel", function(self, delta) Scroll(self.key, delta) end)
+        b:Hide()
+        return b
+    end
+    side.more = { active = More("KodoTimesRaidPollMoreActive", "active"), closed = More("KodoTimesRaidPollMoreClosed", "closed") }
     side.rows = {}
     for i = 1, LIST_ROWS do
         local r = CreateFrame("Button", "KodoTimesRaidPollRow" .. i, side)
@@ -494,6 +519,8 @@ local function BuildSide(panel)
             pv.selected, pv.form = self.pollId, nil
             Redraw(panel)
         end)
+        r:EnableMouseWheel(true)
+        r:SetScript("OnMouseWheel", function(self, delta) if self.group then Scroll(self.group, delta) end end)
         r:Hide()
         side.rows[i] = r
     end
@@ -521,7 +548,8 @@ local function PlaceSide(panel, groups, officer)
         head.count = #g.list
         y = y - 30
         side.empty[g.key]:SetShown(open and #g.list == 0)
-        side.more[g.key]:SetText("")
+        local more = side.more[g.key]
+        more:Hide()
         if open and #g.list == 0 then
             At(side.empty[g.key], y - 4)
             y = y - 26
@@ -533,24 +561,31 @@ local function PlaceSide(panel, groups, officer)
                 if k * ROW_STEP - 4 + (k < n and MORE_H or 0) > Room(y, reserve) then break end
                 fit = k
             end
+            -- the page of the group shown: from its offset (kept within the list), as many as fit
+            local off = math.max(0, math.min(pv.offset[g.key] or 0, n - fit))
+            pv.offset[g.key] = off
             for k = 1, fit do
                 local row = side.rows[used + k]
                 At(row, y - (k - 1) * ROW_STEP, ROW_H)
-                row.rec = g.list[k]
+                row.rec, row.group = g.list[off + k], g.key
             end
             used = used + fit
             y = y - fit * ROW_STEP
             if fit < n then
-                At(side.more[g.key], y - 2)
-                side.more[g.key]:SetText(format(L.more, n - fit))
+                At(more, y - 2, MORE_H - 2)
+                more.fit, more.total = math.max(1, fit), n
+                if off == 0 then more.text:SetText(format(L.more, n - fit))
+                elseif off + fit < n then more.text:SetText(format(L.moreNext, off + 1, off + fit, n))
+                else more.text:SetText(format(L.moreFirst, off + 1, off + fit, n)) end
+                more:Show()
                 y = y - MORE_H
             end
-            g.shown = fit
+            g.shown, g.offset = fit, off
         end
     end
     for i = used + 1, LIST_ROWS do
         local row = side.rows[i]
-        row.rec, row.pollId = nil, nil
+        row.rec, row.pollId, row.group = nil, nil, nil
         row:Hide()
     end
     for i = 1, used do

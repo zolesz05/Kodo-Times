@@ -1555,6 +1555,29 @@ for size in ((920, 740), (880, 680)):
         resize(c, size)
         polls_layout(c, who, label)
 
+# more closed polls than fit: the Lezárt group's paging line fits under its rows, and each page of it too
+for i in range(12):
+    old_ = save_poll(title=f'Régi kérdés {i + 1}', options=[{'text': 'Igen'}, {'text': 'Nem'}])
+    pg.g.Try(pg.ns.RaidPolls.Close, old_.id, None)
+pnet.run(30)
+for size in ((920, 740), (880, 680)):
+    label = f'{size[0]} x {size[1]}'
+    for c, who in ((pg, 'officer'), (pt, 'member')):
+        c.window()
+        resize(c, size)
+        c.ns.RaidPolls.view.offset.closed = 0   # the first page (the previous size left it paged)
+        panel_ = poll_tab(c)
+        more_ = panel_.side.more.closed
+        check(shown(more_) and more_.text.__text.startswith('+ még '),
+              f'{who}, {label}: 13 closed polls but the paging line shows {more_.text.__text!r}')
+        c.sweep(f'{who}, {label}, Szavazások, 13 closed polls, the first page')
+        seen = set()
+        for _ in range(4):
+            seen |= {r.pollId for r in panel_.side.rows.values() if shown(r)}
+            c.click('KodoTimesRaidPollMoreClosed')
+            c.sweep(f'{who}, {label}, Szavazások, 13 closed polls, paged')
+        check(pclosed.id in seen, f'{who}, {label}: paging Lezárt szavazások never reached the oldest closed poll')
+
 if failures:
     print('FAIL:')
     for f_ in failures:

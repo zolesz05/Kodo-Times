@@ -562,6 +562,68 @@ rec, errs = gm.g.Try(gm.P.Save, lid, to_lua(gm.lua, f), None)
 check(rec is not None and gm.opt_ids(lid) == before_ids, 'P.Save refused a title change after a vote')
 
 # ---------------------------------------------------------------------------------------------------------------
+# more closed polls than the list has rows: the paging line and the mouse wheel bring the oldest into view, it opens
+gm, tiszt, tag, net = setup(70)
+made = []
+for i in range(12):
+    rec, errs = gm.poll(title=f'Régi kérdés {i + 1}', deadline=gm.now() + 600 + i * 60)
+    check(rec is not None, f'the officer could not save poll {i + 1}: {errs}')
+    made.append(rec.id)
+net.run(30)
+net.clock(3600)
+oldest, newest = made[0], made[-1]
+
+
+def side_rows(c):
+    out = []
+    for i in range(1, 10):
+        row = c.g['KodoTimesRaidPollRow' + str(i)]
+        if row['__shown']:
+            out.append(row.pollId)
+    return out
+
+
+for c in (gm, tag):
+    check(c.listed()['closed'] == list(reversed(made)), f'{c.name}: the closed polls are not newest first')
+    first = side_rows(c)
+    fit = len(first)
+    check(0 < fit < 12 and first[0] == newest and oldest not in first,
+          f'{c.name}: the first page of Lezárt szavazások is {first}')
+    more = c.g.KodoTimesRaidPollMoreClosed
+    check(c.shown('KodoTimesRaidPollMoreClosed') and more.text.__text == f'+ még {12 - fit} szavazás',
+          f'{c.name}: the paging line says {more.text.__text!r}')
+    c.g.Click(more)
+    page2 = side_rows(c)
+    check(page2 and page2[-1] == oldest and len(page2) == fit,
+          f'{c.name}: the paging line did not bring the oldest closed poll into view: {page2}')
+    check(more.text.__text == f'{13 - fit}–12 / 12 · vissza az elejére', f'{c.name}: on the last page the line says '
+          f'{more.text.__text!r}')
+    panel = c.select(oldest)
+    check(panel is not None and panel.detail.rec.id == oldest and panel.detail['__shown']
+          and panel.detail.header.title.__text == 'Régi kérdés 1', f'{c.name}: the oldest closed poll does not open')
+    c.g.Click(more)
+    check(side_rows(c) == first, f'{c.name}: from the last page the paging line did not go back to the first')
+    # the mouse wheel over the group's rows: one poll down, and back up
+    c.g.Run(c.g.KodoTimesRaidPollRow1, 'OnMouseWheel', -1)
+    check(side_rows(c) == list(reversed(made))[1:fit + 1], f'{c.name}: the mouse wheel did not move the list one down')
+    check(more.text.__text == f'2–{fit + 1} / 12 · tovább', f'{c.name}: the scrolled line says {more.text.__text!r}')
+    for _ in range(20):
+        c.g.Run(c.g.KodoTimesRaidPollRow1, 'OnMouseWheel', -1)
+    check(side_rows(c)[-1] == oldest, f'{c.name}: the mouse wheel does not reach the oldest closed poll')
+    for _ in range(20):
+        c.g.Run(c.g.KodoTimesRaidPollRow1, 'OnMouseWheel', 1)
+    check(side_rows(c) == first, f'{c.name}: the mouse wheel does not go back to the newest')
+# a deleted poll shrinks the list: the page stays within it
+c.g.Click(more)
+for pid in made[:4]:
+    gm.g.Try(gm.P.Delete, pid, None)
+net.run(30)
+tag.tab()
+rows_now = side_rows(tag)
+check(oldest not in rows_now and len(rows_now) == min(fit, 8) and rows_now[-1] == made[4],
+      f'after deleting the four oldest the member lists {rows_now}')
+
+# ---------------------------------------------------------------------------------------------------------------
 # Hungarian, Theme.lua pieces only (as the window, tools/check_raid_data.py)
 ENGLISH = re.compile(r'\b(Poll|Polls|Vote[sd]?|Voting|Save|Delete|Edit|Cancel|Close[d]?|Open|Active|Answer[s]?|Question|'
                      r'Title|Deadline|Error|None|Submit|Results?)\b')
@@ -599,4 +661,4 @@ print('PASS: an officer\'s poll reaches the online guild and a client logging in
       'later; a vote before its poll set aside and taken; a changed vote counts its new answer only; multi-answer '
       'percentages of the voters (100% / 100%); an expired poll under Lezárt szavazások with nothing written; the answers '
       'and the type locked after a vote, title, question and deadline still editable; members see no officer buttons; '
-      'Lezárás and Törlés confirmed and synced; the form\'s errors, answers added and removed; TOC, version and README')
+      'Lezárás and Törlés confirmed and synced; older closed polls paged and scrolled into view and opened; the form\'s errors, answers added and removed; TOC, version and README')
