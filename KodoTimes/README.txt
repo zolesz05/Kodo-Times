@@ -1,4 +1,4 @@
-Kodo Times 0.16.5 - WoW Forever (Interface 16001)
+Kodo Times 0.17.0 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -247,6 +247,21 @@ RAID MANAGEMENT (0.11.0)
     teendőkkel; a zárt börtönajtó mögötti utolsó három szürke: "Zárt ajtó mögött – még nincs taktika". A szöveg a
     guild jegyzetei és nyilvános leírások alapján a december 10-i nerf utáni WoW Forevert írja le.
     A Hyjal Summit taktikája és bossnevei még üresek: "Még nincs taktika".
+  - Szavazások (0.17.0): új fő fül a Beállítások után (ikonja egy pipa). Az officer (aki eseményt is kiírhat) a
+    "+ Új szavazás" gombbal szavazást ír ki: cím, kérdés, 2–10 válasz (hozzáadás és törlés), típus (Egy válasz vagy Több
+    válasz) és lejárat (ÉÉÉÉ.HH.NN ÓÓ:PP, a jövőben). Bal oldalt az Aktív szavazások (a legközelebbi lejárat felül) és a
+    Lezárt szavazások (a legutóbb lezárult felül), mindkettő külön összecsukható; ha több van, mint amennyi kifér, a
+    "+ még N szavazás" sorra kattintva lapoz (az utolsó oldalról vissza az elejére), egérgörgővel egyesével. Jobbra a kiválasztott szavazás: cím,
+    kérdés, a szavazók száma, a lejárat a hátralévő idővel, Aktív / Lezárva jelvény; a válaszok sávval, szavazatszámmal
+    és százalékkal (a szavazók számához képest, így több válasznál az összeg 100% fölé mehet); alatta a Részletek
+    (Létrehozta, Létrehozva, Típus, Láthatóság: Guild tagok) és a Szavazatok (N) lista (class-ikon, név, választás,
+    idő). Egy válasznál választógomb, több válasznál jelölőnégyzet; a "Szavazat leadása" után "Leadtad a szavazatod: ..."
+    és "Szavazat módosítása" a lejáratig. A lejárt szavazás magától a Lezártak közé kerül (nem ír új rekordot), az
+    officer előbb is lezárhatja (Lezárás) vagy törölheti (Törlés), mindkettő megerősítés után. Szerkesztéskor, ha már
+    érkezett szavazat, csak a cím, a kérdés és a lejárat módosítható, a válaszok és a típus nem. Tagnak nincs Új
+    szavazás, Szerkesztés, Lezárás és Törlés gomb, és a tőle érkező szavazás-rekordot minden kliens eldobja; szavazatot
+    csak a saját nevében, a lejárat és a lezárás előtt adhat le (a lezárás előtt leadott, később érkező szavazat
+    megmarad). A szavazás és a szavazatok ugyanazon a guild-szinkronon terjednek, mint a jelentkezések.
   - Az adatok guildenként és realmenként külön mentődnek (KodoTimesDB.raid).
 
 KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
@@ -478,6 +493,27 @@ KÉZI TESZTEK A JÁTÉKBAN (Raid Management)
        eseményen: 3 csapat és Tartalék, a szerepgombok Gyógyító és DPS, a fül címe "Roster (x/15)".
     6. Szerkesztés: a BG kapcsoló aktív, a battleground kijelölve; Raid-re váltva a három raid látszik, kijelölés
        nélkül. Egy raid esemény (10 / 20 / 40, 1 vagy 2 raid) ugyanúgy működik, mint eddig (Tank, Buffok, taktika).
+  Szavazások (0.17.0; GM, egy rank 1-es officer és két Member külön gépen, mind 0.17.0):
+    1. GM: Szavazások fül (a Beállítások után, pipa ikonnal): "+ Új szavazás". Üresen Szavazás kiírása: a cím, a kérdés
+       és a válaszok pirosak, nem mentődik. Cím, kérdés, a lejárat holnap 20:00, három válasz ("+ Válasz hozzáadása",
+       egy negyediket a mellette lévő gombbal törölni), Egy válasz, Szavazás kiírása: a listában az Aktív szavazások alatt.
+    2. A két Membernél és az officernél 30 mp-en belül megjelenik; egy kilépett Member belépéskor a szinkron után látja.
+       A Membernél nincs "+ Új szavazás", Szerkesztés, Lezárás és Törlés gomb.
+    3. Member: egy válaszra kattintva a választógomb kijelölődik, egy másikra átvált; Szavazat leadása: "Leadtad a
+       szavazatod: <válasz>". A GM-nél 30 mp-en belül a Szavazatok (1) listában a neve és a választása, a sávon 100%.
+    4. Member: Szavazat módosítása, másik válasz, Szavazat leadása: mindenkinél a régi válasz 0, az új 1 szavazat.
+       A második Member a másikra szavaz: mindkét válasz 50%, a fejlécben "2 szavazó".
+    5. GM: új szavazás Több válasz típussal: jelölőnégyzetek; két Member mindkét választ bejelöli: mindkettő 100%.
+    6. GM: Szerkesztés egy szavazaton: a válaszok és a típus szürke ("Már érkezett szavazat..."), a cím, a kérdés és a
+       lejárat átírható, Mentés után mindenkinél az új cím, a szavazatok a helyükön.
+    7. GM: Lezárás -> Mégse: marad aktív; Lezárás -> Lezárás: mindenkinél a Lezárt szavazások közé kerül, a válaszok
+       nem kattinthatók, a Membernél "Lezárult · A szavazatod: ...". Egy pár perces lejáratú szavazás a lejárat után
+       magától, nyitott fülön 15 mp-en belül átkerül a Lezártak közé.
+    8. GM: Törlés -> Törlés: mindenkinél eltűnik, egy közben offline Membernél is a következő belépés után.
+    9. Az ablakot 880 x 680-ra húzva a lista, a részletes nézet és az űrlap sem lóg ki és nem takar mást.
+   10. Sok (10+) lezárt szavazással: a Lezárt szavazások alján "+ még N szavazás"; rákattintva a következő oldal, az
+       utolsón a legrégebbi is megnyitható, onnan egy kattintás vissza az elejére; a listán görgetve egyesével mozog.
+   11. Egy 0.16.5-ös klienssel a guildben: annál nincs Lua-hiba, a szinkron "naprakész" lesz (a szavazásokat nem látja).
   Ikonok (0.12.1; a látványterv mellé téve):
     1. /kodo raid: a fejléc bal szélén vörös zászló, mellette a kodo-portré bronz gyűrűben, a "Kodo Times" cím; jobbra a
        négy fő fül, mindegyiken ikon a felirat fölött, mellettük a második zászló. Sehol nincs zöld "hiányzó
@@ -829,3 +865,10 @@ TUDNIVALÓK
         Tartalékban) is beleszámolja, így annyit mutat, ahányan jönnek; aki jelentkezett és a rosteren is van, egyszer
         számít. A role-összesítő és az officer "+K" jelvénye továbbra is csak a jelentkezéseket számolja. Az üzenetek
         nem változtak: a régebbi verzióval kompatibilis, a javítás annál látszik, aki frissít.
+0.17.0: Szavazások fül a Raid Management ablakban a Beállítások után: az officer szavazást ír ki a guildnek (cím,
+        kérdés, 2–10 válasz, egy vagy több választható válasz, lejárat), a guildtagok a lejáratig szavaznak és
+        módosíthatják a szavazatukat, mindenki látja az állást sávval és százalékkal, és hogy ki mire szavazott. A lejárt
+        szavazás magától lezárul, az officer előbb is lezárhatja vagy törölheti. Két új rekordtípus (poll, vote) a
+        meglévő guild-szinkronon; a protokoll nem változott. A régebbi verzió a szavazásokat nem látja és eldobja, de
+        hibát nem ad; amíg ilyen kliens is van a guildben, a szinkronnál a szavazás-rekordok újra és újra átmennek.
+        A sok lezárt szavazás a lista "+ még N szavazás" sorával lapozható.

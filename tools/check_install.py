@@ -92,10 +92,11 @@ for key, want in [('Title', '|cff7fd8ffKodo|r |cffa88bffTimes|r'), ('Version', V
 # the Raid Management files (0.11.0) come right after Theme.lua: they use its helpers, Pals.lua uses them
 # (after RaidUI.lua: RaidSignups.lua, 0.11.1, adds the signup bar and the Jelentkezők tab to the window, RaidAdmin.lua,
 # 0.11.2, the officer ranks and the event's life; 0.12.0: RaidRoster.lua, RaidBuffs.lua and RaidTactics.lua, the roster,
-# the buffs and the tactics, after RaidAdmin.lua; 0.16.0: RaidInvite.lua, the roster's invites, after RaidTactics.lua)
+# the buffs and the tactics, after RaidAdmin.lua; 0.16.0: RaidInvite.lua, the roster's invites, after RaidTactics.lua;
+# 0.17.0: RaidPolls.lua, the Szavazások main tab, after RaidInvite.lua)
 check(addon_files == ['Theme.lua', 'RaidCatalog.lua', 'RaidData.lua', 'RaidSync.lua', 'RaidUI.lua', 'RaidSignups.lua',
-                      'RaidAdmin.lua', 'RaidRoster.lua', 'RaidBuffs.lua', 'RaidTactics.lua', 'RaidInvite.lua', 'Lines.lua',
-                      'Pals.lua', 'Map.lua', 'Options.lua'], f'KodoTimes.toc lists {addon_files}')
+                      'RaidAdmin.lua', 'RaidRoster.lua', 'RaidBuffs.lua', 'RaidTactics.lua', 'RaidInvite.lua',
+                      'RaidPolls.lua', 'Lines.lua', 'Pals.lua', 'Map.lua', 'Options.lua'], f'KodoTimes.toc lists {addon_files}')
 check(not (ADDON / 'MotevePals.toc').exists(), 'KodoTimes/ still has the old TOC')
 toc_text = (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8')
 check(re.search(r'^#[^#].*duplicate guard', toc_text, re.MULTILINE) is not None,

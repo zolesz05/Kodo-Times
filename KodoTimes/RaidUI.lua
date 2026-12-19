@@ -169,6 +169,7 @@ UI.ICONS = {
     refresh = "Interface\\Buttons\\UI-RefreshButton",            -- Újraszinkronizálás
     classes = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes",   -- one sheet: UI.CLASS_COORDS
     resize = "Interface\\Buttons\\Arrow-Down-Up",                  -- 0.13.1: the resize grip, turned to point ↘
+    polls = "Interface\\Buttons\\UI-CheckBox-Check",               -- 0.17.0: the Szavazások main tab (RaidPolls.lua)
 }
 local ICONS = UI.ICONS
 -- 0.12.8: each class's square on ICONS.classes (as the game's CLASS_ICON_TCOORDS)
