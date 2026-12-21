@@ -175,8 +175,89 @@ end
 local function Norm(name)
     return (tostring(name or ""):gsub("%-[^%s]*$", ""):lower())
 end
-function Raid.Me()
+-- 0.17.1: our full name for the raid data. On this server UnitName("player") can be only the first part ("Szijas"),
+-- and ns.MyName's UnitPVPName fallback misses it when a title stands in front or there is no PvP name. Every
+-- receiver looks the author up in the guild roster (Raid.RankOf) and drops a short name that is the first part of two
+-- members, so a short name is looked up here: the roster entries whose first part it is. One: that one. More: by
+-- UnitGUID against the roster's 17th value (when the client gives both), else those that do not contradict our rank,
+-- level, class (3rd, 4th, 11th value) and that we are online (9th); exactly one left wins, otherwise it stays short.
+-- Only a found name is cached (per short name), cleared on GUILD_ROSTER_UPDATE: a roster not loaded at login never
+-- fixes the short name in place.
+local resolved = {}   -- short name -> the roster's full name, realm dropped
+
+-- the full name of the only roster entry that can be us, or nil and how many entries share the first part
+local function Resolve(short)
+    if not GetNumGuildMembers or not GetGuildRosterInfo then return nil, 0 end
+    local want = Norm(short)
+    local list = {}
+    for i = 1, tonumber((GetNumGuildMembers())) or 0 do
+        local n, _, rank, level, _, _, _, _, online, _, class, _, _, _, _, _, guid = GetGuildRosterInfo(i)
+        if type(n) == "string" then
+            local full = n:gsub("%-[^%s]*$", "")
+            if full:lower():match("^(%S+)") == want then
+                list[#list + 1] = { name = full, rank = tonumber(rank), level = tonumber(level), online = online,
+                    class = type(class) == "string" and class or nil, guid = type(guid) == "string" and guid or nil }
+            end
+        end
+    end
+    if #list == 1 then return list[1].name, 1 end
+    if #list == 0 then return nil, 0 end
+    local myGuid = UnitGUID and UnitGUID("player")
+    if type(myGuid) ~= "string" or myGuid == "" then myGuid = nil end
+    if myGuid then
+        local hit, hits = nil, 0
+        for _, m in ipairs(list) do
+            if m.guid == myGuid then hit, hits = m, hits + 1 end
+        end
+        if hits == 1 then return hit.name, #list end
+    end
+    local rank, level = Raid.MyRankIndex(), tonumber(UnitLevel and UnitLevel("player"))
+    local class = UnitClass and select(2, UnitClass("player")) or nil
+    if type(class) ~= "string" then class = nil end
+    local hit, hits = nil, 0
+    for _, m in ipairs(list) do
+        local fits = not (myGuid and m.guid and m.guid ~= myGuid)
+            and not (rank and m.rank and m.rank ~= rank)
+            and not (level and m.level and m.level ~= level)
+            and not (class and m.class and m.class ~= class)
+            and m.online ~= false
+        if fits then hit, hits = m, hits + 1 end
+    end
+    if hits == 1 then return hit.name, #list end
+    return nil, #list
+end
+
+local function ShortName()
     return (ns.MyName and ns.MyName()) or (UnitName and UnitName("player")) or "?"
+end
+function Raid.Me()
+    local n = ShortName()
+    if type(n) ~= "string" or n == "?" or n:find(" ") then return n end
+    if resolved[n] then return resolved[n] end
+    local full = Resolve(n)
+    if full then resolved[n] = full return full end
+    return n
+end
+
+-- nil, or (in Hungarian) why nothing may be saved: our name is only its first part and two or more members of the
+-- loaded guild roster share it, so no other client would take a record of ours (Raid.Authorize drops it)
+function Raid.MyNameProblem()
+    local n = ShortName()
+    if type(n) ~= "string" or n == "?" or n:find(" ") or resolved[n] then return nil end
+    local full, count = Resolve(n)
+    if full then
+        resolved[n] = full
+        return nil
+    end
+    if count < 2 then return nil end
+    return format("A játék csak a neved első részét adja meg (%s), és a guildben %d tag neve kezdődik így, ezért nem "
+        .. "derül ki, melyikük vagy. Így a mentést senki más nem látná, ezért nem mentettem el.", n, count)
+end
+
+do
+    local ev = CreateFrame("Frame")
+    pcall(ev.RegisterEvent, ev, "GUILD_ROSTER_UPDATE")
+    ev:SetScript("OnEvent", function() resolved = {} end)
 end
 function Raid.IsMe(name)
     local n = Norm(name)
@@ -338,6 +419,9 @@ local function Write(rtype, id, data, base, deleted)
     if not spec then return nil, { _ = "Ismeretlen adattípus." } end
     local b = Raid.Bucket()
     if not b then return nil, { _ = "Nem vagy guildben." } end
+    -- 0.17.1: a record under a short name two members share would be dropped by everyone else: say so, save nothing
+    local nameProblem = Raid.MyNameProblem()
+    if nameProblem then return nil, { _ = nameProblem } end
     if not spec.canWrite(Raid.MyRankIndex(), data, nil) then return nil, { _ = "Ehhez nincs jogosultságod." } end
     if not deleted and spec.validate then
         local errs = spec.validate(data)
