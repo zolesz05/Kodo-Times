@@ -26,6 +26,9 @@ Islands (15) with their own targets (no Alterac Valley); ValidateEvent takes a b
 and 1 raid and says why otherwise; the form's Raid / BG switch, a battleground's size and targets, no Raidek száma or
 Tank box; Áttekintés without Tank cell, buff block, boss count and Buffok tab; no English word in those views; the
 README.txt changelog says battleground events show only on the new version.
+0.17.1: Raid.Me when UnitName gives only the first part of the name (a title-prefixed or missing PvP name): the guild
+roster's full name (one match, else GUID, rank, level, class, online), short and refused by Write (Raid.MyNameProblem,
+nothing stored or sent) when two members cannot be split, found after the roster loads, cached until GUILD_ROSTER_UPDATE.
 The sync itself (chunks, rate limit, HELLO, conflicts) is tools/check_raid_sync.py; it reuses RAID_STUBS from here.
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_data.py
 """
@@ -1283,6 +1286,119 @@ check(entry is not None and 'Battleground' in entry.group(0) and 'csak a 0.15.0-
 check('Battleground esemény (0.15.0' in readme.split('KÉZI TESZTEK')[1] if 'KÉZI TESZTEK' in readme else False,
       'README.txt has no manual test of battleground events')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.17.1 (#80): our full name. On this server UnitName("player") may be only the first part ("Szijas") and the PvP name
+# may have a title in front or be missing; when that first part is two members' (Szijas Witchking rank 5, Szijas Saruman
+# rank 4), every other client drops our records. Raid.Me finds the full name in the guild roster: one match, else by
+# GUID (17th value), else by rank, level, class and online (3rd, 4th, 11th, 9th); otherwise it stays short, and
+# Raid.MyNameProblem says why Write saves nothing. Only a found name is cached, and GUILD_ROSTER_UPDATE clears it.
+NAME_STUBS = r'''
+function GetGuildRosterInfo(i)
+    local m = roster[i]
+    if m then
+        return m[1], "Rang", m[2], m.level, "Class", "Zone", "", "", m.online, 0, m.class, 0, 0, false, false, 4, m.guid
+    end
+end
+function UnitPVPName() return pvpName end
+function UnitGUID() return myGuid end
+'''
+WITCHKING = {1: 'Szijas Witchking-Forever', 2: 5, 'level': 60, 'class': 'MAGE', 'online': True, 'guid': 'Player-1-0001'}
+SARUMAN = {1: 'Szijas Saruman-Forever', 2: 4, 'level': 60, 'class': 'MAGE', 'online': True, 'guid': 'Player-1-0002'}
+OTHERS = [{1: 'Gm-Forever', 2: 0}, {1: 'Tag-Forever', 2: 4}]
+
+
+def name_client(members, name='Szijas', rank=5, pvp=None, guid=None, level=None, roster_event=True):
+    """A client whose UnitName is name (and UnitPVPName pvp, UnitGUID guid), with these roster entries (dicts: 1 name,
+    2 rank, level, class, online, guid); roster_event: GUILD_ROSTER_UPDATE fired once the roster is in."""
+    lua, g, ns = client(name=name, rank=rank, roster=[])
+    lua.execute(NAME_STUBS)
+    g.pvpName, g.myGuid, g.myLevel = pvp, guid, level
+    g.SetRoster(to_lua(lua, members))
+    if roster_event:
+        g.FireEvent('GUILD_ROSTER_UPDATE')
+    return lua, g, ns
+
+
+def kodoraid(g):
+    return [s for s in g.sent.values() if s.prefix == 'KODORAID']
+
+
+two = [*OTHERS, WITCHKING, SARUMAN]
+# split by rank (Witchking is rank 5, Saruman rank 4), with a title in front of the PvP name and with none
+for pvp in ('Private Szijas Witchking', None):
+    lua, g, ns = name_client(two, pvp=pvp)
+    check(ns.MyName() == 'Szijas', f'ns.MyName with PvP name {pvp!r} is {ns.MyName()!r} (the case of the ticket: short)')
+    check(ns.Raid.Me() == 'Szijas Witchking' and ns.Raid.MyNameProblem() is None,
+          f'Raid.Me with PvP name {pvp!r} on Szijas Witchking (rank 5) is {ns.Raid.Me()!r}')
+    check(ns.Raid.IsMe('Szijas Witchking') and ns.Raid.IsMe('Szijas') and not ns.Raid.IsMe('Szijas Saruman'),
+          'IsMe on Szijas Witchking: his full name, his short name yes, Szijas Saruman no')
+    r, errs = g.Try(ns.Raid.Save, 'event', None, event(lua), None)
+    check(r is None and errs['_'] == 'Ehhez nincs jogosultságod.', f'a rank 5 member saving an event: {to_py(errs)}')
+lua, g, ns = name_client(two, rank=4)
+check(ns.Raid.Me() == 'Szijas Saruman', f'Raid.Me on Szijas Saruman (rank 4) is {ns.Raid.Me()!r}')
+# one match: the only member whose first part it is
+lua, g, ns = name_client([*OTHERS, WITCHKING], rank=4)
+check(ns.Raid.Me() == 'Szijas Witchking', f'Raid.Me with one Szijas in the roster is {ns.Raid.Me()!r}')
+# two matches split by GUID only (same rank, level, class, both online)
+same = [*OTHERS, {**WITCHKING, 2: 4}, SARUMAN]
+for guid, want in (('Player-1-0001', 'Szijas Witchking'), ('Player-1-0002', 'Szijas Saruman')):
+    lua, g, ns = name_client(same, rank=4, guid=guid)
+    check(ns.Raid.Me() == want, f'Raid.Me with GUID {guid} is {ns.Raid.Me()!r}, expected {want!r}')
+# ... by level, by class, by the online flag (same rank, no GUID from the client)
+for what, a, b in (('level', {'level': 60}, {'level': 42}), ('class', {'class': 'MAGE'}, {'class': 'WARRIOR'}),
+                   ('online', {'online': True}, {'online': False})):
+    members = [*OTHERS, {**WITCHKING, 2: 4, **a}, {**SARUMAN, **b}]
+    lua, g, ns = name_client(members, rank=4)
+    check(ns.Raid.Me() == 'Szijas Witchking' and ns.Raid.MyNameProblem() is None,
+          f'two Szijas split by {what}: Raid.Me is {ns.Raid.Me()!r}')
+# two matches that cannot be split (same rank, level, class, both online, no GUID): short, and nothing is saved
+lua, g, ns = name_client([*OTHERS, {**WITCHKING, 2: 0}, {**SARUMAN, 2: 0}], rank=0)
+problem = ns.Raid.MyNameProblem()
+check(ns.Raid.Me() == 'Szijas' and isinstance(problem, str) and 'Szijas' in problem and 'nem mentettem el' in problem,
+      f'two Szijas that cannot be split: Raid.Me {ns.Raid.Me()!r}, MyNameProblem {problem!r}')
+before = len(kodoraid(g))
+r, errs = g.Try(ns.Raid.Save, 'event', None, event(lua), None)
+check(r is None and errs is not None and errs['_'] == problem and records(lua) == 0 and len(kodoraid(g)) == before,
+      f'an event saved under the ambiguous short name: stored {records(lua)}, errs {to_py(errs)}, '
+      f'{len(kodoraid(g)) - before} KODORAID message(s)')
+# the same client given a GUID the roster has: resolved (and saving works again)
+g.myGuid = 'Player-1-0002'
+check(ns.Raid.Me() == 'Szijas Saruman' and ns.Raid.MyNameProblem() is None, f'with a GUID Raid.Me is {ns.Raid.Me()!r}')
+rec = ns.Raid.Save('event', None, event(lua), None)
+check(rec is not None and rec.author == 'Szijas Saruman', 'after resolving, the officer\'s event is not saved under the full name')
+# the roster not loaded at login: short (and no refusal) until GUILD_ROSTER_UPDATE brings it, then the full name
+lua, g, ns = name_client([], roster_event=False)
+check(ns.Raid.Me() == 'Szijas' and ns.Raid.MyNameProblem() is None and not ns.Raid.RosterReady(),
+      f'before the roster: Raid.Me {ns.Raid.Me()!r}, MyNameProblem {ns.Raid.MyNameProblem()!r}')
+g.SetRoster(to_lua(lua, two))
+g.FireEvent('GUILD_ROSTER_UPDATE')
+check(ns.Raid.Me() == 'Szijas Witchking', f'after GUILD_ROSTER_UPDATE Raid.Me is {ns.Raid.Me()!r}')
+# a found name is cached until the next GUILD_ROSTER_UPDATE, which looks again
+g.SetRoster(to_lua(lua, [*OTHERS, {1: 'Szijas Masik-Forever', 2: 5}]))
+check(ns.Raid.Me() == 'Szijas Witchking', f'the found name was not kept until the next roster update: {ns.Raid.Me()!r}')
+g.FireEvent('GUILD_ROSTER_UPDATE')
+check(ns.Raid.Me() == 'Szijas Masik', f'GUILD_ROSTER_UPDATE did not clear the found name: {ns.Raid.Me()!r}')
+# a name that already has a space is kept as it is (from UnitName, or from a PvP name without a title)
+lua, g, ns = name_client(two, name='Szijas Witchking', rank=4)
+check(ns.Raid.Me() == 'Szijas Witchking', f'a two-part UnitName became {ns.Raid.Me()!r}')
+lua, g, ns = name_client(two, pvp='Szijas Saruman', rank=5)
+check(ns.Raid.Me() == 'Szijas Saruman', f'a PvP name without a title became {ns.Raid.Me()!r}')
+# a single-part name nobody else shares, and one that is in no roster entry at all
+lua, g, ns = name_client(two, name='Tag', rank=4)
+check(ns.Raid.Me() == 'Tag' and ns.Raid.MyNameProblem() is None, f'Tag became {ns.Raid.Me()!r}')
+lua, g, ns = name_client(two, name='Senki', rank=4)
+check(ns.Raid.Me() == 'Senki' and ns.Raid.MyNameProblem() is None, f'a name outside the roster became {ns.Raid.Me()!r}')
+# RankOf / Authorize still drop an ambiguous author on receive
+lua, g, ns = name_client(two, name='Gm', rank=0)
+check(ns.Raid.RankOf('Szijas') is None and ns.Raid.RankOf('Szijas Witchking') == 5,
+      f'RankOf of the short name {ns.Raid.RankOf("Szijas")!r}, of the full name {ns.Raid.RankOf("Szijas Witchking")!r}')
+# the release: 0.17.1 or later, its README.txt changelog entry
+version = re.search(r'^## Version:\s*(\S+)', (ADDON / 'KodoTimes.toc').read_text(encoding='utf-8'), re.M).group(1)
+check(tuple(int(x) for x in version.split('.')) >= (0, 17, 1), f'the version {version} is not 0.17.1 or later')
+entry = re.search(r'^0\.17\.1: .*?(?=^\S|\Z)', readme, re.S | re.M)
+check(entry is not None and 'Szijas' in entry.group(0) and 'guild' in entry.group(0),
+      'README.txt has no 0.17.1 changelog entry about the full name of two members sharing a first name')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -1306,4 +1422,8 @@ print('PASS: catalogue (10/20/40, DefaultTargets 2/3/2/3, 2/4/7/7, 4/8/14/14); K
       'List("raid") / List("bg") (Warsong Gulch 10, Arathi Basin 15, Darkspear Islands 15, no Alterac Valley), battleground '
       'events valid at their size with tank 0 and 1 raid, refused with a Hungarian message otherwise; the form\'s Raid / BG '
       'switch (Arathi Basin: 15, 0/4/6/5, no Raidek száma or Tank box), edited as BG; no Tank cell, buff block, boss count '
-      'or Buffok tab on a battleground event (Buffok back on a raid event); Hungarian; README.txt changelog')
+      'or Buffok tab on a battleground event (Buffok back on a raid event); Hungarian; README.txt changelog; 0.17.1: a short '
+      'UnitName resolved to the roster\'s full name (one match, GUID, rank, level, class, online; a title-prefixed or '
+      'missing PvP name), kept short and refused with a Hungarian message (nothing stored or sent) when two members '
+      'cannot be split, resolved after the roster loads, cached until GUILD_ROSTER_UPDATE; RankOf still drops the short '
+      'name')

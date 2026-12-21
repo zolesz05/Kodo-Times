@@ -38,6 +38,9 @@ positive number validates, a signup without one (an older client) is taken and n
 numbers the counted Jön / Talán signups 1, 2, 3 the same on every client (no number for Nem jön, Visszavonta or level
 59); the list's "#" column shows it (empty on the header and unnumbered rows), the join time on hover (UI.FormatWhen),
 and its "#" header toggles the list into signup order and back, the Lejelentkezett block last in both.
+0.17.1: Szijas Witchking (rank 5) and Szijas Saruman (rank 4) in the roster, the Witchking client's UnitName only
+"Szijas": his signup is saved as "Szijas Witchking" and another client stores and lists it; when the two cannot be told
+apart, Jelentkezem stores and sends nothing and the bar shows the reason.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_signups.py
 """
@@ -116,7 +119,7 @@ def to_lua(lua, v):
 
 
 class Client:
-    def __init__(self, name, rank, seed):
+    def __init__(self, name, rank, seed, roster=None, classes=None):
         self.name, self.online = name, True
         self.lua = lua51.LuaRuntime(unpack_returned_tuples=True)
         self.lua.execute(STUBS)
@@ -125,7 +128,8 @@ class Client:
         self.lua.execute(f'math.randomseed({seed})')
         self.g = self.lua.globals()
         self.g.myName, self.g.rankIndex = name, rank
-        self.g.SetRoster(to_lua(self.lua, [[n, r, *ROSTER_CLASS.get(n, ())] for n, r in ROSTER]))
+        classes = ROSTER_CLASS if classes is None else classes
+        self.g.SetRoster(to_lua(self.lua, [[n, r, *classes.get(n, ())] for n, r in (roster or ROSTER)]))
         for file in FILES:
             self.g.LoadAddonFile((ADDON / file).read_text(encoding='utf-8'), file)
         self.g.FireEvent('ADDON_LOADED', 'KodoTimes')
@@ -1592,6 +1596,72 @@ w_tag.ns.RaidSync.Resync()
 wnet.run(20)
 check(st.dropped == dropped0 + 3, 'a second full sync dropped the waiting signup again')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.17.1 (#80): two members share the first name Szijas (Szijas Witchking rank 5, Szijas Saruman rank 4) and the game
+# gives Szijas Witchking's client only "Szijas" (UnitName), with a title in front of his PvP name or none. His signup
+# is saved under "Szijas Witchking" (found in the guild roster), so another client takes it and lists him; when the
+# two cannot be told apart (same rank, level and class, no GUID), Jelentkezem saves and sends nothing and the bar says why.
+SZ_ROSTER = ROSTER + [('Szijas Witchking-Forever', 5), ('Szijas Saruman-Forever', 4)]
+SZ_CLASS = dict(ROSTER_CLASS, **{'Szijas Witchking-Forever': ('MAGE', 60), 'Szijas Saruman-Forever': ('MAGE', 60)})
+
+
+def szijas_guild(rank, pvp, seed, roster=SZ_ROSTER):
+    s_gm = Client('Gm', 0, seed, roster=roster, classes=SZ_CLASS)
+    sz = Client('Szijas', rank, seed + 1, roster=roster, classes=SZ_CLASS)
+    sz.lua.execute('function UnitPVPName() return pvpName end')
+    sz.g.pvpName = pvp
+    s_net = Guild(s_gm, sz)
+    s_ev = s_gm.event(name='Szijas teszt')
+    s_net.run(2)
+    check(sz.ns.Raid.Get('event', s_ev.id) is not None, 'Szijas did not get the event')
+    return s_gm, sz, s_net, s_ev.id
+
+
+for seed, pvp in ((61, 'Private Szijas Witchking'), (63, None)):
+    s_gm, sz, s_net, sid = szijas_guild(5, pvp, seed)
+    check(sz.ns.MyName() == 'Szijas' and sz.ns.Raid.Me() == 'Szijas Witchking',
+          f'PvP name {pvp!r}: ns.MyName {sz.ns.MyName()!r}, Raid.Me {sz.ns.Raid.Me()!r} (expected Szijas / Szijas Witchking)')
+    dropped = s_gm.ns.RaidSync.stats.dropped
+    sz.open_event(sid)
+    sz.click('KodoTimesRaidSignup_attend')
+    s_net.run(3)
+    own = sz.mine(sid, 'Szijas Witchking')
+    got = s_gm.mine(sid, 'Szijas Witchking')
+    check(own is not None and own.author == 'Szijas Witchking' and sz.mine(sid, 'Szijas') is None,
+          f'PvP name {pvp!r}: Szijas saved {own and (own.id, own.author)}')
+    check(got is not None and got.author == 'Szijas Witchking' and got.data.player == 'Szijas Witchking'
+          and got.data.status == 'Attending' and s_gm.ns.RaidSync.stats.dropped == dropped,
+          f'PvP name {pvp!r}: the other client stored {got and (got.author, got.data.player)}, '
+          f'dropped +{s_gm.ns.RaidSync.stats.dropped - dropped}')
+    panel = signups_tab(s_gm, sid)
+    listed = [r.name.__text for r in panel.list.rows.values() if r.__shown]
+    check(listed == ['Szijas Witchking'] and s_gm.g.KodoTimesRaidEventTab_signups.label.__text == 'Jelentkezők (1)',
+          f'PvP name {pvp!r}: the other client\'s Jelentkezők lists {listed}')
+    text, _ = bar_state(sz)
+    check(text == 'Jelentkezésed: Jön · DPS', f'PvP name {pvp!r}: Szijas\'s own bar says {text!r}')
+
+# the two Szijas cannot be told apart (both rank 4, level 60 mages, online, no GUID from the client)
+same = ROSTER + [('Szijas Witchking-Forever', 4), ('Szijas Saruman-Forever', 4)]
+s_gm, sz, s_net, sid = szijas_guild(4, None, 65, roster=same)
+problem = sz.ns.Raid.MyNameProblem()
+check(sz.ns.Raid.Me() == 'Szijas' and isinstance(problem, str) and 'nem mentettem el' in problem,
+      f'two Szijas that cannot be split: Raid.Me {sz.ns.Raid.Me()!r}, MyNameProblem {problem!r}')
+before, stored = len(sz.sent()), sz.ns.Raid.Records()
+rec, errs = sz.submit(sid, 'Attending', 'DPS')
+check(rec is None and errs is not None and errs['_'] == problem and sz.mine(sid, 'Szijas') is None
+      and len(sz.sent()) == before, f'Submit under the ambiguous name: {rec}, {errs and dict(errs)}, '
+      f'{len(sz.sent()) - before} message(s)')
+sz.open_event(sid)
+before = len(sz.sent())
+sz.click('KodoTimesRaidSignup_attend')
+text, _ = bar_state(sz)
+check(text == problem, f'after Jelentkezem the bar says {text!r}, expected the reason')
+check(sz.mine(sid, 'Szijas') is None and sz.mine(sid, 'Szijas Witchking') is None
+      and not any(s.prefix == 'KODORAID' for s in sz.sent()[before:]),
+      'Jelentkezem under the ambiguous name stored a signup or sent a KODORAID message')
+s_net.run(3)
+check(not any(k.startswith('signup:') for k in s_gm.ns.Raid.Records().keys()), 'the other client got a Szijas signup')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -1622,4 +1692,6 @@ print('PASS: a member signs up Attending / Tentative / Declined with role and no
       '  Jön / Talán and an officer\'s add, kept by note / role / spec / Jön <-> Talán, later after leaving and '
       'back, validated, an older client\'s signup numbered by its save; the "#" column numbers the counted Jön / Talán '
       '1, 2, 3 on every client, the join time on hover, the "#" header toggles signup order and back (Lejelentkezett '
-      'last); TOC, version, README')
+      'last); 0.17.1: Szijas Witchking, whose client says only "Szijas" (title-prefixed or no PvP name), signs up as '
+      '"Szijas Witchking" and the other client stores and lists it; when the two Szijas cannot be split, Jelentkezem '
+      'stores and sends nothing and the bar shows why; TOC, version, README')

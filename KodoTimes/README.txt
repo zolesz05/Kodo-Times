@@ -1,4 +1,4 @@
-Kodo Times 0.17.0 - WoW Forever (Interface 16001)
+Kodo Times 0.17.1 - WoW Forever (Interface 16001)
 Vicces felugró hírek a haverokról. Mindenkinek fel kell raknia, aki látni / küldeni akar.
 
 TELEPÍTÉS
@@ -134,6 +134,10 @@ RAID MANAGEMENT (0.11.0)
     küldött, vagy a határidő után keltezett jelentkezést minden kliens eldobja. A lezárás előtt leadott jelentkezést a később szinkronizáló kliens
     is megtartja (0.11.2). A méretnél több "Jön" is lehet; a rosterbe csak officer tesz be bárkit, a jelentkezés
     magától senkit nem tesz rá (a lejelentkezés viszont leveszi, lásd Roster).
+    Teljes név (0.17.1): ha a játék csak a neved első részét adja meg (pl. "Szijas" a "Szijas Witchking" helyett), az
+    addon a guild rosterből keresi ki a teljes neved, és azzal ment (jelentkezés, szavazat, officer-szerkesztés). Ha
+    a guildben több tag neve is így kezdődik, a karakter azonosítója, vagy a rang, a szint, a class és az online
+    állapot dönt; ha így sem derül ki, melyik vagy, semmi nem mentődik, és a sáv kiírja az okát.
     Csak 60-as karakter jelentkezhet (0.12.5): 60 alatt a sáv minden gombja, a szerepválasztó és a megjegyzés is
     szürke, és kiírja: "Csak 60-as karakter jelentkezhet." (lezárt eseménynél vagy a határidő után az az ok látszik).
     A már meglévő, 60 alatti jelentkezés a Jelentkezők fülön szürkén látszik, de nem számít bele a fül számába, a
@@ -872,3 +876,10 @@ TUDNIVALÓK
         meglévő guild-szinkronon; a protokoll nem változott. A régebbi verzió a szavazásokat nem látja és eldobja, de
         hibát nem ad; amíg ilyen kliens is van a guildben, a szinkronnál a szavazás-rekordok újra és újra átmennek.
         A sok lezárt szavazás a lista "+ még N szavazás" sorával lapozható.
+0.17.1: Raid-szinkron: ha a játék csak a karaktered nevének első részét adja meg (pl. "Szijas" a "Szijas Witchking"
+        helyett), és a guildben két tag neve is így kezdődik, a jelentkezésed, a szavazatod és az officer-szerkesztésed
+        eddig csak nálad látszott, mert a többi kliens csendben eldobta. Most az addon mentés előtt kikeresi a teljes
+        neved a guild rosterből (a karakter azonosítója, vagy a rang, a szint, a class és az online állapot alapján), és
+        azzal ment. Ha nem derül ki, melyik tag vagy, nem ment, és kiírja az okát. A korábban a rövid névvel mentett
+        jelentkezéseid nálad megmaradnak, a többiek továbbra sem látják őket: jelentkezz újra. Az üzenetek nem
+        változtak, a javítás annál látszik, aki frissít.

@@ -14,6 +14,8 @@ The tab: Szavazások after Beállítások with its icon; a member sees no Új sz
 cast and changed from the tab (radio buttons on a single-answer poll, check boxes on a multi-answer one, Szavazat leadása,
 "Leadtad a szavazatod: ..." and Szavazat módosítása); a closed poll is read only; Lezárás and Törlés after a
 confirmation; the form's errors and its answers added and removed. The TOC, the version and the README.
+0.17.1: a vote of Szijas Witchking, whose client gives only "Szijas" while Szijas Saruman is in the guild too, is stored
+under his full name on another client.
 Uses the stubs of tools/check_volume.py (STUBS) and tools/check_raid_data.py (RAID_STUBS).
 Needs the lupa package (an embedded Lua 5.1):  uv run --with lupa python tools/check_raid_polls.py
 """
@@ -64,7 +66,7 @@ def items(t):
 
 
 class Client:
-    def __init__(self, name, rank, seed):
+    def __init__(self, name, rank, seed, roster=None):
         self.name = name
         self.lua = lua51.LuaRuntime(unpack_returned_tuples=True)
         self.lua.execute(STUBS)
@@ -72,7 +74,7 @@ class Client:
         self.lua.execute(f'math.randomseed({seed})')
         self.g = self.lua.globals()
         self.g.myName, self.g.rankIndex = name, rank
-        self.g.SetRoster(to_lua(self.lua, [[n, r] for n, r in ROSTER]))
+        self.g.SetRoster(to_lua(self.lua, [[n, r] for n, r in (roster or ROSTER)]))
         for file in FILES:
             self.g.LoadAddonFile((ADDON / file).read_text(encoding='utf-8'), file)
         self.g.FireEvent('ADDON_LOADED', 'KodoTimes')
@@ -650,6 +652,32 @@ check(re.search(r'^  - Szavazások \(0\.17\.0\)', readme, re.MULTILINE) is not N
 check(re.search(r'^  Szavazások \(0\.17\.0.*\n(    \d\. .*\n(       .*\n)*){6}', readme, re.MULTILINE) is not None,
       'README.txt has no manual Szavazások test case')
 
+# ---------------------------------------------------------------------------------------------------------------
+# 0.17.1 (#80): two members share the first name Szijas (Szijas Witchking rank 5, Szijas Saruman rank 4) and the game
+# gives Szijas Witchking's client only "Szijas", with a title in front of his PvP name or none: his vote is saved under
+# "Szijas Witchking" (found in the guild roster), and the other client stores and counts it
+SZ_ROSTER = ROSTER + [('Szijas Witchking-Forever', 5), ('Szijas Saruman-Forever', 4)]
+for seed, pvp in ((70, 'Private Szijas Witchking'), (72, None)):
+    s_gm, sz = Client('Gm', 0, seed, roster=SZ_ROSTER), Client('Szijas', 5, seed + 1, roster=SZ_ROSTER)
+    sz.lua.execute('function UnitPVPName() return pvpName end')
+    sz.g.pvpName = pvp
+    s_net = Guild(s_gm, sz)
+    poll, errs = s_gm.poll()
+    s_net.run(3)
+    pid = poll.id
+    check(sz.ns.Raid.Get('poll', pid) is not None and sz.ns.Raid.Me() == 'Szijas Witchking',
+          f'PvP name {pvp!r}: Szijas has the poll {sz.ns.Raid.Get("poll", pid) is not None}, Raid.Me {sz.ns.Raid.Me()!r}')
+    dropped = s_gm.ns.RaidSync.stats.dropped
+    first = sz.opt_ids(pid)[0]
+    rec, errs = sz.vote(pid, first)
+    s_net.run(3)
+    got = s_gm.ns.Raid.Get('vote', f'{pid}:Szijas Witchking')
+    check(rec is not None and not errs and got is not None and got.author == 'Szijas Witchking'
+          and got.data.player == 'Szijas Witchking' and items(got.data.choices) == {first: True}
+          and s_gm.ns.RaidSync.stats.dropped == dropped and s_gm.results(pid)[0] == 1,
+          f'PvP name {pvp!r}: the other client stored {got and (got.author, got.data.player)}, errs {errs}, '
+          f'dropped +{s_gm.ns.RaidSync.stats.dropped - dropped}')
+
 if failures:
     print('FAIL:')
     for failure in failures:
@@ -661,4 +689,5 @@ print('PASS: an officer\'s poll reaches the online guild and a client logging in
       'later; a vote before its poll set aside and taken; a changed vote counts its new answer only; multi-answer '
       'percentages of the voters (100% / 100%); an expired poll under Lezárt szavazások with nothing written; the answers '
       'and the type locked after a vote, title, question and deadline still editable; members see no officer buttons; '
-      'Lezárás and Törlés confirmed and synced; older closed polls paged and scrolled into view and opened; the form\'s errors, answers added and removed; TOC, version and README')
+      'Lezárás and Törlés confirmed and synced; older closed polls paged and scrolled into view and opened; the form\'s errors, answers added and removed; 0.17.1: '
+      'a vote of Szijas Witchking, whose client says only "Szijas", stored and counted on another client; TOC, version and README')
